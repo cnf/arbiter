@@ -2,6 +2,12 @@
   lib,
   buildGoModule,
   version ? "dev",
+  # Commit stamp for the binary's startup log: { rev; modified; time (RFC 3339) }.
+  vcs ? {
+    rev = "";
+    modified = false;
+    time = "";
+  },
 }:
 
 buildGoModule {
@@ -33,6 +39,9 @@ buildGoModule {
   ldflags = [
     "-s"
     "-w"
+    "-X main.vcsRevision=${vcs.rev}"
+    "-X main.vcsModified=${lib.boolToString vcs.modified}"
+    "-X main.vcsTime=${vcs.time}"
   ];
 
   postInstall = ''

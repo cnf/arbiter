@@ -164,6 +164,13 @@ in
       ''
     );
 
+    # Pre-create the state dir. If it's missing while ~/.config/arbiter
+    # exists, systemd's StateDirectory= legacy-migration path symlinks it to
+    # the config dir instead, and arbiter.db would land among the config.
+    home.activation.arbiterStateDir = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+      run mkdir -p ${lib.escapeShellArg "${config.xdg.stateHome}/arbiter"}
+    '';
+
     systemd.user.services.arbiter = {
       Unit = {
         Description = "Arbiter LLM gateway";

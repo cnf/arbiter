@@ -495,13 +495,11 @@ func validateClassifierAxes(cs []ClassifierConfig) error {
 	return nil
 }
 
-func slicesContain(list []string, want string) bool {
-	for _, v := range list {
-		if v == want {
-			return true
-		}
-	}
-	return false
+// modelDeclaredIn reports whether models declares model, exactly or with
+// upstream variant suffixes appended ("vendor/model:exacto:free"),
+// see types.ResolveModelVariant.
+func modelDeclaredIn(models []string, model string) bool {
+	return types.ModelDeclaredIn(models, model)
 }
 
 func classifierNames(cs []ClassifierConfig) []string {
@@ -664,7 +662,7 @@ func (c *Config) mergeModelCatalogFile(configPath string) error {
 		// cost, ranking it last). Drop it rather than failing config load;
 		// validateModelCatalog below still applies its full strictness to the
 		// inline block, where a typo is still worth catching.
-		if p, ok := c.Providers[e.Provider]; !ok || !slicesContain(p.Models, e.Model) {
+		if p, ok := c.Providers[e.Provider]; !ok || !modelDeclaredIn(p.Models, e.Model) {
 			continue
 		}
 		merged = append(merged, e)

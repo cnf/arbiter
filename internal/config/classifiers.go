@@ -397,10 +397,8 @@ func validateScoreQuestion(classifierName, qname string, q map[string]interface{
 // at request time (no provider offers it).
 func (c *Config) modelDeclared(model string) bool {
 	for _, pc := range c.Providers {
-		for _, m := range pc.Models {
-			if m == model {
-				return true
-			}
+		if modelDeclaredIn(pc.Models, model) {
+			return true
 		}
 	}
 	return false
@@ -414,10 +412,8 @@ func (c *Config) modelOnDecisionsProvider(model string) bool {
 		if pc.Type != "decisions" {
 			continue
 		}
-		for _, m := range pc.Models {
-			if m == model {
-				return true
-			}
+		if modelDeclaredIn(pc.Models, model) {
+			return true
 		}
 	}
 	return false

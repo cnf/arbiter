@@ -38,6 +38,11 @@ type wireFormat struct {
 	rateLimit func(h http.Header) *types.RateLimitInfo
 }
 
+// sessionIDHeader carries the request's session key to a provider with
+// send_session_id set. OpenRouter reads it for sticky routing (body
+// `session_id` is the equivalent; the header needs no wire-format change).
+const sessionIDHeader = "X-Session-Id"
+
 // anthropicWire and openaiWire are the two supported shapes. "ollama" is
 // OpenAI-compatible and shares its entry.
 var (
@@ -141,6 +146,12 @@ func buildWireRequest(ctx context.Context, t Translator, route types.Route, req 
 	}
 	for k, v := range route.Config.Headers {
 		httpReq.Header.Set(k, v)
+	}
+	// After the static headers, so a per-request session id is never masked
+	// by a fixed `headers:` value (which would put every conversation in one
+	// sticky slot). No key (too little content to derive one) sends nothing.
+	if route.Config.SendSessionID && req.SessionKey != "" {
+		httpReq.Header.Set(sessionIDHeader, req.SessionKey)
 	}
 	// Last, so it wins. See the precedence note above: the client's
 	// negotiated beta opt-ins are the request's own, and a provider's static

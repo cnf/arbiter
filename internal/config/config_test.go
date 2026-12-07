@@ -139,6 +139,7 @@ providers:
     endpoint: "http://localhost:1234/v1"
     models: ["test-model"]
     cache_ttl: "30s"
+    send_session_id: true
 routers:
   - name: "primary"
     type: "simple"
@@ -166,6 +167,9 @@ logging:
 	}
 	if cfg.Providers["provider"].CacheTTL != "30s" {
 		t.Fatalf("cache_ttl = %q, want 30s", cfg.Providers["provider"].CacheTTL)
+	}
+	if !cfg.Providers["provider"].SendSessionID {
+		t.Fatal("send_session_id = false, want true")
 	}
 }
 

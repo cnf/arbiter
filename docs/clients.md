@@ -228,6 +228,32 @@ its warm prompt cache instead of re-routing every turn. The pin is keyed by:
 cheaper, exact, and immune to the two failure modes below. Without it, the
 derived key is what you get.
 
+### Forwarding the session id upstream (`send_session_id`)
+
+Arbiter's pin keeps a conversation on one *provider*. An aggregator such as
+OpenRouter then picks a *backend* per request, and a different backend means
+a cold prompt cache. OpenRouter keeps a conversation on one backend (sticky
+routing) when the request carries a session id. Opt a provider in to have
+Arbiter send one:
+
+```yaml
+providers:
+  openrouter:
+    type: "openai"
+    endpoint: "https://openrouter.ai/api/v1"
+    models: ["vendor/model"]
+    send_session_id: true
+```
+
+The outbound `X-Session-Id` is the session key above: the client's own header
+value unchanged when it sent one, otherwise Arbiter's derived key, so a client
+that sends nothing still gets sticky routing. A request too short to derive a
+key sends no header. This header overrides any `X-Session-Id` in the provider's
+`headers:` map, because a fixed value there would put every conversation in
+the same sticky slot.
+
+Off by default: the session id is only sent to providers you opt in.
+
 A complete, loadable config (`header`, `default_ttl`, a per-provider
 `cache_ttl` override, and `no_pin`) is in
 **[docs/examples/session-affinity.yaml](examples/session-affinity.yaml)**.

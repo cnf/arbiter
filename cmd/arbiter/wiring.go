@@ -45,6 +45,8 @@ func buildPipeline(cfg *config.Config, logger logging.Logger, writer store.Write
 			Timeout:  timeout,
 			RetryMax: pc.RetryMax,
 			CacheTTL: cacheTTL,
+
+			SendSessionID: pc.SendSessionID,
 		}
 	}
 

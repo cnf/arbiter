@@ -201,6 +201,11 @@ type ProviderConfig struct {
 	// CacheTTL overrides session_affinity.default_ttl for pins served by
 	// this provider (e.g. to match its own prompt-cache expiry).
 	CacheTTL string `yaml:"cache_ttl,omitempty"`
+	// SendSessionID forwards the request's session key to this provider as
+	// an X-Session-Id header — the client's own session header when it sent
+	// one, else Arbiter's derived key. OpenRouter uses it for sticky routing,
+	// which keeps a conversation on one backend so its prompt cache is hit.
+	SendSessionID bool `yaml:"send_session_id,omitempty"`
 }
 
 // ClassifierConfig defines a classifier to load.

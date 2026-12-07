@@ -570,6 +570,11 @@ guardrails:
 #   # one-shot title call that always misses cache anyway. Ships empty:
 #   # Arbiter cannot know what kinds a given client's traffic uses.
 #   no_pin: []
+#
+# A provider can also receive the session key: `send_session_id: true` under
+# a provider sets X-Session-Id on requests to it (the client's header value,
+# else the derived key). OpenRouter uses it for sticky routing, which keeps a
+# conversation's prompt cache warm. See docs/clients.md.
 
 logging:
   level: "info"

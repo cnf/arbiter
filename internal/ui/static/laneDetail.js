@@ -22,7 +22,11 @@
   function render(node) {
     var d = node.dataset;
     var isStack = node.classList.contains("stack");
+    // A client request identified as a title or subagent call says so: kind
+    // is who sent it, request kind is what it is, and the latter is the one
+    // a reader is looking for.
     var kindLabel = d.kind === "classifier" ? "classifier" : (d.kind || "client");
+    if (d.requestKind) kindLabel += " · " + d.requestKind;
     var rows = [
       ["route", d.route || "—"],
       ["provider", d.provider || "—"],

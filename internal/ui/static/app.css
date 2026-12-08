@@ -522,6 +522,15 @@ footer.appfoot .spacer {
 .node.client.is-selected { background: var(--ok); }
 .node.client.s-err.is-selected { background: var(--err); }
 .node.client.s-warn.is-selected { background: var(--warn); }
+/* Title/subagent calls on the main line take their kind's colour. A failed
+ * one keeps the error/warn colour: status outranks kind, since a broken
+ * call is the thing to notice. */
+.node.client.rk-title:not(.s-err):not(.s-warn) { border-color: var(--kind-title); }
+.node.client.rk-subagent:not(.s-err):not(.s-warn) { border-color: var(--kind-subagent); }
+.node.client.rk-title:not(.s-err):not(.s-warn).is-selected { background: var(--kind-title); }
+.node.client.rk-subagent:not(.s-err):not(.s-warn).is-selected { background: var(--kind-subagent); }
+.node.stack.rk-title { border-color: var(--kind-title); }
+.node.stack.rk-subagent { border-color: var(--kind-subagent); }
 .node.sat {
   width: 10px; height: 10px;
   margin-right: 26px; margin-top: -24px;

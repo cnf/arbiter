@@ -112,6 +112,10 @@ rules:
   disabled` on an OpenAI-format upstream is sent as `reasoning_effort: none`.
 - Only requests that reach the rules are shaped: a concrete model name or a
   pinned/group alias goes out as the client sent it.
+- The shaping is decided on a conversation's first turn and **frozen on its
+  session pin**: later turns skip routing and reuse it, so effort/thinking stay
+  stable for the whole conversation (no prompt-cache invalidation). A config
+  edit reaches new pins only.
 - Every change is recorded with the rule that made it (`router "policy" rule
   0 set effort high → low`) and shown in the transcript inspector.
 

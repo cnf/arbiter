@@ -63,6 +63,7 @@ type AffinityPinRecord struct {
 	PromptHash     string
 	RequestedModel string
 	RequestKind    string
+	ShapingJSON    string // see affinityPin.Shaping; "" = none
 	Provider       string
 	Model          string
 	ExpiresAt      time.Time

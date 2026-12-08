@@ -210,7 +210,7 @@ func (p *Pipeline) executeStream(ctx context.Context, traceID string, route type
 		return nil, err
 	}
 	if hasKey && p.pins(sig.RequestKind) {
-		p.affinity.pin(ctx, sessionKey, promptHash, req.Model, sig.RequestKind, served.Provider, served.Model, p.cacheTTLFor(served.Provider))
+		p.affinity.pinShaped(ctx, sessionKey, promptHash, req.Model, sig.RequestKind, req.Shaping, served.Provider, served.Model, p.cacheTTLFor(served.Provider))
 	}
 
 	// Forward upstream events, stamping each with the trace ID — the

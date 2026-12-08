@@ -30,6 +30,9 @@ func (p *Pipeline) resolveRoute(ctx context.Context, req *types.NormalizedReques
 						Model:     model,
 						Config:    cfg,
 						Rationale: "session affinity pin",
+						// The hit skips the router, so the shaping decided
+						// on the first turn comes from the pin (#88).
+						Shaping: pin.Shaping,
 					}
 					// The hit skips classification, so the family's kind
 					// comes from the pin; an alias stamp still wins.

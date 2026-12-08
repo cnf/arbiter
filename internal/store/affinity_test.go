@@ -301,3 +301,29 @@ func TestSessionPinExpiry(t *testing.T) {
 		t.Errorf("SessionPinExpiry(now-1h) missing dead's own (past) expiry: %v", expiry)
 	}
 }
+
+// #88 phase 3: the pin's frozen shaping round-trips through SQLite, and a pin
+// without one loads back as "".
+func TestPinShapingRoundTrip(t *testing.T) {
+	r, db := newTestReader(t)
+	ctx := context.Background()
+	w := &SQLiteWriter{db: db}
+	exp := time.Now().Add(time.Hour).UTC()
+	if err := w.SavePin(ctx, AffinityPin{SessionKey: "s", PromptHash: "a", RequestedModel: "auto",
+		ShapingJSON: `{"x":1}`, Provider: "p", Model: "m", ExpiresAt: exp}); err != nil {
+		t.Fatalf("SavePin: %v", err)
+	}
+	if err := w.SavePin(ctx, AffinityPin{SessionKey: "s", PromptHash: "b", RequestedModel: "auto",
+		Provider: "p", Model: "m", ExpiresAt: exp}); err != nil {
+		t.Fatalf("SavePin: %v", err)
+	}
+	for ph, want := range map[string]string{"a": `{"x":1}`, "b": ""} {
+		got, ok, err := r.LoadPin(ctx, "s", ph)
+		if err != nil || !ok {
+			t.Fatalf("LoadPin(%s) = %v, %v", ph, ok, err)
+		}
+		if got.ShapingJSON != want {
+			t.Errorf("pin %s shaping = %q, want %q", ph, got.ShapingJSON, want)
+		}
+	}
+}

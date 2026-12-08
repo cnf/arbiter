@@ -268,6 +268,7 @@ CREATE TABLE IF NOT EXISTS affinity_pins (
     model           TEXT NOT NULL,
     expires_at      TIMESTAMP NOT NULL,
     request_kind    TEXT,                -- the family's request kind, restored on a pin hit (which skips classification)
+    shaping_json    TEXT,                -- the reasoning shaping decided on the first turn (#88), frozen for the pin's life. NULL = none
     PRIMARY KEY (session_key, prompt_hash)
 );
 -- Feeds the expiry sweep, which deletes pins whose deadline has passed.

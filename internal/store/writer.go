@@ -240,9 +240,11 @@ func NewSQLiteWriter(path string, logger logging.Logger) (*SQLiteWriter, error) 
 		return nil, fmt.Errorf("migrate event store schema: %w", err)
 	}
 	// After the rebuild above, which recreates the table without it.
-	if err := addColumnIfMissing(db, "affinity_pins", "request_kind TEXT"); err != nil {
-		_ = db.Close()
-		return nil, fmt.Errorf("migrate event store schema: %w", err)
+	for _, col := range []string{"request_kind TEXT", "shaping_json TEXT"} {
+		if err := addColumnIfMissing(db, "affinity_pins", col); err != nil {
+			_ = db.Close()
+			return nil, fmt.Errorf("migrate event store schema: %w", err)
+		}
 	}
 
 	w := &SQLiteWriter{

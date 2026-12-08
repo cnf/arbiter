@@ -2,8 +2,11 @@ package pipeline
 
 import (
 	"context"
+	"encoding/json"
 	"sync"
 	"time"
+
+	"github.com/cnf/arbiter/pkg/types"
 )
 
 // affinityPin records which provider/model last served one prompt family
@@ -23,7 +26,13 @@ type affinityPin struct {
 	// A pin hit skips classification, so without it every turn after the
 	// first would lose its kind — and with it its child thread.
 	RequestKind string
-	ExpiresAt   time.Time
+	// Shaping is the reasoning shaping (#88) the family's first turn was
+	// routed with. A pin hit skips the router, so without it turn 2+ would
+	// lose a rule's set: and the effort would change mid-conversation —
+	// exactly what invalidates a prompt cache. Frozen for the pin's life: a
+	// config edit reaches new pins only.
+	Shaping   *types.ReasoningShaping
+	ExpiresAt time.Time
 }
 
 // affinityKey composes the in-process cache/map key for one prompt family
@@ -168,6 +177,7 @@ func (s *affinityStore) pinned(ctx context.Context, sessionKey, promptHash strin
 		Model:          rec.Model,
 		RequestedModel: rec.RequestedModel,
 		RequestKind:    rec.RequestKind,
+		Shaping:        decodeShaping(rec.ShapingJSON),
 		ExpiresAt:      rec.ExpiresAt,
 	}
 	s.mu.Lock()
@@ -209,6 +219,7 @@ func (s *affinityStore) load(ctx context.Context, sessionKey, promptHash, reques
 		Model:          rec.Model,
 		RequestedModel: rec.RequestedModel,
 		RequestKind:    rec.RequestKind,
+		Shaping:        decodeShaping(rec.ShapingJSON),
 		ExpiresAt:      rec.ExpiresAt,
 	}
 	s.mu.Lock()
@@ -221,7 +232,12 @@ func (s *affinityStore) load(ctx context.Context, sessionKey, promptHash, reques
 // client was requesting requestedModel, with expiry ttl from now, and
 // persists it.
 func (s *affinityStore) pin(ctx context.Context, sessionKey, promptHash, requestedModel, requestKind, provider, model string, ttl time.Duration) {
-	p := affinityPin{Provider: provider, Model: model, RequestedModel: requestedModel, RequestKind: requestKind, ExpiresAt: time.Now().Add(ttl)}
+	s.pinShaped(ctx, sessionKey, promptHash, requestedModel, requestKind, nil, provider, model, ttl)
+}
+
+// pinShaped is pin with the family's reasoning shaping frozen onto it.
+func (s *affinityStore) pinShaped(ctx context.Context, sessionKey, promptHash, requestedModel, requestKind string, shaping *types.ReasoningShaping, provider, model string, ttl time.Duration) {
+	p := affinityPin{Provider: provider, Model: model, RequestedModel: requestedModel, RequestKind: requestKind, Shaping: shaping, ExpiresAt: time.Now().Add(ttl)}
 	key := affinityKey(sessionKey, promptHash)
 	s.mu.Lock()
 	s.pins[key] = p
@@ -243,6 +259,7 @@ func (s *affinityStore) save(ctx context.Context, sessionKey, promptHash string,
 		PromptHash:     promptHash,
 		RequestedModel: p.RequestedModel,
 		RequestKind:    p.RequestKind,
+		ShapingJSON:    encodeShaping(p.Shaping),
 		Provider:       p.Provider,
 		Model:          p.Model,
 		ExpiresAt:      p.ExpiresAt,
@@ -274,4 +291,30 @@ func (s *affinityStore) forget(ctx context.Context, sessionKey, promptHash strin
 // this process re-routes regardless.
 func (s *affinityStore) ForgetPin(ctx context.Context, sessionKey, promptHash string) {
 	s.forget(ctx, sessionKey, promptHash)
+}
+
+// encodeShaping / decodeShaping carry a pin's shaping through the store as
+// JSON. A row that fails to decode restores no shaping rather than failing
+// the request: the pin still routes, and the record shows the client's own
+// values were sent — visible, not silent.
+func encodeShaping(s *types.ReasoningShaping) string {
+	if s == nil {
+		return ""
+	}
+	b, err := json.Marshal(s)
+	if err != nil {
+		return ""
+	}
+	return string(b)
+}
+
+func decodeShaping(raw string) *types.ReasoningShaping {
+	if raw == "" {
+		return nil
+	}
+	var s types.ReasoningShaping
+	if err := json.Unmarshal([]byte(raw), &s); err != nil {
+		return nil
+	}
+	return &s
 }

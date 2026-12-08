@@ -48,7 +48,7 @@
     </form>
     <span class="clock">all times UTC · {{.Now.Format "2006-01-02 15:04"}}</span>
     <div class="spacer"></div>
-    <span>data read live from the event store; nothing on this page is cached</span>
+    <span class="version" title="build revision">arbiter {{with .Version}}{{.}}{{else}}unknown build{{end}}</span>
   </footer>
 </div>
 <script>

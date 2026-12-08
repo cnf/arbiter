@@ -92,6 +92,10 @@ type Handler struct {
 	// per parameter combination — see discovery.go's discoveryCache doc
 	// comment for why a TTL cache is the right shape here.
 	discoveryCache *discoveryCache
+
+	// version is the build identity shown in the footer, set once at wiring
+	// time (see SetVersion). Empty renders as "unknown build".
+	version string
 }
 
 // New builds the UI around an already-open Reader. A nil reader is the
@@ -121,6 +125,12 @@ func New(reader *store.Reader, l logging.Logger) *Handler {
 // different goroutines. The atomic makes that safe without a mutex.
 func (h *Handler) SetCaptureContent(on bool) {
 	h.captureContent.Store(on)
+}
+
+// SetVersion records the build identity the footer shows. Called once, before
+// the handler serves anything, so it needs no synchronisation.
+func (h *Handler) SetVersion(v string) {
+	h.version = v
 }
 
 // SetConfig records the live config for the read-only config page. Called
@@ -321,6 +331,7 @@ type viewBase struct {
 	Nav                 []navItem
 	Active              string
 	AssetVersion        string
+	Version             string
 	StoreDisabled       bool
 	StoreDisabledReason string
 	Now                 time.Time
@@ -383,6 +394,7 @@ func (h *Handler) base(ctx context.Context, active string) viewBase {
 		},
 		Active:        active,
 		AssetVersion:  h.assetVersion,
+		Version:       h.version,
 		Now:           time.Now().UTC(),
 		StoreDisabled: h.reader == nil,
 		// The reason string is set here rather than in the template so the

@@ -3,6 +3,7 @@ package main
 import (
 	"runtime/debug"
 	"testing"
+	"time"
 )
 
 // buildVersion reads runtime/debug.ReadBuildInfo, which only carries VCS
@@ -39,5 +40,25 @@ func TestBuildVersionLinkTimeFallback(t *testing.T) {
 	revision, modified, buildTime := buildVersion()
 	if revision != "0123456789ab" || !modified || buildTime.IsZero() {
 		t.Errorf("got revision=%q modified=%v buildTime=%v", revision, modified, buildTime)
+	}
+}
+
+func TestVersionLabelMatchesFlakeShape(t *testing.T) {
+	ts := time.Date(2026, 12, 8, 9, 30, 0, 0, time.UTC)
+	cases := []struct {
+		rev      string
+		modified bool
+		at       time.Time
+		want     string
+	}{
+		{"7a78cb2f00aa", false, ts, "git-7a78cb2-20261208"},
+		{"7a78cb2f00aa", true, ts, "git-7a78cb2-dirty-20261208"},
+		{"7a78cb2", false, time.Time{}, "git-7a78cb2"},
+		{"", false, ts, ""},
+	}
+	for _, c := range cases {
+		if got := versionLabel(c.rev, c.modified, c.at); got != c.want {
+			t.Errorf("versionLabel(%q, %v, %v) = %q, want %q", c.rev, c.modified, c.at, got, c.want)
+		}
 	}
 }

@@ -28,6 +28,26 @@ var (
 // binary and other non-`go build` invocations may not carry VCS settings, so
 // this fails soft (empty fields) rather than panicking main before it can
 // even load the config.
+// versionLabel renders the build identity for display in the same shape the
+// Nix flake gives the package version: git-<rev>[-dirty][-<YYYYMMDD>]. Empty
+// when there is no stamp.
+func versionLabel(revision string, modified bool, buildTime time.Time) string {
+	if revision == "" {
+		return ""
+	}
+	if len(revision) > 7 {
+		revision = revision[:7]
+	}
+	v := "git-" + revision
+	if modified {
+		v += "-dirty"
+	}
+	if !buildTime.IsZero() {
+		v += "-" + buildTime.UTC().Format("20060102")
+	}
+	return v
+}
+
 func buildVersion() (revision string, modified bool, buildTime time.Time) {
 	if info, ok := debug.ReadBuildInfo(); ok {
 		for _, s := range info.Settings {

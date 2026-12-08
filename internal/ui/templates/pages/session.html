@@ -30,6 +30,14 @@ it is defined here and rendered as the whole content region. */}}
   <div class="toolbar">
     <span class="crumb"><a href="/admin/ui/sessions">sessions</a> / <span class="mono" title="{{.Key}}">{{.ShortKey}}</span></span>
     <button class="jump-trigger" id="jump-trigger" type="button">jump to # <kbd>/</kbd></button>
+    {{/* Latest: the newest turn, loading it first if it is past what is on
+    the page. Follow: poll for turns as they land and keep the list at the
+    bottom — off on every load, because a transcript is mostly read after the
+    fact and a list that moves under you is the wrong default. */}}
+    <button class="tb-btn" id="jump-latest" type="button" title="jump to the newest turn">latest <kbd>End</kbd></button>
+    <label class="tb-btn follow-toggle" title="poll for new turns and keep the list at the bottom">
+      <input type="checkbox" id="follow-toggle"> follow
+    </label>
     <div class="stats">
       <span><b>{{.Totals.Turns}}</b> requests</span>
       <span class="err-count"><b>{{.Totals.Errors}}</b> errors</span>
@@ -43,7 +51,7 @@ it is defined here and rendered as the whole content region. */}}
       <div class="list-toolbar">
         <input type="text" id="filter-text" placeholder="filter — tool, path, error text…" autocomplete="off">
       </div>
-      <div id="list">
+      <div id="list" data-total="{{.Total}}">
         {{if .Turns}}
           {{template "transcript-older-control" .}}
           {{range .Turns}}{{template "transcript-entry" .}}{{end}}

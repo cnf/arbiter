@@ -649,6 +649,15 @@ footer.appfoot .spacer {
   font-family: var(--sans); cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
 }
 .jump-trigger:hover { filter: brightness(1.08); }
+.tb-btn {
+  background: transparent; border: 1px solid var(--border); color: var(--text-dim);
+  border-radius: var(--radius-md); padding: 4px 10px; font-size: 11px; font-weight: 600;
+  font-family: var(--sans); cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+}
+.tb-btn:hover { color: var(--text); border-color: var(--text-faint); }
+.tb-btn kbd { font-family: var(--mono); font-size: 10px; color: var(--text-faint); }
+.follow-toggle input { margin: 0; accent-color: var(--primary); }
+.follow-toggle:has(input:checked) { color: var(--primary); border-color: var(--primary); }
 .jump-trigger kbd {
   background: rgba(20, 22, 26, 0.25); border-radius: 3px; padding: 0 5px;
   font-family: var(--mono); font-size: 10px;

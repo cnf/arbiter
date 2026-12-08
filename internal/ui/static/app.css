@@ -67,11 +67,11 @@
   --kind-title: #5fd4d4;
   --kind-subagent: #e58bcb;
   --tool: #e0b34a;
-  /* user: sky blue — nothing else in the status/kind palette is blue-ish
+  /* user: mid blue — nothing else in the status/kind palette is blue-ish
    * except the selection accent, which is a bar, never a dot */
-  --user: #6cc4ff;
+  --user: #3d8bfd;
   --user-dim: #142a3d;
-  --user-text: #c9e8ff;
+  --user-text: #8ec2ff;
 
   --tab-active-ink: #d6ecff;
 

@@ -117,6 +117,12 @@ type Event struct {
 	SentThinking  string
 	ReasoningNote string
 
+	// Billing is how the serving provider was paid for at the time of this
+	// request (#89): "metered" or "subscription". Usage.CostUSD is always the
+	// list price; on a subscription request it is virtual (real cost 0).
+	// Empty on a request that never reached an upstream.
+	Billing string
+
 	Usage      types.Usage
 	LatencyMs  int64
 	StatusCode int
@@ -208,7 +214,7 @@ func NewSQLiteWriter(path string, logger logging.Logger) (*SQLiteWriter, error) 
 	// added to schema.sql after a database was first created never appears on
 	// it. Add the ones we know about explicitly; an insert referencing a
 	// missing column fails every time, which would silently lose events.
-	for _, col := range []string{"config_epoch TEXT", "headers_json TEXT", "actual_model TEXT", "kind TEXT NOT NULL DEFAULT 'client'", "request_kind TEXT", "arrival_ts TIMESTAMP", "required_capabilities_json TEXT", "client_effort TEXT", "tags_json TEXT", "thread_key TEXT", "client_thinking TEXT", "sent_effort TEXT", "sent_thinking TEXT", "reasoning_note TEXT"} {
+	for _, col := range []string{"config_epoch TEXT", "headers_json TEXT", "actual_model TEXT", "kind TEXT NOT NULL DEFAULT 'client'", "request_kind TEXT", "arrival_ts TIMESTAMP", "required_capabilities_json TEXT", "client_effort TEXT", "tags_json TEXT", "thread_key TEXT", "client_thinking TEXT", "sent_effort TEXT", "sent_thinking TEXT", "reasoning_note TEXT", "billing TEXT"} {
 		if err := addColumnIfMissing(db, "requests", col); err != nil {
 			_ = db.Close()
 			return nil, fmt.Errorf("migrate event store schema: %w", err)
@@ -538,7 +544,7 @@ INSERT INTO requests (
     input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
     cost_usd, latency_ms, status_code, error, stream, tool_calls_json,
     config_epoch, headers_json, kind, request_kind, client_effort, thread_key,
-    client_thinking, sent_effort, sent_thinking, reasoning_note
+    client_thinking, sent_effort, sent_thinking, reasoning_note, billing
 ) VALUES (
     ?, ?, ?, ?, ?, ?, ?, ?, ?,
     ?, ?, ?, ?, ?, ?, ?,
@@ -546,7 +552,7 @@ INSERT INTO requests (
     ?, ?, ?, ?,
     ?, ?, ?, ?, ?, ?,
     ?, ?, ?, ?, ?, ?,
-    ?, ?, ?, ?
+    ?, ?, ?, ?, ?
 )`
 
 	// kind is NOT NULL with a schema default, but this INSERT always binds it
@@ -596,7 +602,8 @@ INSERT INTO requests (
 		nullStr(ev.ClientThinking),
 		nullStr(ev.SentEffort),
 		nullStr(ev.SentThinking),
-		nullStr(ev.ReasoningNote))
+		nullStr(ev.ReasoningNote),
+		nullStr(ev.Billing))
 	if err != nil {
 		return 0, fmt.Errorf("insert request: %w", err)
 	}

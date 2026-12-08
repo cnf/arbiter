@@ -828,3 +828,41 @@ func TestReasoningColumnsRoundTrip(t *testing.T) {
 		}
 	}
 }
+
+// #89: billing is recorded per request and read back; real cost excludes
+// subscription-served requests, list price (cost_usd) keeps them.
+func TestBillingRoundTripsAndSplitsCost(t *testing.T) {
+	db := openMemory(t)
+	ctx := context.Background()
+	sub := Event{TraceID: "b-sub", Format: "anthropic", Provider: "claude", Model: "m", StatusCode: 200, Kind: "client", Billing: "subscription"}
+	sub.Usage.CostUSD = 2
+	met := Event{TraceID: "b-met", Format: "openai", Provider: "or", Model: "m", StatusCode: 200, Kind: "client", Billing: "metered"}
+	met.Usage.CostUSD = 0.5
+	for _, e := range []Event{sub, met} {
+		if err := insertRequest(ctx, db, e); err != nil {
+			t.Fatalf("insert %s: %v", e.TraceID, err)
+		}
+	}
+	r := &Reader{db: db}
+	rows, err := r.ListRequests(ctx, RequestFilter{})
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	got := map[string]RequestRow{}
+	for _, row := range rows {
+		got[row.TraceID] = row
+	}
+	if got["b-sub"].Billing != "subscription" || got["b-sub"].RealCostUSD() != 0 || got["b-sub"].CostUSD != 2 {
+		t.Errorf("subscription row = billing %q real %v list %v, want subscription/0/2", got["b-sub"].Billing, got["b-sub"].RealCostUSD(), got["b-sub"].CostUSD)
+	}
+	if got["b-met"].RealCostUSD() != 0.5 {
+		t.Errorf("metered row real cost = %v, want 0.5", got["b-met"].RealCostUSD())
+	}
+	sum, err := r.SummarizeWindow(ctx, Window{})
+	if err != nil {
+		t.Fatalf("summarize: %v", err)
+	}
+	if sum.CostUSD != 2.5 || sum.RealCostUSD != 0.5 || sum.VirtualCostUSD() != 2 {
+		t.Errorf("summary list %v real %v virtual %v, want 2.5/0.5/2", sum.CostUSD, sum.RealCostUSD, sum.VirtualCostUSD())
+	}
+}

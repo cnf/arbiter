@@ -92,6 +92,25 @@ no cost (plain Anthropic/OpenAI — OpenRouter reports a real figure), cost is
 computed from the `model_catalog` rates; a model with no catalog row records 0
 rather than a fabricated number.
 
+`cost_usd` is always the list price. Whether it was actually paid depends on
+the provider's `billing` (#89): `metered` (the default) is paid per request;
+`subscription` (a flat plan, e.g. a Claude subscription behind a proxy) is not,
+so those requests' cost is *virtual* — what they would have cost metered. The
+billing is recorded on each request (`billing` column) when it is served, so
+changing a provider's `billing` later does not rewrite history; rows recorded
+before #89 have none and count as metered. The Overview's Cost cell is real
+cost, with any virtual cost beside it, never summed in; cost per 1M tokens
+uses list price for every request so routes stay comparable.
+
+```yaml
+providers:
+  claude:
+    type: "anthropic"
+    endpoint: "http://localhost:8317"
+    billing: subscription        # metered (default) | subscription
+    models: ["claude-sonnet-4-5"]
+```
+
 The schema is deliberately denormalized (tool names go in a JSON column rather
 than a child table) until real query needs are known. `id` is the rowid, not
 `trace_id`: the inbound `X-Trace-Id` is trusted verbatim, so duplicate values

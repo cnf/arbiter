@@ -35,6 +35,7 @@ func (p *Pipeline) stampReasoning(ev *store.Event, req *types.NormalizedRequest,
 // or "" when it never reached an upstream.
 func (p *Pipeline) recordClient(req *types.NormalizedRequest, provider string, ev store.Event) {
 	p.stampReasoning(&ev, req, provider)
+	ev.Billing = p.billingOf(provider)
 	p.record(ev)
 }
 

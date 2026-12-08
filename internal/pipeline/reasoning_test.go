@@ -89,3 +89,26 @@ func TestRuleShapingIsRecorded(t *testing.T) {
 		t.Errorf("note = %q, want the rule and the change named", ev.ReasoningNote)
 	}
 }
+
+// #89: the serving provider's billing is recorded on the request at the time
+// it is served; an unset billing records as metered.
+func TestBillingIsRecordedFromTheServingProvider(t *testing.T) {
+	for _, tc := range []struct{ billing, want string }{{"subscription", "subscription"}, {"", "metered"}} {
+		providers := map[string]types.ProviderConfig{
+			"claude": {Name: "claude", Type: "anthropic", Models: []string{"claude-x"}, Billing: tc.billing},
+		}
+		w := &capturingWriter{}
+		p := NewPipeline(
+			translator.NewDefaultTranslator(), translator.NewDefaultTranslator(), translator.NewDefaultTranslator(),
+			nil, &effortRecordingRouter{}, &fakeUpstream{resp: &types.NormalizedResponse{}},
+			providers, nil, nil, nil, fakeLogger{}, time.Minute,
+			nil, w, nil, nil, nil)
+		if _, err := p.Execute(context.Background(), captureOpenAIMsg("claude-x", "high"), "openai", "t1", ""); err != nil {
+			t.Fatalf("Execute: %v", err)
+		}
+		ev, _ := w.last()
+		if ev.Billing != tc.want {
+			t.Errorf("billing %q: recorded %q, want %q", tc.billing, ev.Billing, tc.want)
+		}
+	}
+}

@@ -20,7 +20,17 @@ type WindowSummary struct {
 	// routes: summing per-route session counts would multiply-count any
 	// conversation that switched model mid-flight, which is the normal case.
 	Sessions int64 `json:"sessions"`
+
+	// RealCostUSD is the part of CostUSD actually paid (#89): CostUSD minus
+	// every request served under a subscription, whose list price is virtual.
+	// CostUSD itself stays the all-in list-price figure, so cost-per-1M keeps
+	// comparing like with like across providers.
+	RealCostUSD float64 `json:"real_cost_usd"`
 }
+
+// VirtualCostUSD is the list price of subscription-served requests: what they
+// would have cost metered, but did not.
+func (s WindowSummary) VirtualCostUSD() float64 { return s.CostUSD - s.RealCostUSD }
 
 // SummarizeWindow answers the KPI strip in one round trip.
 //
@@ -47,7 +57,8 @@ SELECT
     CAST(COALESCE(SUM(CASE WHEN status_code >= 400 THEN 1 ELSE 0 END), 0) AS INTEGER),
     CAST(COALESCE(AVG(latency_ms), 0)         AS INTEGER),
     CAST(COALESCE(COUNT(DISTINCT CASE WHEN session_key IS NOT NULL AND session_key <> ''
-                                      THEN session_key END), 0) AS INTEGER)
+                                      THEN session_key END), 0) AS INTEGER),
+    COALESCE(SUM(` + realCostSQL + `), 0)
 FROM requests
 WHERE ` + where + ` AND kind = 'client'`
 
@@ -55,7 +66,7 @@ WHERE ` + where + ` AND kind = 'client'`
 	err := r.db.QueryRowContext(ctx, q, args...).Scan(
 		&s.Requests, &s.CostUSD, &s.InputTokens, &s.OutputTokens,
 		&s.CacheReadTokens, &s.CacheWriteTokens, &s.Errors, &s.AvgLatencyMs,
-		&s.Sessions)
+		&s.Sessions, &s.RealCostUSD)
 	if err != nil {
 		return WindowSummary{}, fmt.Errorf("summarize window: %w", err)
 	}
@@ -158,6 +169,7 @@ type WindowComparison struct {
 
 	Requests     Delta `json:"requests"`
 	CostUSD      Delta `json:"cost_usd"`
+	RealCostUSD  Delta `json:"real_cost_usd"`
 	CostPer1M    Delta `json:"cost_per_1m"`
 	CacheHitRate Delta `json:"cache_hit_rate"`
 	ErrorRate    Delta `json:"error_rate"`
@@ -176,7 +188,7 @@ type WindowComparison struct {
 // nor bad, and the page must not imply otherwise.
 func DirectionOf(metric string) Direction {
 	switch metric {
-	case "cost_usd", "cost_per_1m", "error_rate", "avg_latency_ms":
+	case "cost_usd", "real_cost_usd", "cost_per_1m", "error_rate", "avg_latency_ms":
 		return LessIsBetter
 	case "cache_hit_rate":
 		return MoreIsBetter
@@ -213,6 +225,7 @@ func (r *Reader) CompareWindows(ctx context.Context, before, after Window) (Wind
 		After:        a,
 		Requests:     NewDelta(float64(b.Requests), float64(a.Requests)),
 		CostUSD:      NewDelta(b.CostUSD, a.CostUSD),
+		RealCostUSD:  NewDelta(b.RealCostUSD, a.RealCostUSD),
 		CostPer1M:    NewDelta(b.CostPer1MTokens(), a.CostPer1MTokens()),
 		CacheHitRate: NewDelta(b.CacheHitRate(), a.CacheHitRate()),
 		ErrorRate:    NewDelta(b.ErrorRate(), a.ErrorRate()),

@@ -206,6 +206,12 @@ type ProviderConfig struct {
 	// one, else Arbiter's derived key. OpenRouter uses it for sticky routing,
 	// which keeps a conversation on one backend so its prompt cache is hit.
 	SendSessionID bool `yaml:"send_session_id,omitempty"`
+	// Billing is how this provider is actually paid for (#89): "metered"
+	// (the default — every request is billed at its price) or
+	// "subscription" (a flat plan: requests still carry their list price,
+	// but as virtual cost, and real cost is 0). Recorded on each request at
+	// the time it is served, so editing this later does not rewrite history.
+	Billing string `yaml:"billing,omitempty"`
 }
 
 // ClassifierConfig defines a classifier to load.
@@ -297,6 +303,12 @@ type LoggingConfig struct {
 // default/fallback providers exist, and every guardrail/classifier/router
 // name is unique within its list (config wiring elsewhere looks components
 // up by name).
+// Provider billing kinds (#89). See ProviderConfig.Billing.
+const (
+	BillingMetered      = "metered"
+	BillingSubscription = "subscription"
+)
+
 func (c *Config) Validate() error {
 	if len(c.Providers) == 0 {
 		return arbitererrors.NewConfigError("no providers configured", nil)
@@ -317,6 +329,9 @@ func (c *Config) Validate() error {
 			if _, err := time.ParseDuration(p.CacheTTL); err != nil {
 				return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: invalid cache_ttl %q", name, p.CacheTTL), err)
 			}
+		}
+		if p.Billing != "" && p.Billing != BillingMetered && p.Billing != BillingSubscription {
+			return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: unknown billing %q (want %q or %q)", name, p.Billing, BillingMetered, BillingSubscription), nil)
 		}
 	}
 

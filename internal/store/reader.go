@@ -198,6 +198,10 @@ type RequestRow struct {
 	SentEffort     string `json:"sent_effort,omitempty"`
 	SentThinking   string `json:"sent_thinking,omitempty"`
 	ReasoningNote  string `json:"reasoning_note,omitempty"`
+	// Billing is "metered" or "subscription" as recorded when the request was
+	// served (#89); "" on rows that never reached an upstream or predate it.
+	// CostUSD on a subscription row is virtual — see RealCostUSD.
+	Billing string `json:"billing,omitempty"`
 	// RequiredCapabilities is nil when classification did not produce a result,
 	// and an empty non-nil slice when classification found no capabilities.
 	RequiredCapabilities []string `json:"required_capabilities"`
@@ -294,7 +298,7 @@ const requestRowColumns = `
     routing_rationale, domain, difficulty, cost_class, input_tokens, output_tokens,
     cost_usd, latency_ms, status_code, error, stream, config_epoch, kind, request_kind, arrival_ts,
     CAST(arrival_ts AS TEXT), required_capabilities_json, tags_json, client_effort, thread_key,
-    client_thinking, sent_effort, sent_thinking, reasoning_note`
+    client_thinking, sent_effort, sent_thinking, reasoning_note, billing`
 
 // ListRequests returns requests newest first, narrowed by f.
 //
@@ -478,7 +482,7 @@ FROM requests WHERE id = ?`
 		&d.RoutingRationale, &domain, &difficulty, &costCl, &d.InputTokens, &d.OutputTokens,
 		&d.CostUSD, &d.LatencyMs, &d.StatusCode, &errText, &d.Stream, &epoch, &d.Kind, &reqKind,
 		&arrivalTs, &arrivalTsRaw, &capabilities, &tags, &clientEffort, &thread,
-		&reasoning.clientThinking, &reasoning.sentEffort, &reasoning.sentThinking, &reasoning.note,
+		&reasoning.clientThinking, &reasoning.sentEffort, &reasoning.sentThinking, &reasoning.note, &reasoning.billing,
 		&conf, &d.CacheReadTokens, &d.CacheWriteTokens, &tools, &client, &headers)
 	if errors.Is(err, sql.ErrNoRows) {
 		return RequestDetail{}, false, nil
@@ -531,7 +535,7 @@ FROM requests WHERE id = ?`
 // reasoningColumns scans the four #88 reasoning columns, which every
 // projection of requestRowColumns reads in the same order.
 type reasoningColumns struct {
-	clientThinking, sentEffort, sentThinking, note sql.NullString
+	clientThinking, sentEffort, sentThinking, note, billing sql.NullString
 }
 
 func (c reasoningColumns) apply(row *RequestRow) {
@@ -539,7 +543,25 @@ func (c reasoningColumns) apply(row *RequestRow) {
 	row.SentEffort = c.sentEffort.String
 	row.SentThinking = c.sentThinking.String
 	row.ReasoningNote = c.note.String
+	row.Billing = c.billing.String
 }
+
+// RealCostUSD is what the request actually cost: its list price, or 0 when it
+// was served under a subscription (#89). CostUSD stays the list price either
+// way, which is the virtual "what this would have cost metered" figure.
+func (r RequestRow) RealCostUSD() float64 {
+	if r.Billing == BillingSubscription {
+		return 0
+	}
+	return r.CostUSD
+}
+
+// BillingSubscription is the billing value of a request served under a flat
+// plan (mirrors config.BillingSubscription; the store does not import config).
+const BillingSubscription = "subscription"
+
+// realCostSQL is the SQL twin of RequestRow.RealCostUSD, for aggregates.
+const realCostSQL = `CASE WHEN billing = 'subscription' THEN 0 ELSE cost_usd END`
 
 // scanRequestRow reads the shared list projection. The nullable columns come
 // back as sql.Null* and are flattened to "" in the JSON — a NULL session key
@@ -571,7 +593,7 @@ func scanRequestRow(rows *sql.Rows) (RequestRow, error) {
 		&s.InputTokens, &s.OutputTokens, &s.CostUSD, &s.LatencyMs, &s.StatusCode,
 		&errText, &s.Stream, &epoch, &s.Kind, &reqKind, &arrivalTs, &arrivalTsRaw, &capabilities,
 		&tags, &clientEffort, &thread,
-		&reasoning.clientThinking, &reasoning.sentEffort, &reasoning.sentThinking, &reasoning.note); err != nil {
+		&reasoning.clientThinking, &reasoning.sentEffort, &reasoning.sentThinking, &reasoning.note, &reasoning.billing); err != nil {
 		return RequestRow{}, fmt.Errorf("scan request row: %w", err)
 	}
 	s.Ts = formatTime(tsRaw)

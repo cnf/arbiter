@@ -194,9 +194,10 @@ JS: it is the one piece of real arithmetic on this page, so it belongs somewhere
     </div>
 
     <div class="footnote">
-      <b>On cost:</b> claude figures are API-equivalent pricing for comparison — actual billing is a
-      flat monthly plan with a rolling quota, not metered. Treat claude $ as a relative usage signal;
-      openrouter figures are real metered cost. The two are never summed into one labelled total.
+      <b>On cost:</b> Cost is what was actually paid. Requests served by a provider with
+      <code>billing: subscription</code> are priced at list price as <i>virtual</i> cost — shown
+      beside it, never summed into it. Cost per 1M tokens uses list price for every request, so routes
+      stay comparable whatever their billing.
       <b>On rates:</b> cost per 1M tokens counts every token moved, including cache reads and writes;
       cache hit is measured against cacheable (prompt) tokens only. Cost per <i>request</i> is
       deliberately not shown — request sizes here vary too much for it to mean anything.

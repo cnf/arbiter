@@ -301,3 +301,28 @@ func TestSessionAffinityNoPinDefaultsEmpty(t *testing.T) {
 		t.Fatalf("no_pin default = %v, want empty", cfg.SessionAffinity.NoPin)
 	}
 }
+
+func TestLoadRejectsUnknownBilling(t *testing.T) {
+	path := t.TempDir() + "/arbiter.yaml"
+	contents := `
+providers:
+  provider:
+    type: "openai"
+    endpoint: "http://localhost:1234/v1"
+    models: ["test-model"]
+    billing: "flatrate"
+routers:
+  - name: "primary"
+    type: "simple"
+    config:
+      default_provider: "provider"
+logging:
+  level: "info"
+`
+	if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "unknown billing") {
+		t.Fatalf("Load: want unknown billing error, got %v", err)
+	}
+}

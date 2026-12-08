@@ -103,7 +103,7 @@ trip (transcript.js moves the full text into the content modal). */}}
     <div class="meta-grid">
       <div class="kv"><span class="k">input</span><span class="v">{{tokens .InputTokens}}</span></div>
       <div class="kv"><span class="k">output</span><span class="v">{{tokens .OutputTokens}}</span></div>
-      <div class="kv"><span class="k">cost</span><span class="v">{{usd .CostUSD}}</span></div>
+      <div class="kv"><span class="k">cost</span><span class="v">{{usd .CostUSD}}{{if eq .Billing "subscription"}} <span class="qual" title="served under a subscription: list price, not paid">virtual</span>{{end}}</span></div>
       <div class="kv"><span class="k">latency</span><span class="v">{{dur .LatencyMs}}</span></div>
     </div>
   </div>

@@ -62,7 +62,8 @@ CREATE TABLE IF NOT EXISTS requests (
     client_thinking       TEXT,                -- the thinking block the CLIENT sent ("adaptive", "disabled", "enabled (budget N)"). NULL = none sent
     sent_effort           TEXT,                -- the effort actually written to the upstream wire (#88); may differ from client_effort across wire formats
     sent_thinking         TEXT,                -- the thinking block actually written to the upstream wire (#88)
-    reasoning_note        TEXT                 -- what Arbiter changed between client_* and sent_*, and why. NULL = sent as the client asked
+    reasoning_note        TEXT,                -- what Arbiter changed between client_* and sent_*, and why. NULL = sent as the client asked
+    billing               TEXT                 -- how the provider was paid for when this was served (#89): 'metered' or 'subscription'. cost_usd is the list price; on 'subscription' it is virtual and real cost is 0. NULL = never reached an upstream (or recorded before #89: treated as metered)
 );
 
 CREATE INDEX IF NOT EXISTS idx_requests_trace ON requests(trace_id);

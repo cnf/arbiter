@@ -47,6 +47,7 @@ func buildPipeline(cfg *config.Config, logger logging.Logger, writer store.Write
 			CacheTTL: cacheTTL,
 
 			SendSessionID: pc.SendSessionID,
+			Billing:       pc.Billing,
 		}
 	}
 

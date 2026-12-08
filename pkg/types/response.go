@@ -145,6 +145,8 @@ type ProviderConfig struct {
 	// SendSessionID sets X-Session-Id on outbound requests to the request's
 	// SessionKey (see config.ProviderConfig.SendSessionID).
 	SendSessionID bool
+	// Billing is "metered" or "subscription" (see config.ProviderConfig.Billing).
+	Billing string
 }
 
 // Route is the routing decision: which provider/model handles this request.

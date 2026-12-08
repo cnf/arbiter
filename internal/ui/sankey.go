@@ -147,42 +147,22 @@ type sankey struct {
 	Width  float64
 	Height float64
 
+	// Families are the model families the diagram draws, in palette order:
+	// the template defines one ribbon gradient and one legend entry for each,
+	// so the legend names only colours actually on screen.
+	Families []modelFamily
+
 	// Empty reports that there was nothing to draw, so the page can say "no
 	// traffic in this window" instead of rendering an empty box that looks
 	// broken.
 	Empty bool
 }
 
-// providerColor maps a provider to its ribbon colour.
-//
-// The palette is the mockup's: claude purple, everything else the accent blue,
-// with a neutral grey for the remainder bucket and for an alias node (which has
-// no single provider). Colours are literals rather than CSS variables because
-// they are also used to build SVG gradient stops, which cannot resolve a
-// var() at the point the gradient is defined.
-func providerColor(provider string) string {
-	switch provider {
-	case "claude", "anthropic":
-		return "#a996ff"
-	case "":
-		return "#5a6474"
-	default:
-		return "#46b4ff"
-	}
-}
-
-// gradientID is the per-provider ribbon gradient's element id. Ribbons fade from
-// the neutral alias side to the provider's colour on the model side, so the eye
-// follows traffic left to right.
-func gradientID(provider string) string {
-	switch provider {
-	case "claude", "anthropic":
-		return "gF-claude"
-	case "":
-		return "gF-none"
-	default:
-		return "gF-other"
-	}
+// gradientID is a model family's ribbon gradient element id (see
+// modelfamily.go). Ribbons fade from the neutral alias side to the family's
+// colour on the model side, so the eye follows traffic left to right.
+func gradientID(f modelFamily) string {
+	return "gF-" + f.ID
 }
 
 // aliasLabel renders an alias for display, naming the literal-model case
@@ -242,6 +222,7 @@ func buildSankey(edges []store.RoutingEdge) sankey {
 		key      string
 		label    string
 		provider string
+		model    string
 		edges    []int // indices into edges
 		requests int64
 		cost     float64
@@ -270,7 +251,7 @@ func buildSankey(edges []store.RoutingEdge) sankey {
 		}
 		mg, ok := modelBy[mKey]
 		if !ok {
-			mg = &group{key: mKey, label: mLabel, provider: e.Provider, remain: e.IsRemainder()}
+			mg = &group{key: mKey, label: mLabel, provider: e.Provider, model: e.Model, remain: e.IsRemainder()}
 			modelBy[mKey] = mg
 			models = append(models, mg)
 		}
@@ -327,12 +308,9 @@ func buildSankey(edges []store.RoutingEdge) sankey {
 			if h < sankeyMinBand {
 				h = sankeyMinBand
 			}
-			color := providerColor(g.provider)
-			if side == "alias" {
-				color = providerColor("")
-			}
-			if g.remain {
-				color = providerColor("")
+			color := familyOf(g.provider, g.model).Color
+			if side == "alias" || g.remain {
+				color = neutralColor
 			}
 			cache := -1.0
 			if g.cacheDen > 0 {
@@ -394,6 +372,18 @@ func buildSankey(edges []store.RoutingEdge) sankey {
 	layColumn(aliases, "alias", sankeyLeftX)
 	layColumn(models, "model", sankeyRightX)
 
+	present := map[string]bool{}
+	for _, g := range models {
+		if !g.remain {
+			present[familyOf(g.provider, g.model).ID] = true
+		}
+	}
+	for _, f := range allFamilies() {
+		if present[f.ID] {
+			out.Families = append(out.Families, f)
+		}
+	}
+
 	// Ribbons, drawn in the store's busiest-first order so the largest bands
 	// are painted first and the small ones stay visible on top of them.
 	for _, ag := range aliases {
@@ -418,13 +408,11 @@ func buildSankey(edges []store.RoutingEdge) sankey {
 			ap.cursor += ah
 			mp.cursor += mh
 
-			fill := "url(#" + gradientID(e.Provider) + ")"
-			opacity := 0.4
+			fill := "url(#" + gradientID(familyOf(e.Provider, e.Model)) + ")"
+			opacity := 0.35
 			if e.IsRemainder() {
-				fill = providerColor("")
+				fill = neutralColor
 				opacity = 0.24
-			} else if e.Provider != "claude" && e.Provider != "anthropic" {
-				opacity = 0.3
 			}
 
 			out.Ribbons = append(out.Ribbons, sankeyRibbon{

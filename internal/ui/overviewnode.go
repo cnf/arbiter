@@ -99,6 +99,7 @@ func buildNodeDetail(id string, edges []store.RoutingEdge) (flowNodeDetail, bool
 		agg      store.Measures
 		found    bool
 		provider string
+		model    string
 	)
 	isAlias := len(id) > 6 && id[:6] == "alias:"
 	key := ""
@@ -126,6 +127,7 @@ func buildNodeDetail(id string, edges []store.RoutingEdge) (flowNodeDetail, bool
 		}
 		found = true
 		provider = e.Provider
+		model = e.Model
 		agg.Add(e.Measures)
 
 		// The route rows describe the *other* end: an alias's drawer lists the
@@ -169,9 +171,9 @@ func buildNodeDetail(id string, edges []store.RoutingEdge) (flowNodeDetail, bool
 			d.Sub += " (API-equivalent estimate)"
 		}
 	}
-	d.Color = providerColor(provider)
+	d.Color = familyOf(provider, model).Color
 	if isAlias || remainder {
-		d.Color = providerColor("")
+		d.Color = neutralColor
 	}
 
 	d.Stats = []detailStat{

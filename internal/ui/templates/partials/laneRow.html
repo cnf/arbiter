@@ -109,9 +109,11 @@ normalises it to exactly time.RFC3339 in UTC, so it is. */}}
   </div>
   {{/* Child threads (title calls, subagent runs) each get their own
   timeline, collapsed by default: they are the session's side work, and
-  interleaving them on the main line hid the conversation's own turns. */}}
+  interleaving them on the main line hid the conversation's own turns.
+  A session with no main thread (e.g. only subagent runs) opens the block,
+  or the lane would read as empty (#93). */}}
   {{with .Threads}}
-  <details class="lane-threads">
+  <details class="lane-threads"{{if not $.Lines}} open{{end}}>
     <summary>{{len .}} child thread{{if ne (len .) 1}}s{{end}}</summary>
     {{range .}}
     <div class="lane-thread" data-thread="{{.Key}}">

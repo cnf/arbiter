@@ -104,6 +104,26 @@ func TestTranscriptOffersThreadFilter(t *testing.T) {
 	}
 }
 
+// A session with a main thread keeps its child threads collapsed; one with
+// only child threads (a subagent-only session) opens the block, or the lane
+// reads as empty (#93).
+func TestChildThreadBlockOpensOnlyWithoutMainThread(t *testing.T) {
+	lane := serve(t, threadSession(t), "GET", "/admin/ui/sessions?live_only=0", false).Body.String()
+	if !strings.Contains(lane, `<details class="lane-threads">`) {
+		t.Error("a session with a main thread must keep its child threads collapsed")
+	}
+
+	now := time.Now().UTC()
+	h, _ := newSeededHandler(t,
+		store.Event{TraceID: "tr-1", SessionKey: "sess-subonly", Kind: "client", RequestKind: "subagent",
+			ThreadKey: "sess-subonly/subagent/aaaa1111", Provider: "p", Model: "m", StatusCode: 200, Ts: now, LatencyMs: 1},
+	)
+	lane = serve(t, h, "GET", "/admin/ui/sessions?live_only=0", false).Body.String()
+	if !strings.Contains(lane, `<details class="lane-threads" open>`) {
+		t.Errorf("a subagent-only session's child threads are not shown open:\n%s", lane)
+	}
+}
+
 // A session with no child threads shows neither the lane block nor the picker.
 func TestNoThreadsNoThreadUI(t *testing.T) {
 	now := time.Now().UTC()

@@ -63,14 +63,14 @@ func trimFloat(v float64) string {
 func ribbonTitle(e store.RoutingEdge) string {
 	if e.IsRemainder() {
 		return fmt.Sprintf("%d other routes · %s · %s requests",
-			e.FoldedRoutes, fmtUSD(e.CostUSD), fmtTokens(e.Requests))
+			e.FoldedRoutes, fmtCost(e.CostUSD, e.RealCostUSD), fmtTokens(e.Requests))
 	}
 	head := fmt.Sprintf("%s → %s/%s · %s requests",
 		aliasLabel(e.Alias), e.Provider, e.Model, fmtTokens(e.Requests))
 	if e.Requests > 0 && e.Errors == e.Requests {
 		return head + " · every request failed"
 	}
-	tail := fmt.Sprintf(" · %s · %s/1M", fmtUSD(e.CostUSD), fmtUSD(e.CostPer1MTokens()))
+	tail := fmt.Sprintf(" · %s · %s/1M list", fmtCost(e.CostUSD, e.RealCostUSD), fmtUSD(e.CostPer1MTokens()))
 	if e.Cacheable() {
 		tail += fmt.Sprintf(" · %s cache", fmtPct(e.CacheHitRate()))
 	}

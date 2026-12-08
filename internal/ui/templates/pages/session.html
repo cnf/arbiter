@@ -41,7 +41,7 @@ it is defined here and rendered as the whole content region. */}}
     <div class="stats">
       <span><b>{{.Totals.Turns}}</b> requests</span>
       <span class="err-count"><b>{{.Totals.Errors}}</b> errors</span>
-      <span><b>{{usd .Totals.CostUSD}}</b></span>
+      <span><b>{{cost .Totals.CostUSD .Totals.RealCostUSD}}</b></span>
       <span><b>{{tokens .Totals.Tokens}}</b> tok</span>
     </div>
   </div>

@@ -397,5 +397,6 @@ func (h *Handler) overviewCostFor24h(ctx context.Context) (string, bool) {
 		return "", false
 	}
 	// Whole dollars: the nav is a glance, and cents there are noise.
-	return "$" + strconv.FormatInt(int64(sum.CostUSD), 10), true
+	// Real cost only (#89): the nav must not present virtual spend as paid.
+	return "$" + strconv.FormatInt(int64(sum.RealCostUSD), 10), true
 }

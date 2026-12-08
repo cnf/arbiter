@@ -40,6 +40,9 @@ func (w Window) Expired(now time.Time) bool {
 type Snapshot struct {
 	Provider   string
 	Credential string
+	// Upstream is who the credential is with, as the source names it
+	// (CLIProxyAPI: "claude", "codex", "gemini", ...).
+	Upstream string
 	// ObservedAt is when the upstream last reported these values — the time
 	// of the last real request through that credential.
 	ObservedAt time.Time
@@ -223,6 +226,7 @@ func FetchCLIProxyAPI(ctx context.Context, client *http.Client, baseURL, key, pr
 		snap := parseSignals(c.Quota.Signals)
 		snap.Provider = provider
 		snap.Credential = c.Name
+		snap.Upstream = c.Provider
 		snap.ObservedAt = c.Quota.ObservedAt
 		out = append(out, snap)
 	}

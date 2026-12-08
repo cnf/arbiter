@@ -142,7 +142,7 @@ func buildNodeDetail(id string, edges []store.RoutingEdge) (flowNodeDetail, bool
 		row := routeRow{
 			Label:    label,
 			Requests: e.Requests,
-			Cost:     fmtUSD(e.CostUSD),
+			Cost:     fmtCost(e.CostUSD, e.RealCostUSD),
 			Per1M:    fmtUSD(e.CostPer1MTokens()),
 			Cache:    cacheLabel(e.Measures),
 			Errors:   fmtPct(e.ErrorRate()),
@@ -162,14 +162,12 @@ func buildNodeDetail(id string, edges []store.RoutingEdge) (flowNodeDetail, bool
 	case isAlias:
 		d.Label = aliasLabel(key)
 		d.Sub = fmt.Sprintf("%s requests · %s · %d destination(s)",
-			fmtTokens(agg.Requests), fmtUSD(agg.CostUSD), len(d.Routes))
+			fmtTokens(agg.Requests), fmtCost(agg.CostUSD, agg.RealCostUSD), len(d.Routes))
 	default:
 		d.Label = key
-		d.Sub = fmt.Sprintf("%s requests · %s", fmtTokens(agg.Requests), fmtUSD(agg.CostUSD))
-		if provider == "claude" || provider == "anthropic" {
-			// Never let an estimate pass as metered spend.
-			d.Sub += " (API-equivalent estimate)"
-		}
+		// Virtual (subscription) spend is labelled by billing (#89), not
+		// guessed from the provider's name.
+		d.Sub = fmt.Sprintf("%s requests · %s", fmtTokens(agg.Requests), fmtCost(agg.CostUSD, agg.RealCostUSD))
 	}
 	d.Color = familyOf(provider, model).Color
 	if isAlias || remainder {

@@ -120,7 +120,7 @@ JS: it is the one piece of real arithmetic on this page, so it belongs somewhere
     <div class="quota-strip" title="Subscription quota windows, as the upstream last reported them (via the provider's quota source). Only as fresh as the last real request.">
       {{range .}}
       <div class="quota-row{{if .Stale}} stale{{end}}">
-        <span class="q-who">{{.Provider}}{{if .Credential}} <span class="q-cred">{{.Credential}}</span>{{end}}</span>
+        <span class="q-who"{{with .Credential}} title="credential: {{.}}"{{end}}>{{.Provider}}{{with .Upstream}} <span class="q-cred">{{.}}</span>{{end}}</span>
         {{range .Windows}}
         <span class="q-win {{.Level}}{{if .Limiting}} limiting{{end}}"{{if .Limiting}} title="the window currently limiting this account"{{end}}>
           <b>{{.Name}}</b> {{with .Pct}}<span class="q-pct">{{.}}</span>{{end}} <span class="q-reset">{{.Reset}}</span>

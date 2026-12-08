@@ -20,7 +20,7 @@ func TestOverviewShowsQuotaWindows(t *testing.T) {
 	now := time.Now()
 	h, _ := newSeededHandler(t)
 	h.SetQuota(fixedQuota{{
-		Provider: "claude", Credential: "claude-main.json",
+		Provider: "claude", Credential: "claude-main.json", Upstream: "claude",
 		ObservedAt: now.Add(-12 * time.Minute), PolledAt: now, Limiting: "5h",
 		Windows: []quota.Window{
 			{Name: "5h", Utilization: 0.95, Status: "allowed_warning", ResetAt: now.Add(20 * time.Minute)},
@@ -31,7 +31,9 @@ func TestOverviewShowsQuotaWindows(t *testing.T) {
 
 	for _, want := range []string{
 		`class="q-win warn limiting"`,
-		`<span class="q-pct">95%</span>`,
+		`<span class="q-pct">5% left</span>`,
+		`<span class="q-cred">Anthropic</span>`,
+		`title="credential: claude-main.json"`,
 		"as of 12 min ago (last request)",
 		"no newer data",
 	} {
@@ -39,7 +41,7 @@ func TestOverviewShowsQuotaWindows(t *testing.T) {
 			t.Errorf("quota card missing %q", want)
 		}
 	}
-	if strings.Contains(body, "15%") {
+	if strings.Contains(body, "85% left") {
 		t.Error("an already-reset window still shows its old utilization")
 	}
 }

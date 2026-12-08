@@ -67,9 +67,11 @@
   --kind-title: #5fd4d4;
   --kind-subagent: #e58bcb;
   --tool: #e0b34a;
-  --user: #e0b34a;
-  --user-dim: #3a2a14;
-  --user-text: #f0dcb0;
+  /* user: sky blue — nothing else in the status/kind palette is blue-ish
+   * except the selection accent, which is a bar, never a dot */
+  --user: #6cc4ff;
+  --user-dim: #142a3d;
+  --user-text: #c9e8ff;
 
   --tab-active-ink: #d6ecff;
 
@@ -117,9 +119,9 @@ html[data-theme="light"] {
   --kind-title: #0ea5a5;
   --kind-subagent: #c2419c;
   --tool: #8a6215;
-  --user: #8a6215;
-  --user-dim: #fbf0dc;
-  --user-text: #6b4a0f;
+  --user: #1a6fc4;
+  --user-dim: #e6f2fd;
+  --user-text: #0f4a85;
 
   --tab-active-ink: #003a66;
 
@@ -737,7 +739,8 @@ footer.appfoot .spacer {
 .entry .row.selected { background: var(--panel-2); box-shadow: inset 2px 0 0 0 var(--accent); }
 .entry .row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .entry .row .seq { color: var(--text-faint); text-align: right; }
-/* .dot's own status colors are a fill here (mockup: ok/err/user), distinct
+/* .dot's own status colors are a fill here (the Sessions scheme: ok/warn/err,
+ * title/subagent, plus user), distinct
  * from the outlined-ring convention statusClass's s-* classes use elsewhere
  * — the two read differently on purpose: a swimlane node is a status ring
  * around empty space, a list row's dot is a small solid status light. */
@@ -745,6 +748,9 @@ footer.appfoot .spacer {
 .entry .row .dot.ok { background: var(--ok); }
 .entry .row .dot.err { background: var(--err); }
 .entry .row .dot.user { background: var(--user); }
+.entry .row .dot.warn { background: var(--warn); }
+.entry .row .dot.title { background: var(--kind-title); }
+.entry .row .dot.subagent { background: var(--kind-subagent); }
 /* Deliberately stacked (not the mockup's cascade-collision version — see
  * REDESIGN discussion): the mockup's own page-level `.main` sets
  * flex-direction: column and leaks it into `.row .main` by class-name
@@ -765,6 +771,7 @@ footer.appfoot .spacer {
 .entry .row .side { display: flex; gap: 8px; justify-content: flex-end; color: var(--text-faint); font-size: 10.5px; align-self: center; }
 .entry .row.error-row .main .summary { color: var(--err); }
 .entry .row.error-row .dot { background: var(--err); }
+.entry .row.warn-row .main .summary { color: var(--warn); }
 /* An internal request (title-generation, subagent) is NOT a user message, and
  * the list marks them apart — the .internal class carries that distinction and
  * the kind badge it hangs off.

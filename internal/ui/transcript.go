@@ -101,9 +101,10 @@ type transcriptTurnView struct {
 	// flag that could disagree with it.
 	RequestKind string
 
-	// Dot is the list row's status dot class: "err" for a failed turn, "user"
-	// when it introduced a user message, "ok" otherwise — the mockup's own
-	// three-way rule.
+	// Dot is the list row's dot class, on the Sessions page's scheme so the
+	// two views read alike: "err" for a 5xx, "warn" for a 4xx, the request
+	// kind ("title", "subagent") for an internal call, "user" when the turn
+	// introduced a user message, "ok" otherwise. See turnDot.
 	Dot string
 
 	// Badge/Summary are the list row's one-line description of the turn.
@@ -657,6 +658,25 @@ type transcriptPageContent struct {
 	contentLoaded  bool
 }
 
+// turnDot picks a transcript row's dot. Failure outranks everything (5xx red,
+// 4xx orange, as statusClass colours them on the Sessions page); then an
+// internal call's kind (title teal, subagent pink, as there); then a turn that
+// carries a user message gets the user colour so the user's own lines are easy
+// to find; anything else is a plain ok.
+func turnDot(status int64, requestKind string, hasUser bool) string {
+	switch {
+	case status >= 500:
+		return "err"
+	case status >= 400:
+		return "warn"
+	case requestKind == "title" || requestKind == "subagent":
+		return requestKind
+	case hasUser:
+		return "user"
+	}
+	return "ok"
+}
+
 // buildTurn derives one request's list row and inspector from data already
 // read for the whole page (see transcriptPageContent) — it makes no DB calls
 // of its own.
@@ -704,11 +724,8 @@ func (h *Handler) buildTurn(r *http.Request, row store.RequestRow, seq int, page
 	// reporting.
 	turn.Inspector.Signals = signalStateFor(row, extra.Confidence)
 	turn.Inspector.ShowSignals = turn.Inspector.IsClassifier || turn.Inspector.Signals != signalNone
-	if row.StatusCode >= 400 {
-		turn.Dot = "err"
-	}
-
 	h.summarizeTurn(&turn)
+	turn.Dot = turnDot(row.StatusCode, row.RequestKind, len(turn.Inspector.UserMessages) > 0)
 	return turn
 }
 
@@ -768,9 +785,6 @@ func (h *Handler) splitBlocks(turn *transcriptTurnView, blocks []store.ContentBl
 		case b.Direction == "response" && b.BlockType == "text":
 			turn.Inspector.Reasoning = append(turn.Inspector.Reasoning, bv)
 		}
-	}
-	if len(turn.Inspector.UserMessages) > 0 {
-		turn.Dot = "user"
 	}
 	turn.Inspector.Calls = calls
 }

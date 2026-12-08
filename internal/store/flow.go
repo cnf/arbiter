@@ -18,6 +18,10 @@ import (
 type Measures struct {
 	Requests int64   `json:"requests"`
 	CostUSD  float64 `json:"cost_usd"`
+	// RealCostUSD is the part of CostUSD actually paid (#89); the rest was
+	// served under a subscription and is virtual. CostUSD stays list price so
+	// cost per 1M tokens compares routes on equal terms.
+	RealCostUSD float64 `json:"real_cost_usd"`
 
 	// Tokens counts input+output+cache_read+cache_write — every token moved,
 	// which is the denominator the cost-per-1M metric divides by. Cache tokens
@@ -98,6 +102,7 @@ func (m Measures) ErrorRate() float64 {
 func (m *Measures) Add(o Measures) {
 	m.Requests += o.Requests
 	m.CostUSD += o.CostUSD
+	m.RealCostUSD += o.RealCostUSD
 	m.Tokens += o.Tokens
 	m.InputTokens += o.InputTokens
 	m.OutputTokens += o.OutputTokens
@@ -190,6 +195,7 @@ SELECT
     model,
     COUNT(*),
     COALESCE(SUM(cost_usd), 0),
+    COALESCE(SUM(` + realCostSQL + `), 0),
     CAST(COALESCE(SUM(input_tokens), 0)       AS INTEGER),
     CAST(COALESCE(SUM(output_tokens), 0)      AS INTEGER),
     CAST(COALESCE(SUM(cache_read_tokens), 0)  AS INTEGER),
@@ -212,7 +218,7 @@ ORDER BY COUNT(*) DESC, COALESCE(SUM(cost_usd), 0) DESC`
 	var folded int
 	for rows.Next() {
 		var e RoutingEdge
-		if err := rows.Scan(&e.Alias, &e.Provider, &e.Model, &e.Requests, &e.CostUSD,
+		if err := rows.Scan(&e.Alias, &e.Provider, &e.Model, &e.Requests, &e.CostUSD, &e.RealCostUSD,
 			&e.InputTokens, &e.OutputTokens, &e.CacheReadTokens, &e.CacheWriteTokens,
 			&e.Errors, &e.AvgLatencyMs); err != nil {
 			return nil, fmt.Errorf("scan routing edge: %w", err)

@@ -57,7 +57,7 @@ func TestFetchCLIProxyAPIReadsClaudeWindows(t *testing.T) {
 		t.Fatalf("got %d snapshots, want 1 (codex and the credential without signals skipped)", len(snaps))
 	}
 	s := snaps[0]
-	if s.Provider != "claude" || s.Credential != "claude-main.json" || s.Limiting != "5h" {
+	if s.Provider != "claude" || s.Credential != "claude-main.json" || s.Upstream != "claude" || s.Limiting != "5h" {
 		t.Errorf("snapshot = provider %q credential %q limiting %q", s.Provider, s.Credential, s.Limiting)
 	}
 	if s.ObservedAt.IsZero() {

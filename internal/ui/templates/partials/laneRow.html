@@ -100,7 +100,7 @@ normalises it to exactly time.RFC3339 in UTC, so it is. */}}
     <div class="lane-head-right">
       {{if .Preview}}<span class="preview" title="{{.Preview}}">&quot;{{.Preview}}&quot;</span>
       {{else}}<span class="preview muted">{{.PreviewNote}}</span>{{end}}
-      <span class="cost">{{usd .CostUSD}}</span>
+      <span class="cost">{{cost .CostUSD .RealCostUSD}}</span>
     </div>
   </div>
   <div class="lane-timeline">
@@ -141,16 +141,16 @@ fetch — the data is already server-rendered, just not visible until clicked. *
 {{if .Run}}
 <div class="node stack{{with .Head.RequestKind}} rk-{{.}}{{end}}{{if .Head.ReasoningNote}} shaped{{end}}" tabindex="0" role="button"
      data-route="{{index .Head.RoutingChain 0}}" data-provider="{{.Head.Provider}}" data-kind="{{.Head.Kind}}" data-request-kind="{{.Head.RequestKind}}"
-     data-status="{{.Head.StatusCode}}" data-count="{{.Count}}" data-cost="{{usd .TotalCostUSD}}"
+     data-status="{{.Head.StatusCode}}" data-count="{{.Count}}" data-cost="{{cost .TotalCostUSD .TotalRealUSD}}"
      data-latency="{{dur .Head.LatencyMs}}" data-trace="{{.Head.TraceID}}" data-open-href="{{.OpenHref}}" data-reasoning="{{.Head.ReasoningNote}}"
      data-rationale="{{.Count}}× streamed turns, same route, collapsed into one node — click to open its transcript.">
-  <span class="tip">{{.Count}}× streamed turns · {{usd .TotalCostUSD}} total</span>
+  <span class="tip">{{.Count}}× streamed turns · {{cost .TotalCostUSD .TotalRealUSD}} total</span>
   <span class="stackn">{{.Count}}×</span>
 </div>
 {{else}}
 <div class="node client {{statusClass .Head.StatusCode}}{{with .Head.RequestKind}} rk-{{.}}{{end}}{{if .Head.ReasoningNote}} shaped{{end}}" tabindex="0" role="button"
      data-route="{{index .Head.RoutingChain 0}}" data-provider="{{.Head.Provider}}" data-kind="{{.Head.Kind}}" data-request-kind="{{.Head.RequestKind}}"
-     data-status="{{.Head.StatusCode}}" data-cost="{{usd .Head.CostUSD}}" data-latency="{{dur .Head.LatencyMs}}"
+     data-status="{{.Head.StatusCode}}" data-cost="{{cost .Head.CostUSD .Head.RealCostUSD}}" data-latency="{{dur .Head.LatencyMs}}"
      data-trace="{{.Head.TraceID}}" data-open-href="{{.OpenHref}}" data-reasoning="{{.Head.ReasoningNote}}"
      data-rationale="{{.Head.RoutingRationale}}">
   <span class="tip">{{index .Head.RoutingChain 0}} · {{dur .Head.LatencyMs}} · {{.Head.StatusCode}}{{if .Head.ReasoningNote}} · reasoning changed{{end}}</span>
@@ -166,7 +166,7 @@ call), else Kind (a classifier call). */}}
 <div class="node sat {{if .Head.RequestKind}}{{.Head.RequestKind}}{{else}}{{.Head.Kind}}{{end}} {{statusClass .Head.StatusCode}}"
      tabindex="0" role="button"
      data-route="{{index .Head.RoutingChain 0}}" data-provider="{{.Head.Provider}}" data-kind="{{.Head.Kind}}" data-request-kind="{{.Head.RequestKind}}"
-     data-status="{{.Head.StatusCode}}" data-cost="{{usd .Head.CostUSD}}" data-latency="{{dur .Head.LatencyMs}}"
+     data-status="{{.Head.StatusCode}}" data-cost="{{cost .Head.CostUSD .Head.RealCostUSD}}" data-latency="{{dur .Head.LatencyMs}}"
      data-trace="{{.Head.TraceID}}" data-open-href="{{.OpenHref}}"
      data-rationale="{{.Head.RoutingRationale}}">
   <span class="tip">{{index .Head.RoutingChain 0}} · {{dur .Head.LatencyMs}} · {{.Head.StatusCode}}</span>
@@ -187,7 +187,7 @@ laneDetail.js's DEFAULT_HTML companion. */}}
     <div class="stat"><dt>sessions</dt><dd>{{.InViewSessions}}</dd></div>
     <div class="stat"><dt>requests</dt><dd>{{.InViewRequests}}</dd></div>
     <div class="stat"><dt>errors</dt><dd>{{.InViewErrors}}</dd></div>
-    <div class="stat"><dt>cost</dt><dd>{{usd .InViewCostUSD}}</dd></div>
+    <div class="stat"><dt>cost</dt><dd>{{cost .InViewCostUSD .InViewRealUSD}}</dd></div>
   </div>
   <div class="hint">Click any node — a request, a satellite call, or a collapsed
   stack — to inspect it here. Click a session's id chip to jump into its

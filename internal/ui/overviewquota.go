@@ -9,7 +9,10 @@ import (
 
 // quotaRow is one credential's quota windows on the Overview (#90).
 type quotaRow struct {
-	Provider   string
+	Provider string
+	// Upstream is the account's vendor ("Anthropic"); the long credential
+	// name goes in the tooltip only.
+	Upstream   string
 	Credential string
 	Windows    []quotaWindow
 	// AsOf says how old the numbers are: they come from the last real request
@@ -21,7 +24,7 @@ type quotaRow struct {
 
 type quotaWindow struct {
 	Name     string
-	Pct      string // "95%", or "" when the window has reset since
+	Pct      string // percentage LEFT ("5% left"), or "" when the window has reset since
 	Reset    string // "resets 14:40" / "reset at 14:40 — no newer data"
 	Level    string // "ok", "warn", "err", or "" (reset, unknown)
 	Limiting bool
@@ -30,7 +33,7 @@ type quotaWindow struct {
 func quotaRows(snaps []quota.Snapshot, now time.Time) []quotaRow {
 	rows := make([]quotaRow, 0, len(snaps))
 	for _, s := range snaps {
-		row := quotaRow{Provider: s.Provider, Credential: s.Credential, Err: s.Err}
+		row := quotaRow{Provider: s.Provider, Upstream: upstreamName(s.Upstream), Credential: s.Credential, Err: s.Err}
 		if !s.ObservedAt.IsZero() {
 			age := now.Sub(s.ObservedAt)
 			row.AsOf = "as of " + fmtAge(age) + " (last request)"
@@ -41,7 +44,11 @@ func quotaRows(snaps []quota.Snapshot, now time.Time) []quotaRow {
 			if w.Expired(now) {
 				qw.Reset = "reset at " + fmtResetTime(w.ResetAt, now) + " — no newer data"
 			} else {
-				qw.Pct = fmt.Sprintf("%.0f%%", w.Utilization*100)
+				left := 1 - w.Utilization
+				if left < 0 {
+					left = 0
+				}
+				qw.Pct = fmt.Sprintf("%.0f%% left", left*100)
 				qw.Level = quotaLevel(w)
 				if !w.ResetAt.IsZero() {
 					qw.Reset = "resets " + fmtResetTime(w.ResetAt, now)
@@ -52,6 +59,24 @@ func quotaRows(snaps []quota.Snapshot, now time.Time) []quotaRow {
 		rows = append(rows, row)
 	}
 	return rows
+}
+
+// upstreamName is the vendor behind a CLIProxyAPI provider id, for display.
+// An id not listed shows as-is.
+func upstreamName(id string) string {
+	switch id {
+	case "claude":
+		return "Anthropic"
+	case "codex":
+		return "OpenAI"
+	case "gemini", "gemini-cli", "aistudio", "vertex":
+		return "Google"
+	case "qwen":
+		return "Qwen"
+	case "iflow":
+		return "iFlow"
+	}
+	return id
 }
 
 // quotaLevel colours a window by what Anthropic says about it first, and by

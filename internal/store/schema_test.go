@@ -866,3 +866,48 @@ func TestBillingRoundTripsAndSplitsCost(t *testing.T) {
 		t.Errorf("summary list %v real %v virtual %v, want 2.5/0.5/2", sum.CostUSD, sum.RealCostUSD, sum.VirtualCostUSD())
 	}
 }
+
+// Every per-session and per-route aggregate carries the paid part next to
+// the list price, so the Sessions lanes, the session header and the Overview
+// flow can label virtual spend instead of presenting it as paid.
+func TestAggregatesSplitRealFromListCost(t *testing.T) {
+	db := openMemory(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	sub := Event{TraceID: "a-sub", SessionKey: "s1", Format: "anthropic", Provider: "claude", Model: "m", StatusCode: 200, Kind: "client", Billing: "subscription", Ts: now, ArrivalTs: now}
+	sub.Usage.CostUSD = 2
+	met := Event{TraceID: "a-met", SessionKey: "s1", Format: "openai", Provider: "or", Model: "m", StatusCode: 200, Kind: "client", Billing: "metered", Ts: now, ArrivalTs: now}
+	met.Usage.CostUSD = 0.5
+	for _, e := range []Event{sub, met} {
+		if err := insertRequest(ctx, db, e); err != nil {
+			t.Fatalf("insert %s: %v", e.TraceID, err)
+		}
+	}
+	r := &Reader{db: db}
+
+	tot, err := r.SessionTotals(ctx, "s1")
+	if err != nil || tot.CostUSD != 2.5 || tot.RealCostUSD != 0.5 {
+		t.Errorf("SessionTotals = list %v real %v (err %v), want 2.5/0.5", tot.CostUSD, tot.RealCostUSD, err)
+	}
+	since := now.Add(-time.Hour)
+	list, err := r.Sessions(ctx, Window{Since: since}, 10)
+	if err != nil || len(list) != 1 || list[0].CostUSD != 2.5 || list[0].RealCostUSD != 0.5 {
+		t.Errorf("Sessions = %+v (err %v), want one session list 2.5 real 0.5", list, err)
+	}
+	one, ok, err := r.SessionSummaryFor(ctx, "s1", since)
+	if err != nil || !ok || one.RealCostUSD != 0.5 {
+		t.Errorf("SessionSummaryFor real = %v (ok %v err %v), want 0.5", one.RealCostUSD, ok, err)
+	}
+	edges, err := r.RoutingFlow(ctx, Window{Since: since}, 10)
+	if err != nil {
+		t.Fatalf("flow: %v", err)
+	}
+	var listSum, realSum float64
+	for _, e := range edges {
+		listSum += e.CostUSD
+		realSum += e.RealCostUSD
+	}
+	if listSum != 2.5 || realSum != 0.5 {
+		t.Errorf("RoutingFlow list %v real %v, want 2.5/0.5", listSum, realSum)
+	}
+}

@@ -212,10 +212,12 @@ type RequestRow struct {
 	OutputTokens int64    `json:"output_tokens"`
 	CostUSD      float64  `json:"cost_usd"`
 	LatencyMs    int64    `json:"latency_ms"`
-	StatusCode   int64    `json:"status_code"`
-	Error        string   `json:"error,omitempty"`
-	Stream       bool     `json:"stream"`
-	ConfigEpoch  string   `json:"config_epoch,omitempty"`
+	// TTFTMs is time to first token (#67); 0 when not measured.
+	TTFTMs      int64  `json:"ttft_ms,omitempty"`
+	StatusCode  int64  `json:"status_code"`
+	Error       string `json:"error,omitempty"`
+	Stream      bool   `json:"stream"`
+	ConfigEpoch string `json:"config_epoch,omitempty"`
 	// Kind is "client" (real traffic, the default) or one of Arbiter's own
 	// internal request kinds ("classifier", and later "subagent") — see
 	// store.Event.Kind.
@@ -298,7 +300,7 @@ const requestRowColumns = `
     routing_rationale, domain, difficulty, cost_class, input_tokens, output_tokens,
     cost_usd, latency_ms, status_code, error, stream, config_epoch, kind, request_kind, arrival_ts,
     CAST(arrival_ts AS TEXT), required_capabilities_json, tags_json, client_effort, thread_key,
-    client_thinking, sent_effort, sent_thinking, reasoning_note, billing`
+    client_thinking, sent_effort, sent_thinking, reasoning_note, billing, ttft_ms`
 
 // ListRequests returns requests newest first, narrowed by f.
 //
@@ -488,7 +490,7 @@ FROM requests WHERE id = ?`
 		&d.RoutingRationale, &domain, &difficulty, &costCl, &d.InputTokens, &d.OutputTokens,
 		&d.CostUSD, &d.LatencyMs, &d.StatusCode, &errText, &d.Stream, &epoch, &d.Kind, &reqKind,
 		&arrivalTs, &arrivalTsRaw, &capabilities, &tags, &clientEffort, &thread,
-		&reasoning.clientThinking, &reasoning.sentEffort, &reasoning.sentThinking, &reasoning.note, &reasoning.billing,
+		&reasoning.clientThinking, &reasoning.sentEffort, &reasoning.sentThinking, &reasoning.note, &reasoning.billing, &reasoning.ttft,
 		&conf, &d.CacheReadTokens, &d.CacheWriteTokens, &tools, &client, &headers)
 	if errors.Is(err, sql.ErrNoRows) {
 		return RequestDetail{}, false, nil
@@ -542,6 +544,7 @@ FROM requests WHERE id = ?`
 // projection of requestRowColumns reads in the same order.
 type reasoningColumns struct {
 	clientThinking, sentEffort, sentThinking, note, billing sql.NullString
+	ttft                                                    sql.NullInt64
 }
 
 func (c reasoningColumns) apply(row *RequestRow) {
@@ -550,6 +553,7 @@ func (c reasoningColumns) apply(row *RequestRow) {
 	row.SentThinking = c.sentThinking.String
 	row.ReasoningNote = c.note.String
 	row.Billing = c.billing.String
+	row.TTFTMs = c.ttft.Int64
 }
 
 // RealCostUSD is what the request actually cost: its list price, or 0 when it
@@ -599,7 +603,7 @@ func scanRequestRow(rows *sql.Rows) (RequestRow, error) {
 		&s.InputTokens, &s.OutputTokens, &s.CostUSD, &s.LatencyMs, &s.StatusCode,
 		&errText, &s.Stream, &epoch, &s.Kind, &reqKind, &arrivalTs, &arrivalTsRaw, &capabilities,
 		&tags, &clientEffort, &thread,
-		&reasoning.clientThinking, &reasoning.sentEffort, &reasoning.sentThinking, &reasoning.note, &reasoning.billing); err != nil {
+		&reasoning.clientThinking, &reasoning.sentEffort, &reasoning.sentThinking, &reasoning.note, &reasoning.billing, &reasoning.ttft); err != nil {
 		return RequestRow{}, fmt.Errorf("scan request row: %w", err)
 	}
 	s.Ts = formatTime(tsRaw)

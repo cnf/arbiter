@@ -911,3 +911,38 @@ func TestAggregatesSplitRealFromListCost(t *testing.T) {
 		t.Errorf("RoutingFlow list %v real %v, want 2.5/0.5", listSum, realSum)
 	}
 }
+
+// Time to first token (#67) round-trips through the list and detail reads; a
+// row that never measured one reads back 0, stored as NULL rather than as an
+// "instant" 0ms.
+func TestTTFTRoundTrips(t *testing.T) {
+	db := openMemory(t)
+	ctx := context.Background()
+	for _, e := range []Event{
+		{TraceID: "f-yes", Format: "openai", Provider: "p", Model: "m", StatusCode: 200, Kind: "client", Stream: true, TTFTMs: 321},
+		{TraceID: "f-no", Format: "openai", Provider: "p", Model: "m", StatusCode: 200, Kind: "client"},
+	} {
+		if err := insertRequest(ctx, db, e); err != nil {
+			t.Fatalf("insert %s: %v", e.TraceID, err)
+		}
+	}
+	var nulls int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM requests WHERE ttft_ms IS NULL`).Scan(&nulls); err != nil || nulls != 1 {
+		t.Fatalf("NULL ttft rows = %d (%v), want 1", nulls, err)
+	}
+	r := &Reader{db: db}
+	rows, err := r.ListRequests(ctx, RequestFilter{})
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	for _, row := range rows {
+		want := map[string]int64{"f-yes": 321, "f-no": 0}[row.TraceID]
+		if row.TTFTMs != want {
+			t.Errorf("%s ttft = %d, want %d", row.TraceID, row.TTFTMs, want)
+		}
+		d, ok, err := r.GetRequest(ctx, row.ID)
+		if err != nil || !ok || d.TTFTMs != want {
+			t.Errorf("%s detail ttft = %d (%v, %v), want %d", row.TraceID, d.TTFTMs, ok, err, want)
+		}
+	}
+}

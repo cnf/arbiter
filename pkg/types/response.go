@@ -164,4 +164,11 @@ type Route struct {
 	// when no rule set any. It applies to every candidate of this route,
 	// fallbacks included: it describes the request, not the provider.
 	Shaping *ReasoningShaping
+
+	// SentAt is when the attempt that succeeded was sent upstream, set by the
+	// pipeline on the route it returns as served; zero on a route not tried.
+	// Time to first token (#67) is measured from here, so Arbiter's own
+	// classification and any failed fallback attempts are not charged to the
+	// model that answered.
+	SentAt time.Time
 }

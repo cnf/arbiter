@@ -123,8 +123,12 @@ type Event struct {
 	// Empty on a request that never reached an upstream.
 	Billing string
 
-	Usage      types.Usage
-	LatencyMs  int64
+	Usage     types.Usage
+	LatencyMs int64
+	// TTFTMs is time to first token (#67): from sending the request upstream
+	// to the first generated content. Streaming only; 0 (stored NULL) when
+	// not measured — a non-streaming call, or a stream that produced nothing.
+	TTFTMs     int64
 	StatusCode int
 	Error      string
 	Stream     bool
@@ -214,7 +218,7 @@ func NewSQLiteWriter(path string, logger logging.Logger) (*SQLiteWriter, error) 
 	// added to schema.sql after a database was first created never appears on
 	// it. Add the ones we know about explicitly; an insert referencing a
 	// missing column fails every time, which would silently lose events.
-	for _, col := range []string{"config_epoch TEXT", "headers_json TEXT", "actual_model TEXT", "kind TEXT NOT NULL DEFAULT 'client'", "request_kind TEXT", "arrival_ts TIMESTAMP", "required_capabilities_json TEXT", "client_effort TEXT", "tags_json TEXT", "thread_key TEXT", "client_thinking TEXT", "sent_effort TEXT", "sent_thinking TEXT", "reasoning_note TEXT", "billing TEXT"} {
+	for _, col := range []string{"config_epoch TEXT", "headers_json TEXT", "actual_model TEXT", "kind TEXT NOT NULL DEFAULT 'client'", "request_kind TEXT", "arrival_ts TIMESTAMP", "required_capabilities_json TEXT", "client_effort TEXT", "tags_json TEXT", "thread_key TEXT", "client_thinking TEXT", "sent_effort TEXT", "sent_thinking TEXT", "reasoning_note TEXT", "billing TEXT", "ttft_ms INTEGER"} {
 		if err := addColumnIfMissing(db, "requests", col); err != nil {
 			_ = db.Close()
 			return nil, fmt.Errorf("migrate event store schema: %w", err)
@@ -544,7 +548,7 @@ INSERT INTO requests (
     input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
     cost_usd, latency_ms, status_code, error, stream, tool_calls_json,
     config_epoch, headers_json, kind, request_kind, client_effort, thread_key,
-    client_thinking, sent_effort, sent_thinking, reasoning_note, billing
+    client_thinking, sent_effort, sent_thinking, reasoning_note, billing, ttft_ms
 ) VALUES (
     ?, ?, ?, ?, ?, ?, ?, ?, ?,
     ?, ?, ?, ?, ?, ?, ?,
@@ -552,7 +556,7 @@ INSERT INTO requests (
     ?, ?, ?, ?,
     ?, ?, ?, ?, ?, ?,
     ?, ?, ?, ?, ?, ?,
-    ?, ?, ?, ?, ?
+    ?, ?, ?, ?, ?, ?
 )`
 
 	// kind is NOT NULL with a schema default, but this INSERT always binds it
@@ -603,7 +607,8 @@ INSERT INTO requests (
 		nullStr(ev.SentEffort),
 		nullStr(ev.SentThinking),
 		nullStr(ev.ReasoningNote),
-		nullStr(ev.Billing))
+		nullStr(ev.Billing),
+		nullPositive(ev.TTFTMs))
 	if err != nil {
 		return 0, fmt.Errorf("insert request: %w", err)
 	}
@@ -612,6 +617,14 @@ INSERT INTO requests (
 		return 0, fmt.Errorf("insert request: read id: %w", err)
 	}
 	return id, nil
+}
+
+// nullPositive writes 0 as NULL: "not measured", not "instant".
+func nullPositive(n int64) *int64 {
+	if n <= 0 {
+		return nil
+	}
+	return &n
 }
 
 func nullStr(s string) *string {

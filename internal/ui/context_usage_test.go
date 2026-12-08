@@ -64,3 +64,18 @@ func TestPromptTokens(t *testing.T) {
 		}
 	}
 }
+
+// The inspector shows time to first token when one was measured, and no row
+// at all when it was not (non-streaming calls).
+func TestInspectorShowsFirstToken(t *testing.T) {
+	now := time.Now().UTC()
+	h, _ := newSeededHandler(t,
+		store.Event{TraceID: "tr-1", SessionKey: "s-ttft", Kind: "client", Provider: "p", Model: "m",
+			StatusCode: 200, Ts: now, LatencyMs: 4000, TTFTMs: 850, Stream: true},
+		store.Event{TraceID: "tr-2", SessionKey: "s-ttft", Kind: "client", Provider: "p", Model: "m",
+			StatusCode: 200, Ts: now.Add(time.Second), LatencyMs: 900})
+	body := serve(t, h, "GET", "/admin/ui/session?key=s-ttft", false).Body.String()
+	if n := strings.Count(body, ">first token</span>"); n != 1 {
+		t.Errorf("got %d first-token rows, want 1 (only the measured turn)", n)
+	}
+}

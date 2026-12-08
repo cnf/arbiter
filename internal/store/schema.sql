@@ -63,6 +63,7 @@ CREATE TABLE IF NOT EXISTS requests (
     sent_effort           TEXT,                -- the effort actually written to the upstream wire (#88); may differ from client_effort across wire formats
     sent_thinking         TEXT,                -- the thinking block actually written to the upstream wire (#88)
     reasoning_note        TEXT,                -- what Arbiter changed between client_* and sent_*, and why. NULL = sent as the client asked
+    ttft_ms               INTEGER,             -- time to first token (#67): upstream send to first generated content, streaming only. NULL = not measured (non-streaming, or nothing generated)
     billing               TEXT                 -- how the provider was paid for when this was served (#89): 'metered' or 'subscription'. cost_usd is the list price; on 'subscription' it is virtual and real cost is 0. NULL = never reached an upstream (or recorded before #89: treated as metered)
 );
 

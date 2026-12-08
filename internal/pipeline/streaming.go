@@ -167,6 +167,31 @@ func (p *Pipeline) computeCost(provider, model string, usage types.Usage) float6
 		float64(usage.CacheWrite)*mc.CacheWriteCostPerMTok) / perMTok
 }
 
+// isGeneratedContent reports whether a stream event carries model output.
+func isGeneratedContent(evt *types.NormalizedStreamEvent) bool {
+	return evt.TextDelta != "" || evt.Reasoning != "" || evt.ToolCallName != "" ||
+		evt.ToolCallArgs != "" || evt.DeltaType == "tool_use_delta"
+}
+
+// ttftMs is the time from sending the request upstream to its first generated
+// token. Measured from the successful attempt's send, not from arrival, so
+// classification and failed fallback attempts are not charged to the model
+// that answered; arrival is the fallback when the send time is unknown. 0
+// means no token arrived (an empty or failed stream) and is stored as NULL.
+func ttftMs(sentAt, arrival, first time.Time) int64 {
+	if first.IsZero() {
+		return 0
+	}
+	if sentAt.IsZero() {
+		sentAt = arrival
+	}
+	ms := first.Sub(sentAt).Milliseconds()
+	if ms < 1 {
+		ms = 1
+	}
+	return ms
+}
+
 // executeStream handles streaming requests. It returns a channel of normalized
 // stream events that the HTTP handler will translate and send to the client.
 func (p *Pipeline) executeStream(ctx context.Context, traceID string, route types.Route, req *types.NormalizedRequest, sessionKey, promptHash string, hasKey bool, sig types.Signals, start time.Time, content store.CapturedContent) (interface{}, error) {
@@ -246,8 +271,16 @@ func (p *Pipeline) executeStream(ctx context.Context, traceID string, route type
 		// path set it) and not in captured content (capturedStreamBlocks
 		// only ever emitted text).
 		var toolCalls []*toolCallAccum
+		// firstTokenAt is when the first generated content arrived (#67):
+		// text, reasoning or a tool call — whatever the model produced first.
+		// Framing events (message_start, block starts, signatures, usage)
+		// are not tokens and don't count.
+		var firstTokenAt time.Time
 		for evt := range eventChan {
 			evt.TraceID = traceID
+			if firstTokenAt.IsZero() && isGeneratedContent(evt) {
+				firstTokenAt = time.Now()
+			}
 			if evt.MessageModel != "" && evt.MessageModel != served.Model && actualModel == "" {
 				actualModel = evt.MessageModel
 			}
@@ -358,6 +391,7 @@ func (p *Pipeline) executeStream(ctx context.Context, traceID string, route type
 			Usage:            usage,
 			ArrivalTs:        start,
 			LatencyMs:        time.Since(start).Milliseconds(),
+			TTFTMs:           ttftMs(served.SentAt, start, firstTokenAt),
 			StatusCode:       status,
 			Error:            errMsg,
 			Stream:           true,

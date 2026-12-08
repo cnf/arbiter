@@ -105,6 +105,7 @@ trip (transcript.js moves the full text into the content modal). */}}
       <div class="kv"><span class="k">output</span><span class="v">{{tokens .OutputTokens}}</span></div>
       <div class="kv"><span class="k">cost</span><span class="v">{{usd .CostUSD}}{{if eq .Billing "subscription"}} <span class="qual" title="served under a subscription: list price, not paid">virtual</span>{{end}}</span></div>
       <div class="kv"><span class="k">latency</span><span class="v">{{dur .LatencyMs}}</span></div>
+      {{if .TTFTMs}}<div class="kv"><span class="k" title="time to first token: from sending upstream to the first generated content">first token</span><span class="v">{{dur .TTFTMs}}</span></div>{{end}}
     </div>
   </div>
 

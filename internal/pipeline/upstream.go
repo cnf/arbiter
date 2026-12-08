@@ -192,6 +192,7 @@ candidates:
 			if req.Stream {
 				eventChan, errChan, err := p.upstream.SendStream(ctx, cand, req)
 				if err == nil {
+					cand.SentAt = start
 					return nil, eventChan, errChan, cand, nil
 				}
 				lastErr = err

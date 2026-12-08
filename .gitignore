@@ -75,3 +75,6 @@ support/design/
 
 # Compose mounts /data here
 arbiter-data/
+
+# Session handoff notes, kept local
+PICKUP.md

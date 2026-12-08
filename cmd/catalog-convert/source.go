@@ -92,7 +92,8 @@ var knownKinds = map[string]sourceKind{
 // the sniff entirely.
 type sourceSpec struct {
 	// Path is relative to the mapping file's directory, matching how
-	// model_catalog_file: resolves in Arbiter's own config.
+	// model_catalog_file: resolves in Arbiter's own config. An http(s) URL
+	// is downloaded to a temp dir for the run and read from there (#66).
 	Path string `yaml:"path"`
 	// Kind says how to parse it. Empty means sniff it from the file's content.
 	Kind string `yaml:"kind,omitempty"`

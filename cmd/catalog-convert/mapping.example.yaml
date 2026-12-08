@@ -18,7 +18,14 @@
 #
 # Paths resolve relative to THIS file's directory, like model_catalog_file: in
 # Arbiter's config — so a mapping sitting next to its downloads names them
-# plainly. With a sources: list, no positional price list is expected.
+# plainly. An http(s):// URL works too: it is downloaded for the run, and a
+# failed download aborts without touching the existing catalog:
+#
+#   sources:
+#     - https://models.dev/api.json
+#     - https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json
+#
+# With a sources: list, no positional price list is expected.
 #
 # Kinds:
 #   litellm           LiteLLM's model_prices_and_context_window.json

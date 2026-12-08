@@ -90,6 +90,14 @@ func run(args []string, stdout, stderr io.Writer) error {
 	kinds := make(map[string]sourceKind, len(m.Sources))
 	var sourceOrder []string
 	var malformed []string
+	// URL sources (#66) are downloaded into one temp dir for this run and
+	// removed afterwards; the conversion itself never sees a URL.
+	var downloadDir string
+	defer func() {
+		if downloadDir != "" {
+			_ = os.RemoveAll(downloadDir)
+		}
+	}()
 	for _, s := range m.Sources {
 		if s.Path == "" {
 			return fmt.Errorf("mapping has a sources: entry with no path")
@@ -104,6 +112,17 @@ func run(args []string, stdout, stderr io.Writer) error {
 			kind = k
 		}
 		resolved := resolveSourcePath(*mapPath, s.Path)
+		if isURL(s.Path) {
+			if downloadDir == "" {
+				if downloadDir, err = os.MkdirTemp("", "catalog-convert-*"); err != nil {
+					return fmt.Errorf("create download dir: %w", err)
+				}
+			}
+			if resolved, err = download(s.Path, downloadDir, len(sourceOrder)); err != nil {
+				return err
+			}
+			_, _ = fmt.Fprintf(stderr, "downloaded %s\n", s.Path)
+		}
 		rows, bad, kindUsed, err := loadSource(resolved, kind)
 		if err != nil {
 			return err

@@ -49,6 +49,20 @@ type NormalizedRequest struct {
 	// PromptHash) and only this family's pin must be cleared.
 	PromptHash string
 
+	// ThreadKey names the child thread a title or subagent call belongs to
+	// inside its parent session: "<session key>/<request kind>/<prompt hash
+	// prefix>". Empty for the main thread (the session key is its own
+	// thread) and when there is no session key. Set by the pipeline once the
+	// request kind is known; see pipeline.ThreadKey.
+	ThreadKey string
+
+	// UpstreamSessionID is the X-Session-Id sent to a provider with
+	// send_session_id: the thread key for a child thread, the session key for
+	// the main thread, and empty for a request kind listed in
+	// session_affinity.no_pin (a one-shot call has no cache to keep warm).
+	// Set by the pipeline; the upstream client sends it as-is.
+	UpstreamSessionID string
+
 	// Thinking and OutputEffort are the client's extended-reasoning request,
 	// carried through to an Anthropic-speaking upstream. They are pointers so
 	// "the client asked for adaptive thinking" is distinguishable from "the

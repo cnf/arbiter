@@ -21,9 +21,12 @@ type AffinityPin struct {
 	SessionKey     string
 	PromptHash     string
 	RequestedModel string
-	Provider       string
-	Model          string
-	ExpiresAt      time.Time
+	// RequestKind is the kind the family was classified as; a pin hit skips
+	// classification, so it is restored from here. "" = main thread.
+	RequestKind string
+	Provider    string
+	Model       string
+	ExpiresAt   time.Time
 }
 
 // Pinner persists session-affinity pins. It is the narrow interface the pipeline
@@ -60,14 +63,15 @@ func (w *SQLiteWriter) SavePin(ctx context.Context, p AffinityPin) error {
 	}
 
 	const q = `
-INSERT INTO affinity_pins (session_key, prompt_hash, requested_model, provider, model, expires_at)
-VALUES (?, ?, ?, ?, ?, ?)
+INSERT INTO affinity_pins (session_key, prompt_hash, requested_model, request_kind, provider, model, expires_at)
+VALUES (?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(session_key, prompt_hash) DO UPDATE SET
     requested_model = excluded.requested_model,
+    request_kind    = excluded.request_kind,
     provider        = excluded.provider,
     model           = excluded.model,
     expires_at      = excluded.expires_at`
-	if _, err := w.db.ExecContext(ctx, q, p.SessionKey, p.PromptHash, p.RequestedModel, p.Provider, p.Model, p.ExpiresAt.UTC()); err != nil {
+	if _, err := w.db.ExecContext(ctx, q, p.SessionKey, p.PromptHash, p.RequestedModel, nullStr(p.RequestKind), p.Provider, p.Model, p.ExpiresAt.UTC()); err != nil {
 		return fmt.Errorf("save affinity pin for session %q: %w", p.SessionKey, err)
 	}
 	return nil
@@ -113,12 +117,14 @@ func (r *Reader) LoadPin(ctx context.Context, sessionKey, promptHash string) (Af
 // it.
 func loadPin(ctx context.Context, db *sql.DB, sessionKey, promptHash string) (AffinityPin, bool, error) {
 	const q = `
-SELECT session_key, prompt_hash, requested_model, provider, model, expires_at
+SELECT session_key, prompt_hash, requested_model, request_kind, provider, model, expires_at
 FROM affinity_pins
 WHERE session_key = ? AND prompt_hash = ?`
 	var p AffinityPin
+	var kind sql.NullString
 	err := db.QueryRowContext(ctx, q, sessionKey, promptHash).Scan(
-		&p.SessionKey, &p.PromptHash, &p.RequestedModel, &p.Provider, &p.Model, &p.ExpiresAt)
+		&p.SessionKey, &p.PromptHash, &p.RequestedModel, &kind, &p.Provider, &p.Model, &p.ExpiresAt)
+	p.RequestKind = kind.String
 	if err == sql.ErrNoRows {
 		return AffinityPin{}, false, nil
 	}

@@ -248,7 +248,15 @@ providers:
 The outbound `X-Session-Id` is the session key above: the client's own header
 value unchanged when it sent one, otherwise Arbiter's derived key, so a client
 that sends nothing still gets sticky routing. A request too short to derive a
-key sends no header. This header overrides any `X-Session-Id` in the provider's
+key sends no header.
+
+Title and subagent calls are child threads of their session, not part of its
+main thread. Each is recorded with a `thread_key` of
+`<session key>/<request kind>/<8-char prompt hash>`, and that is what it sends
+upstream, so every subagent gets its own sticky slot (its own warm cache)
+instead of sharing the main thread's. A request kind listed in
+`session_affinity.no_pin` (typically `title`) sends no header at all: no_pin
+already says the kind is one-shot, and a sticky slot is the same bet as a pin. This header overrides any `X-Session-Id` in the provider's
 `headers:` map, because a fixed value there would put every conversation in
 the same sticky slot.
 

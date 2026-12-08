@@ -149,9 +149,10 @@ func buildWireRequest(ctx context.Context, t Translator, route types.Route, req 
 	}
 	// After the static headers, so a per-request session id is never masked
 	// by a fixed `headers:` value (which would put every conversation in one
-	// sticky slot). No key (too little content to derive one) sends nothing.
-	if route.Config.SendSessionID && req.SessionKey != "" {
-		httpReq.Header.Set(sessionIDHeader, req.SessionKey)
+	// sticky slot). The pipeline decides the value (main thread, child
+	// thread, or none — see Pipeline.stampThread); empty sends nothing.
+	if route.Config.SendSessionID && req.UpstreamSessionID != "" {
+		httpReq.Header.Set(sessionIDHeader, req.UpstreamSessionID)
 	}
 	// Last, so it wins. See the precedence note above: the client's
 	// negotiated beta opt-ins are the request's own, and a provider's static

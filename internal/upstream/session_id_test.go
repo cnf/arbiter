@@ -27,7 +27,7 @@ func TestSendSessionIDForwardsSessionKey(t *testing.T) {
 		route.Config.SendSessionID = true
 		route.Config.Headers = map[string]string{"X-Session-Id": "static"}
 		req := testWireRequest()
-		req.SessionKey = sessionID
+		req.UpstreamSessionID = sessionID
 		if _, err := c.Send(context.Background(), route, req); err != nil {
 			t.Fatalf("Send: %v", err)
 		}
@@ -44,7 +44,7 @@ func TestSendSessionIDForwardsSessionKey(t *testing.T) {
 
 		route := anthropicRoute(srv.URL)
 		route.Config.SendSessionID = true
-		req := &types.NormalizedRequest{Model: "claude/claude-sonnet-5", MaxTokens: 16, SessionKey: sessionID}
+		req := &types.NormalizedRequest{Model: "claude/claude-sonnet-5", MaxTokens: 16, UpstreamSessionID: sessionID}
 		_, errCh, err := c.SendStream(context.Background(), route, req)
 		if err != nil {
 			t.Fatalf("SendStream: %v", err)
@@ -80,7 +80,7 @@ func TestSendSessionIDOptIn(t *testing.T) {
 			route := testWireRoute("openai", srv.URL)
 			route.Config.SendSessionID = tc.optIn
 			req := testWireRequest()
-			req.SessionKey = tc.key
+			req.UpstreamSessionID = tc.key
 			if _, err := c.Send(context.Background(), route, req); err != nil {
 				t.Fatalf("Send: %v", err)
 			}

@@ -21,7 +21,8 @@ func (p *Pipeline) resolveRoute(ctx context.Context, req *types.NormalizedReques
 	}
 
 	if hasKey {
-		if provider, model, ok := p.affinity.get(ctx, req.SessionKey, promptHash, req.Model); ok {
+		if pin, ok := p.affinity.getPin(ctx, req.SessionKey, promptHash, req.Model); ok {
+			provider, model := pin.Provider, pin.Model
 			if _, cooling := p.onCooldown(provider); !cooling {
 				if cfg, ok := p.providers[provider]; ok {
 					route := types.Route{
@@ -30,7 +31,9 @@ func (p *Pipeline) resolveRoute(ctx context.Context, req *types.NormalizedReques
 						Config:    cfg,
 						Rationale: "session affinity pin",
 					}
-					var sig types.Signals
+					// The hit skips classification, so the family's kind
+					// comes from the pin; an alias stamp still wins.
+					sig := types.Signals{RequestKind: pin.RequestKind}
 					if kind, stamped := p.stampAliasKind(req.Model); stamped {
 						sig.RequestKind = kind
 					}
@@ -141,8 +144,10 @@ func (p *Pipeline) classifyLiteral(ctx context.Context, req *types.NormalizedReq
 		// requesting the model the pin was recorded under, so a client that
 		// switched models would look like a brand-new session and be
 		// re-classified on every turn.
-		if _, ok := p.affinity.pinned(ctx, req.SessionKey, promptHash); ok {
-			return types.Signals{}
+		// The family's request kind rides on the pin, since this skips the
+		// classifier that would otherwise find it again.
+		if pin, ok := p.affinity.pinned(ctx, req.SessionKey, promptHash); ok {
+			return types.Signals{RequestKind: pin.RequestKind}
 		}
 	}
 

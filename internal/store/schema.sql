@@ -57,6 +57,7 @@ CREATE TABLE IF NOT EXISTS requests (
     headers_json          TEXT,                -- JSON object of inbound headers, credentials redacted
     kind                  TEXT NOT NULL DEFAULT 'client', -- who sent it: "client" (real traffic) | "classifier"
     request_kind          TEXT,                -- what it IS: "title" | future: "subagent". Distinct from `kind` above, which says who sent it
+    thread_key            TEXT,                -- child thread inside the session: "<session_key>/<request_kind>/<prompt hash prefix>" for a title/subagent call; NULL = the main thread
     client_effort         TEXT                 -- the reasoning effort the CLIENT requested (output_config.effort), recorded as a request fact (#79). NULL = the client asked for none.
 );
 
@@ -262,6 +263,7 @@ CREATE TABLE IF NOT EXISTS affinity_pins (
     provider        TEXT NOT NULL,
     model           TEXT NOT NULL,
     expires_at      TIMESTAMP NOT NULL,
+    request_kind    TEXT,                -- the family's request kind, restored on a pin hit (which skips classification)
     PRIMARY KEY (session_key, prompt_hash)
 );
 -- Feeds the expiry sweep, which deletes pins whose deadline has passed.

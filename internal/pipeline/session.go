@@ -64,6 +64,30 @@ func SessionKey(hint string, req *types.NormalizedRequest) (key string, ok bool)
 	return hex.EncodeToString(sum[:]), true
 }
 
+// threadPromptPrefix is how much of the prompt hash a thread key carries:
+// enough to tell one subagent's prompt from another's within one session,
+// short enough to read in a URL.
+const threadPromptPrefix = 8
+
+// ThreadKey names the child thread a request with a request kind (a title
+// call, a subagent run) forms inside its parent session. The parent session
+// key stays the prefix, so the link back is the key itself; the kind and the
+// prompt family separate one subagent from another and from the session's
+// title calls, while every turn of one subagent lands in the same thread.
+//
+// Empty for the main thread (no request kind — the session is its thread) and
+// when there is no session key to hang a thread off.
+func ThreadKey(sessionKey, requestKind, promptHash string) string {
+	if sessionKey == "" || requestKind == "" {
+		return ""
+	}
+	h := promptHash
+	if len(h) > threadPromptPrefix {
+		h = h[:threadPromptPrefix]
+	}
+	return sessionKey + "/" + requestKind + "/" + h
+}
+
 // PromptHash identifies the prompt FAMILY a request belongs to, separately
 // from SessionKey. It exists because a client's session header (when sent)
 // groups a whole chat session, but one chat session routinely contains

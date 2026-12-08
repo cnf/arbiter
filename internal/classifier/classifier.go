@@ -354,15 +354,11 @@ func capabilityPredicate(name string, req *types.NormalizedRequest, longContextT
 	}
 }
 
-// estimateTokens is a rough char/4 heuristic over all message text, good
-// enough for routing decisions (e.g. "does this need long context") without
-// pulling in a real tokenizer.
+// estimateTokens is types.EstimateInputTokens; one estimate for the
+// classifier's long_context threshold and the router's context-window check
+// (#91), so the two can never disagree about a request's size.
 func estimateTokens(req *types.NormalizedRequest) int {
-	chars := len(req.SystemPrompt)
-	for _, m := range req.Messages {
-		chars += len(types.ExtractText(m))
-	}
-	return chars / 4
+	return types.EstimateInputTokens(req)
 }
 
 // MergedClassifier runs multiple classifiers and merges their signals.

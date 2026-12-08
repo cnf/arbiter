@@ -25,6 +25,14 @@ func (p *Pipeline) resolveRoute(ctx context.Context, req *types.NormalizedReques
 			provider, model := pin.Provider, pin.Model
 			if _, cooling := p.onCooldown(provider); !cooling {
 				if cfg, ok := p.providers[provider]; ok {
+					// A conversation that has outgrown its pinned model is
+					// refused, not quietly moved (#91): switching models
+					// mid-conversation is a change the operator should see
+					// and decide on, not something to paper over.
+					if why := p.windowMiss(req, types.Route{Provider: provider, Model: model}); why != "" {
+						return types.Route{}, types.Signals{}, arbitererrors.NewContextWindowError(fmt.Sprintf(
+							"this conversation is pinned to %s/%s, and %s; start a new conversation or compact this one", provider, model, why))
+					}
 					route := types.Route{
 						Provider:  provider,
 						Model:     model,

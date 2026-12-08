@@ -339,6 +339,15 @@ classifiers:
 # destination AND its traffic identified, that is two aliases: a pinned one
 # for the routing, a force one declaring the kind for the label — or a force
 # alias with a rule (when: {request_kind: "subagent"}) picking the target.
+#
+# A force alias may promise a context window (#91): /models advertises it as
+# the alias's max_input_tokens, and routing only uses models whose catalog
+# max_input_tokens is at least that (unknown windows don't qualify). Requests
+# too big for a model skip it; a pinned conversation that outgrows its model
+# gets a 400. See docs/routing.md "Context windows".
+#   auto-1m:
+#     force: {}
+#     context_window: 1000000
 aliases:
   auto:
     force: {}                      # full auto: no axis forced

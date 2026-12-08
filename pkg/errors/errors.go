@@ -61,6 +61,27 @@ func NewUnknownModelError(msg string) *UnknownModelError {
 	}
 }
 
+// ContextWindowError is raised when no model Arbiter may use can take the
+// request: it is larger than the model's context window, or the model cannot
+// back the window the client's alias promises (#91). A client-side condition
+// (the conversation outgrew what is available), so 400 — the status OpenAI and
+// Anthropic use for an over-long prompt.
+type ContextWindowError struct {
+	*ArbiterError
+	StatusCode int
+}
+
+// NewContextWindowError creates a new context-window error.
+func NewContextWindowError(msg string) *ContextWindowError {
+	return &ContextWindowError{
+		ArbiterError: &ArbiterError{
+			Code:    "CONTEXT_WINDOW",
+			Message: msg,
+		},
+		StatusCode: 400,
+	}
+}
+
 // ClassificationError is raised when classification fails.
 type ClassificationError struct {
 	*ArbiterError
@@ -201,8 +222,11 @@ func StatusFor(err error) int {
 	var unknownModelErr *UnknownModelError
 	var upstreamErr *UpstreamError
 	var translationErr *TranslationError
+	var windowErr *ContextWindowError
 
 	switch {
+	case stderrors.As(err, &windowErr):
+		return windowErr.StatusCode
 	case stderrors.As(err, &guardrailErr):
 		return guardrailErr.StatusCode
 	case stderrors.As(err, &stopErr):

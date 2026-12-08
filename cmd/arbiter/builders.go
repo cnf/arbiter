@@ -57,9 +57,15 @@ func configuredModels(cfg *config.Config) []arbiterhttp.Model {
 	}
 	// Aliases carry no capability data of their own: an alias resolves to a
 	// target at request time, so what it can accept depends on where it lands.
-	// Left unknown rather than guessed at from the members.
-	for name := range cfg.Aliases {
-		models = append(models, arbiterhttp.Model{ID: name, Provider: "alias"})
+	// Left unknown rather than guessed at from the members — except a window
+	// the alias itself declares (#91), which routing then enforces.
+	for name, a := range cfg.Aliases {
+		m := arbiterhttp.Model{ID: name, Provider: "alias"}
+		if a.ContextWindow > 0 {
+			w := a.ContextWindow
+			m.MaxInputTokens = &w
+		}
+		models = append(models, m)
 	}
 	slices.SortFunc(models, func(a, b arbiterhttp.Model) int {
 		if a.ID != b.ID {
@@ -394,6 +400,8 @@ func buildAliasResolver(aliasesCfg map[string]config.AliasConfig, providers map[
 			Provider:    a.Provider,
 			Model:       a.Model,
 			Select:      a.Select,
+
+			ContextWindow: a.ContextWindow,
 		}
 		for _, m := range a.Members {
 			alias.Members = append(alias.Members, router.AliasMember{Provider: m.Provider, Model: m.Model})

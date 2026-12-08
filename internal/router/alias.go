@@ -54,6 +54,9 @@ type Alias struct {
 
 	Members []AliasMember // type == "group"
 	Select  string        // "random" (P1); "cheapest_input"/"fastest" in P2
+
+	// ContextWindow is the input window a force alias promises (#91); 0 none.
+	ContextWindow int
 }
 
 // AliasMember is one candidate within a group alias. Provider may itself be
@@ -105,6 +108,15 @@ func (r *AliasResolver) Force(name string) (map[string][]string, bool) {
 		return nil, false
 	}
 	return a.Force, true
+}
+
+// ContextWindow returns the input window (tokens) the alias promises its
+// clients, 0 when name is not an alias or promises none (#91).
+func (r *AliasResolver) ContextWindow(name string) int {
+	if r == nil {
+		return 0
+	}
+	return r.aliases[name].ContextWindow
 }
 
 // RequestKind returns what an alias declares a request naming it to be, for

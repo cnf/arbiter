@@ -267,6 +267,12 @@ func (pr *PolicyRouter) Route(ctx context.Context, req *types.NormalizedRequest,
 		if unmet := pr.unmetModalities(rule.When, route); len(unmet) > 0 {
 			continue
 		}
+		// Same for size (#91): a target whose context window cannot take this
+		// request, or cannot back the window the client's alias promises, is
+		// skipped so the next rule can name a bigger model.
+		if pr.windowMiss(req, route) != "" {
+			continue
+		}
 
 		route.Shaping = types.MergeShaping(shaping, rule.Set.WithRule(pr.ruleName(i)))
 		return route, nil
@@ -322,6 +328,18 @@ func (pr *PolicyRouter) unmetModalities(when PolicyCondition, route types.Route)
 		}
 	}
 	return unmet
+}
+
+// windowMiss says why route's model cannot take req, or "" when it can. See
+// types.WindowFit for how an unstated window is treated.
+func (pr *PolicyRouter) windowMiss(req *types.NormalizedRequest, route types.Route) string {
+	var maxIn *int
+	if pr.catalog != nil {
+		if c, ok := pr.catalog.Lookup(route.Provider, route.Model); ok {
+			maxIn = c.MaxInputTokens
+		}
+	}
+	return types.WindowFit(maxIn, types.EstimateInputTokens(req), pr.resolver.ContextWindow(req.Model))
 }
 
 // routeFor turns a matched rule into a concrete Route, resolving a Target

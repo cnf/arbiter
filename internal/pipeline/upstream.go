@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/cnf/arbiter/internal/classifier"
@@ -127,6 +128,9 @@ func (p *Pipeline) tryUpstream(ctx context.Context, route types.Route, req *type
 	candidates = append(candidates, p.fallbackRoutes(route, req)...)
 
 	var lastErr error
+	// Candidates skipped because the request does not fit them (#91), for the
+	// error when nothing else is left.
+	var windowMisses []string
 
 	// The output cap the upstream should honour, resolved per candidate. The
 	// translator cannot answer this: it is a pure wire-format converter with no
@@ -157,6 +161,18 @@ candidates:
 				return nil, nil, nil, types.Route{}, p.cooldownError(cand, until)
 			}
 			continue
+		}
+
+		// A candidate that cannot take the request (#91) is not tried: the
+		// upstream would reject it, or — for a window the alias promised — it
+		// would serve a model smaller than the client was told. An explicit
+		// model is the client's own choice and goes as asked; the upstream
+		// gives its own answer.
+		if !cand.ExplicitModel {
+			if why := p.windowMiss(req, cand); why != "" {
+				windowMisses = append(windowMisses, fmt.Sprintf("%s/%s: %s", cand.Provider, cand.Model, why))
+				continue
+			}
 		}
 
 		maxAttempts := 1
@@ -222,11 +238,28 @@ candidates:
 		}
 	}
 
+	if lastErr == nil && len(windowMisses) > 0 {
+		return nil, nil, nil, types.Route{}, arbitererrors.NewContextWindowError(
+			"no available model can take this request: " + strings.Join(windowMisses, "; "))
+	}
 	if lastErr == nil {
 		// Every candidate was skipped as cooling down; surface that as a 429.
 		lastErr = arbitererrors.NewUpstreamError(route.Provider, http.StatusTooManyRequests, "all candidate providers are in cooldown", nil)
 	}
 	return nil, nil, nil, types.Route{}, lastErr
+}
+
+// windowMiss says why route's model cannot take req (#91), or "" when it can.
+// The catalog's max_input_tokens is the model's window; the client's alias may
+// also promise one (context_window). See types.WindowFit.
+func (p *Pipeline) windowMiss(req *types.NormalizedRequest, route types.Route) string {
+	var maxIn *int
+	if p.costCatalog != nil {
+		if mc, ok := p.costCatalog.Lookup(route.Provider, route.Model); ok {
+			maxIn = mc.MaxInputTokens
+		}
+	}
+	return types.WindowFit(maxIn, types.EstimateInputTokens(req), p.aliasResolver.ContextWindow(req.Model))
 }
 
 // outputCapFor is the output-token cap to send upstream for a candidate route.

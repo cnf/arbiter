@@ -281,6 +281,13 @@ type AliasConfig struct {
 
 	Members []AliasMemberConfig `yaml:"members,omitempty"`
 	Select  string              `yaml:"select,omitempty"` // "random" | "ordered" | "cheapest_input" | "cheapest_output" | "fastest"
+
+	// ContextWindow is the input window (tokens) this alias promises its
+	// clients (#91): /models advertises it as the alias's max_input_tokens,
+	// and routing only uses models whose catalog max_input_tokens is at least
+	// this. A requirement, not a choice — the rules still pick the model.
+	// Force aliases only; 0 means the alias promises nothing.
+	ContextWindow int `yaml:"context_window,omitempty"`
 }
 
 // AliasMemberConfig is one candidate within a group alias. Provider may

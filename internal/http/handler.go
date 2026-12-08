@@ -366,9 +366,12 @@ func writeArbiterError(w http.ResponseWriter, err error) {
 	var upstreamErr *arbitererrors.UpstreamError
 	var translationErr *arbitererrors.TranslationError
 	var unknownModelErr *arbitererrors.UnknownModelError
+	var windowErr *arbitererrors.ContextWindowError
 
 	status := arbitererrors.StatusFor(err)
 	switch {
+	case errors.As(err, &windowErr):
+		writeError(w, status, windowErr.Message)
 	case errors.As(err, &guardrailErr):
 		writeError(w, status, guardrailErr.Message)
 	case errors.As(err, &stopErr):

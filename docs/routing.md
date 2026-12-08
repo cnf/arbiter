@@ -441,6 +441,51 @@ A rejected conversion is the safe failure: the generated catalog is inert on
 write, so nothing changes in the running config until you call
 `POST /admin/reload`.
 
+## Context windows
+
+Routing checks a request's size against each model's catalog
+`max_input_tokens`. The size is an **estimate** (characters ÷ 4 over the
+system prompt and messages, the same estimate the `long_context` capability
+uses), never a tokenizer count.
+
+- **Rules:** a rule whose target is too small for the request is **skipped**,
+  like a modality guard, so the next rule can name a bigger model.
+- **Fallbacks:** a group member or `fallback_providers` entry that is too small
+  is not tried.
+- **Unknown window:** a model with no `max_input_tokens` passes the size check.
+  It is not assumed too small.
+- **Explicit model:** a model the client named itself is not checked. It goes
+  as asked, and the upstream answers for its own window.
+- **Pinned conversation:** if a conversation outgrows the model its session is
+  pinned to, the request is **refused** with a 400 naming the model. It is not
+  moved to another model mid-conversation, because that change would go
+  unnoticed. Start a new conversation or compact this one.
+- **Nothing fits:** a 400 lists each model that was skipped and why.
+
+### Promising a window: `context_window`
+
+Clients size their context from `/models`. An alias has no window of its own,
+so without one a client falls back to its own default. A force alias can
+declare the window it promises:
+
+```yaml
+aliases:
+  auto-1m:
+    force: {}
+    context_window: 1000000
+```
+
+`/models` then advertises `max_input_tokens: 1000000` for `auto-1m`, and
+routing only uses models whose catalog states a window of at least that size.
+A model with an unknown window never serves it, because Arbiter cannot show
+that the model keeps the promise. This is a requirement, not a choice: the
+rules still pick the model, and a rule whose target is too small is skipped.
+If no candidate qualifies, the request gets a 400.
+
+`context_window` is only allowed on force aliases (a pinned or group alias's
+window is its models' own). It also needs a `model_catalog`; without one,
+config loading rejects it.
+
 ## Routing on what a model can do
 
 A rule may demand that its **target** accept certain input modalities:

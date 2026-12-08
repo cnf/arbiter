@@ -52,6 +52,16 @@ func (c *Config) validateAliases() error {
 			return arbitererrors.NewConfigError(fmt.Sprintf("alias %q: request_kind must not be empty or whitespace — omit the field if the alias says nothing about the request's kind", name), nil)
 		}
 
+		if a.ContextWindow < 0 {
+			return arbitererrors.NewConfigError(fmt.Sprintf("alias %q: context_window must be a positive token count", name), nil)
+		}
+		if a.ContextWindow > 0 && a.Force == nil {
+			return arbitererrors.NewConfigError(fmt.Sprintf("alias %q: context_window belongs on a force alias; a pinned/group alias's window is its models' own", name), nil)
+		}
+		if a.ContextWindow > 0 && len(c.ModelCatalog) == 0 {
+			return arbitererrors.NewConfigError(fmt.Sprintf("alias %q: context_window needs a model_catalog stating max_input_tokens; without one no model can be shown to satisfy it", name), nil)
+		}
+
 		switch {
 		case a.Force != nil:
 			// A declared force block, even an empty one (`force: {}`) — the

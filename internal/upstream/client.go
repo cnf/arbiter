@@ -86,7 +86,7 @@ func (c *HTTPClient) Send(ctx context.Context, route types.Route, req *types.Nor
 		return nil, err
 	}
 
-	body, respHeader, err := c.doAndRead(route.Provider, httpReq, "read response body")
+	body, _, err := c.doAndRead(route.Provider, httpReq, "read response body")
 	if err != nil {
 		return nil, err
 	}
@@ -94,9 +94,6 @@ func (c *HTTPClient) Send(ctx context.Context, route types.Route, req *types.Nor
 	normalized, err := wf.fromWire(c.translator, body)
 	if err != nil {
 		return nil, err
-	}
-	if wf.rateLimit != nil {
-		normalized.RateLimit = wf.rateLimit(respHeader)
 	}
 	return normalized, nil
 }
@@ -213,44 +210,4 @@ func parseRetryAfter(h http.Header) time.Duration {
 		}
 	}
 	return 0
-}
-
-// parseAnthropicRateLimitHeaders extracts quota state from Anthropic's
-// anthropic-ratelimit-* response headers. Missing/unparseable headers are
-// left as zero values rather than erroring — rate-limit info is a nice-to
-// -have for routing/logging, not something worth failing the request over.
-func parseAnthropicRateLimitHeaders(h http.Header) *types.RateLimitInfo {
-	info := &types.RateLimitInfo{Unified5hRemaining: -1}
-
-	info.RequestsRemaining = atoiOrZero(h.Get("anthropic-ratelimit-requests-remaining"))
-	info.RequestsLimit = atoiOrZero(h.Get("anthropic-ratelimit-requests-limit"))
-	info.TokensRemaining = atoiOrZero(h.Get("anthropic-ratelimit-tokens-remaining"))
-	info.TokensLimit = atoiOrZero(h.Get("anthropic-ratelimit-tokens-limit"))
-
-	if reset := h.Get("anthropic-ratelimit-requests-reset"); reset != "" {
-		if t, err := time.Parse(time.RFC3339, reset); err == nil {
-			info.ResetAt = t
-		}
-	}
-
-	if unified := h.Get("anthropic-ratelimit-unified-5h-remaining"); unified != "" {
-		if f, err := strconv.ParseFloat(unified, 64); err == nil {
-			info.Unified5hRemaining = f
-		}
-	}
-	if reset := h.Get("anthropic-ratelimit-unified-5h-reset"); reset != "" {
-		if t, err := time.Parse(time.RFC3339, reset); err == nil {
-			info.Unified5hReset = t
-		}
-	}
-
-	return info
-}
-
-func atoiOrZero(s string) int {
-	n, err := strconv.Atoi(s)
-	if err != nil {
-		return 0
-	}
-	return n
 }

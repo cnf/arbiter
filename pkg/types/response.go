@@ -9,7 +9,6 @@ type NormalizedResponse struct {
 	Model      string // model that actually served the request, for echoing back to the client
 	Usage      Usage
 	TraceID    string
-	RateLimit  *RateLimitInfo // populated by upstream client from response headers, if any
 }
 
 // NormalizedStreamEvent is an event emitted during streaming response. Used
@@ -68,19 +67,6 @@ type Usage struct {
 	CacheRead    int     // cached input tokens
 	CacheWrite   int     // cache creation tokens
 	CostUSD      float64 // 0 if upstream doesn't report cost (e.g. plain Anthropic API)
-}
-
-// RateLimitInfo is quota/rate-limit state extracted from upstream response
-// headers (post_call guardrail territory) — used both for logging and as a
-// routing input ("degrade to OpenRouter when Anthropic's 5h window is low").
-type RateLimitInfo struct {
-	RequestsRemaining  int
-	RequestsLimit      int
-	TokensRemaining    int
-	TokensLimit        int
-	ResetAt            time.Time
-	Unified5hRemaining float64 // 0.0-1.0, Anthropic unified quota (Pro/Max), -1 if not applicable
-	Unified5hReset     time.Time
 }
 
 // AnthropicResponse represents a raw Anthropic /v1/messages response.

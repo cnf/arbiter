@@ -33,9 +33,6 @@ type wireFormat struct {
 	toWire func(t Translator, req *types.NormalizedRequest) (any, error)
 	// fromWire parses the provider's response body back into a normalized one.
 	fromWire func(t Translator, body []byte) (*types.NormalizedResponse, error)
-	// rateLimit extracts quota state from the response headers; nil when the
-	// provider exposes none.
-	rateLimit func(h http.Header) *types.RateLimitInfo
 }
 
 // sessionIDHeader carries the request's session key to a provider with
@@ -64,7 +61,6 @@ var (
 			}
 			return t.AnthropicResponseToNormalized(&wire)
 		},
-		rateLimit: parseAnthropicRateLimitHeaders,
 	}
 
 	openaiWire = wireFormat{

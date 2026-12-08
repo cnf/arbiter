@@ -16,6 +16,7 @@ func singleKPIs(s store.WindowSummary) []kpi {
 	return []kpi{
 		{Label: "Requests", Value: fmtTokens(s.Requests)},
 		{Label: "Sessions", Value: fmtTokens(s.Sessions)},
+		{Label: "Tokens", Value: fmtTokens(s.Tokens)},
 		{Label: "Cost", Note: "(partly est.)", Value: fmtUSD(s.CostUSD)},
 		{Label: "Cost / 1M tok", Value: fmtUSD(s.CostPer1MTokens())},
 		{Label: "Cache hit", Value: cacheLabel(s.Measures)},
@@ -42,6 +43,7 @@ func compareKPIs(c store.WindowComparison) []kpi {
 	}
 	return []kpi{
 		cell("Requests", "", fmtTokens(c.After.Requests), "requests", c.Requests, unitCount),
+		cell("Tokens", "", fmtTokens(c.After.Tokens), "tokens", c.Tokens, unitCount),
 		cell("Cost", "(partly est.)", fmtUSD(c.After.CostUSD), "cost_usd", c.CostUSD, unitUSD),
 		cell("Cost / 1M tok", "", fmtUSD(c.After.CostPer1MTokens()), "cost_per_1m", c.CostPer1M, unitUSD),
 		cell("Cache hit", "", cacheLabel(c.After.Measures), "cache_hit_rate", c.CacheHitRate, unitPoints),

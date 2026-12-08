@@ -78,10 +78,14 @@ func TestOverviewKPIStripShowsTheAgreedMetrics(t *testing.T) {
 	)
 	body := serve(t, h, "GET", "/admin/ui/overview?since="+testWindow, false).Body.String()
 
-	for _, want := range []string{"Requests", "Cost", "Cost / 1M tok", "Cache hit", "Error rate"} {
+	for _, want := range []string{"Requests", "Tokens", "Cost", "Cost / 1M tok", "Cache hit", "Error rate"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the KPI strip is missing %q", want)
 		}
+	}
+	// Tokens counts every token moved: 100 in + 10 out + 900 cache read.
+	if !strings.Contains(body, `<div class="v">1010`) {
+		t.Error("the Tokens cell does not show the window's 1010 tokens")
 	}
 	// Cost-per-request is rejected by the ticket: request sizes vary too much
 	// for it to mean anything, and showing it invites exactly the wrong

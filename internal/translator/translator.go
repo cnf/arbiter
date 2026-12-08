@@ -92,6 +92,18 @@ func (dt *DefaultTranslator) ToNormalized(payload []byte, format string) (*types
 		norm.OriginalFormat = "openai"
 		norm.OriginalPayload = payload
 		return norm, nil
+	case wireResponses:
+		req, err := ParseResponsesRequest(payload)
+		if err != nil {
+			return nil, err
+		}
+		norm, err := responsesRequestToNormalized(req)
+		if err != nil {
+			return nil, err
+		}
+		norm.OriginalFormat = wireResponses
+		norm.OriginalPayload = payload
+		return norm, nil
 	default:
 		return nil, fmt.Errorf("translator: unknown format %q", format)
 	}
@@ -105,6 +117,10 @@ func (dt *DefaultTranslator) FromNormalized(resp *types.NormalizedResponse, orig
 		return normalizedToAnthropicResponse(resp), nil
 	case "openai":
 		return normalizedToOpenAIResponse(resp), nil
+	case wireResponses:
+		// Rendered by the HTTP layer, which knows how the request declared
+		// its tools (a custom tool's call is a different item kind).
+		return resp, nil
 	default:
 		return nil, fmt.Errorf("translator: unknown format %q", originalFormat)
 	}

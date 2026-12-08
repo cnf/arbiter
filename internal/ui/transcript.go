@@ -230,6 +230,10 @@ type transcriptInspector struct {
 	// (internal/classifier.estimateTokens) never meant to be shown as fact.
 	ToolDefsBytes int
 
+	// ContextUsage is this request's whole input split by category (#51);
+	// nil when nothing was captured or no prompt size was reported.
+	ContextUsage *contextUsageView
+
 	// Headers is the inbound request's captured headers, nil when none were
 	// recorded (an internal call never has any).
 	Headers map[string]string
@@ -627,6 +631,12 @@ func (h *Handler) buildTurns(r *http.Request, rows []store.RequestRow, offset in
 	} else {
 		page.extras = extras
 	}
+	if usage, err := h.reader.ContextUsage(ctx, ids); err != nil {
+		h.logger.LogError(ctx, "warn", err,
+			map[string]interface{}{"phase": "admin_ui_transcript_context_usage"})
+	} else {
+		page.usage = usage
+	}
 
 	// The parent's turn number is needed by each child's "back to parent"
 	// link, so numbering happens before the children are built.
@@ -655,6 +665,7 @@ type transcriptPageContent struct {
 	blocks         map[int64][]store.ContentBlock
 	hasGuardrailed map[int64]bool
 	extras         map[int64]store.RequestExtra
+	usage          map[int64][]store.ContextPart
 	contentLoaded  bool
 }
 
@@ -716,6 +727,8 @@ func (h *Handler) buildTurn(r *http.Request, row store.RequestRow, seq int, page
 	extra := page.extras[row.ID]
 	turn.Inspector.Confidence = extra.Confidence
 	turn.Inspector.Headers = extra.Headers
+	turn.Inspector.ContextUsage = buildContextUsage(page.usage[row.ID],
+		promptTokens(h.providerType(row.Provider), row.InputTokens, extra.CacheReadTokens, extra.CacheWriteTokens))
 	// Signals/ShowSignals replace what were three overlapping booleans
 	// (IsClassifier, HasClassification, HasVerdict). The section earns its
 	// place when there is an answer to show — a classifier's own call always
@@ -995,4 +1008,14 @@ func systemText(blocks []store.ContentBlock) string {
 		}
 	}
 	return strings.Join(parts, "\n\n")
+}
+
+// providerType is the configured wire type of a provider, "" when there is no
+// live config or the provider has since been removed from it.
+func (h *Handler) providerType(name string) string {
+	cfg := h.cfg.Load()
+	if cfg == nil {
+		return ""
+	}
+	return cfg.Providers[name].Type
 }

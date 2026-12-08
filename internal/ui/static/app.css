@@ -975,6 +975,21 @@ footer.appfoot .spacer {
 .tooldefs-box .tooldef-desc { color: var(--text-dim); margin: 2px 0 6px; }
 .tooldefs-box .snippet-block { font-size: 10.5px; }
 
+/* Context usage (#51): one stacked bar plus a row per category. Colours reuse
+ * the role palette so "user" and "tool" read the same as in the transcript. */
+.ctxuse-bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; margin: 2px 0 8px; background: var(--border); }
+.ctxuse-seg { display: block; height: 100%; min-width: 1px; }
+.ctxuse-key { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+.ctxuse-box .h-row .hk { min-width: 140px; }
+.ctxuse-num { min-width: 64px; text-align: right; font-variant-numeric: tabular-nums; }
+.ctxuse-system { background: var(--note); }
+.ctxuse-tool-definitions { background: var(--purple); }
+.ctxuse-user { background: var(--user); }
+.ctxuse-assistant { background: var(--ok); }
+.ctxuse-tool-calls { background: var(--kind-title); }
+.ctxuse-tool-results { background: var(--tool); }
+.ctxuse-other { background: var(--text-faint); }
+
 .jump-link { font-size: 12px; color: var(--accent); cursor: pointer; font-weight: 600; }
 .jump-link:hover { text-decoration: underline; }
 

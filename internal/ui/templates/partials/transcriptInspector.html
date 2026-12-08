@@ -221,6 +221,17 @@ trip (transcript.js moves the full text into the content modal). */}}
   </div>
   {{end}}
 
+  {{with .Inspector.ContextUsage}}
+  <div class="f-section">
+    <button class="headers-toggle" type="button" data-headers-toggle>context usage ({{tokens .TotalTokens}} tokens, {{bytes .TotalBytes}})</button>
+    <div class="headers-box ctxuse-box">
+      <div class="ctxuse-bar">{{range .Rows}}<span class="ctxuse-seg ctxuse-{{.Class}}" style="width: {{pctWidth .Share}}" title="{{.Label}} {{pct .Share}}"></span>{{end}}</div>
+      {{range .Rows}}<div class="h-row"><span class="hk"><span class="ctxuse-key ctxuse-{{.Class}}"></span>{{.Label}}</span><span class="ctxuse-num">~{{tokens .Tokens}}</span><span class="ctxuse-num">{{bytes .Bytes}}</span><span class="ctxuse-num">{{pct .Share}}</span></div>{{end}}
+      <div class="f-note">Token split is estimated from byte share of the {{tokens .TotalTokens}} prompt tokens the upstream reported; the whole resent conversation is counted.{{if .Uncaptured}} {{.Uncaptured}} block(s) without a stored body (images, documents) are in the total but not split out.{{end}}</div>
+    </div>
+  </div>
+  {{end}}
+
   {{if .Inspector.Headers}}
   <div class="f-section">
     <button class="headers-toggle" type="button" data-headers-toggle>client headers ({{len .Inspector.Headers}})</button>

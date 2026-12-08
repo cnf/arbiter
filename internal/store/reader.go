@@ -397,6 +397,11 @@ func (r *Reader) ListRequests(ctx context.Context, f RequestFilter) ([]RequestRo
 type RequestExtra struct {
 	Confidence float64
 	Headers    map[string]string
+	// CacheReadTokens / CacheWriteTokens are the upstream-reported cache
+	// usage, needed beside RequestRow.InputTokens to know the real prompt
+	// size (#51): on the Anthropic wire input_tokens excludes both.
+	CacheReadTokens  int64
+	CacheWriteTokens int64
 }
 
 // RequestExtras batches RequestExtra lookups for a whole page of ids in one
@@ -417,7 +422,7 @@ func (r *Reader) RequestExtras(ctx context.Context, ids []int64) (map[int64]Requ
 		placeholders[i] = "?"
 		args = append(args, id)
 	}
-	q := `SELECT id, confidence, headers_json FROM requests WHERE id IN (` +
+	q := `SELECT id, confidence, headers_json, cache_read_tokens, cache_write_tokens FROM requests WHERE id IN (` +
 		strings.Join(placeholders, ", ") + `)`
 
 	rows, err := r.db.QueryContext(ctx, q, args...)
@@ -431,11 +436,12 @@ func (r *Reader) RequestExtras(ctx context.Context, ids []int64) (map[int64]Requ
 			id      int64
 			conf    sql.NullFloat64
 			headers sql.NullString
+			cr, cw  sql.NullInt64
 		)
-		if err := rows.Scan(&id, &conf, &headers); err != nil {
+		if err := rows.Scan(&id, &conf, &headers, &cr, &cw); err != nil {
 			return nil, fmt.Errorf("scan request extra: %w", err)
 		}
-		e := RequestExtra{Confidence: conf.Float64}
+		e := RequestExtra{Confidence: conf.Float64, CacheReadTokens: cr.Int64, CacheWriteTokens: cw.Int64}
 		if headers.Valid {
 			// Same degrade-on-malformed-JSON behavior as GetRequest: never
 			// fails the whole page over one bad headers_json.

@@ -150,7 +150,10 @@ func TestOverviewModeFollowsTheAnchor(t *testing.T) {
 // change gets reset whenever you click apply, makes it seem like it gets
 // ignored".
 func TestOverviewSelectionsPersistAcrossSubmit(t *testing.T) {
-	base := timeAt()
+	// Relative to now, not timeAt(): the picker lists only the last 30 days of
+	// config changes, so a fixed date ages out of it and the test goes red on
+	// the calendar alone.
+	base := time.Now().UTC().Add(-48 * time.Hour).Truncate(time.Hour)
 	anchor := base.Add(time.Hour)
 
 	// Sub-second precision on purpose: the store's real timestamps carry

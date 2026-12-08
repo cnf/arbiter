@@ -330,6 +330,40 @@ WHERE r2.session_key = ? AND r2.kind = 'client'
 	return key, n, true, nil
 }
 
+// SessionThread is one child thread of a session (a title call family, one
+// subagent run): its key, its request kind, and how many turns it holds.
+type SessionThread struct {
+	Key         string
+	RequestKind string
+	Turns       int64
+}
+
+// SessionThreads lists a session's child threads, oldest first — the
+// transcript's thread picker. Client rows only, the same unit the transcript
+// numbers turns in. A session recorded before thread keys existed has none.
+func (r *Reader) SessionThreads(ctx context.Context, key string) ([]SessionThread, error) {
+	const q = `
+SELECT thread_key, COALESCE(MAX(request_kind), ''), COUNT(*)
+FROM requests
+WHERE session_key = ? AND kind = 'client' AND thread_key IS NOT NULL AND thread_key <> ''
+GROUP BY thread_key
+ORDER BY MIN(arrival_ts) ASC, MIN(id) ASC`
+	rows, err := r.db.QueryContext(ctx, q, key)
+	if err != nil {
+		return nil, fmt.Errorf("session threads: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []SessionThread
+	for rows.Next() {
+		var t SessionThread
+		if err := rows.Scan(&t.Key, &t.RequestKind, &t.Turns); err != nil {
+			return nil, fmt.Errorf("session threads: %w", err)
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
 // SessionTotals is a session's headline numbers: how many turns, how many of
 // them failed, what the whole conversation cost, and how many tokens it moved.
 //

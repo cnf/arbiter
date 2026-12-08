@@ -50,6 +50,13 @@ it is defined here and rendered as the whole content region. */}}
     <div class="list-pane">
       <div class="list-toolbar">
         <input type="text" id="filter-text" placeholder="filter — tool, path, error text…" autocomplete="off">
+        {{with .Threads}}
+        <select id="thread-filter" title="show one thread of this session">
+          <option value="">all threads</option>
+          <option value="-">main thread</option>
+          {{range .}}<option value="{{.Key}}">{{.Label}} ({{.Turns}})</option>{{end}}
+        </select>
+        {{end}}
       </div>
       <div id="list" data-total="{{.Total}}">
         {{if .Turns}}

@@ -167,23 +167,34 @@
   /* ---- filter: hides entries whose text does not match, in place. The list
    * is already in the DOM, so filtering is a visibility pass and the load-more
    * control stays available — a filter is not a search over unloaded turns. */
+  /* The thread picker narrows the same way, over the same loaded turns:
+   * "" is every thread, "-" the main thread (entries with no thread key),
+   * anything else one child thread. Both filters apply together. */
   var filter = document.getElementById("filter-text");
-  if (filter) {
-    filter.addEventListener("input", function () {
-      var q = filter.value.trim().toLowerCase();
-      var entries = list.querySelectorAll(".entry");
-      for (var j = 0; j < entries.length; j++) {
-        var hay = (entries[j].getAttribute("data-search") || "").toLowerCase();
-        entries[j].hidden = q !== "" && hay.indexOf(q) === -1;
-      }
-      /* A selection that the filter just hid is dropped, or the pane would
-       * show a turn the list no longer offers. */
-      if (currentId !== null) {
-        var row = list.querySelector('.row[data-id="' + currentId + '"], .child-row[data-id="' + currentId + '"]');
-        if (row && row.offsetParent === null) unselect();
-      }
-    });
+  var threadFilter = document.getElementById("thread-filter");
+  function applyFilters() {
+    var q = filter ? filter.value.trim().toLowerCase() : "";
+    var th = threadFilter ? threadFilter.value : "";
+    var entries = list.querySelectorAll(".entry");
+    for (var j = 0; j < entries.length; j++) {
+      var hay = (entries[j].getAttribute("data-search") || "").toLowerCase();
+      var key = entries[j].getAttribute("data-thread") || "";
+      var threadOk = th === "" || (th === "-" ? key === "" : key === th);
+      entries[j].hidden = !threadOk || (q !== "" && hay.indexOf(q) === -1);
+    }
+    /* A selection that the filter just hid is dropped, or the pane would
+     * show a turn the list no longer offers. */
+    if (currentId !== null) {
+      var row = list.querySelector('.row[data-id="' + currentId + '"], .child-row[data-id="' + currentId + '"]');
+      if (row && row.offsetParent === null) unselect();
+    }
   }
+  if (filter) filter.addEventListener("input", applyFilters);
+  if (threadFilter) threadFilter.addEventListener("change", applyFilters);
+  /* Turns appended later (load more, follow) are filtered too. */
+  document.addEventListener("htmx:afterSettle", function () {
+    if ((filter && filter.value) || (threadFilter && threadFilter.value)) applyFilters();
+  });
 
   /* ---- the preamble modal: one shared shell, filled by moving the clicked
    * turn's own preamble markup into it (transcriptInspector.html renders one
@@ -530,6 +541,7 @@
         });
         rebuildIndex();
         observeLoadButtons();
+        if (typeof applyFilters === "function") applyFilters();
         if (added > 0) scrollToEnd();
       })
       .catch(function () { /* retry on the next tick */ })

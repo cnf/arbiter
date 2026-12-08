@@ -478,6 +478,18 @@ footer.appfoot .spacer {
 .lane-head-right .preview.muted { color: var(--text-faint); font-style: italic; }
 .lane-head-right .cost { font-family: var(--mono); font-weight: 700; font-size: 13px; color: var(--text); flex: 0 0 auto; }
 
+/* Child threads: collapsed under the main timeline, one compact row each —
+ * label, turn count, then the thread's own timeline. */
+.lane-threads > summary { font-size: 11.5px; color: var(--text-faint); cursor: pointer; width: max-content; }
+.lane-threads[open] > summary { margin-bottom: 6px; }
+.lane-thread { display: grid; grid-template-columns: 160px 70px minmax(0, 1fr); align-items: center; gap: 10px; padding-left: 12px; }
+.lane-thread .thread-label { font-size: 11.5px; font-family: var(--mono, monospace); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-left: 2px solid var(--border-strong); padding-left: 6px; }
+.lane-thread .thread-label.rk-title { border-left-color: var(--kind-title); }
+.lane-thread .thread-label.rk-subagent { border-left-color: var(--kind-subagent); }
+.lane-thread .thread-meta { font-size: 11px; color: var(--text-faint); white-space: nowrap; }
+.lane-thread .thread-meta b { color: var(--text-dim); font-weight: 600; }
+.lane-thread .thread-meta .err { color: var(--err); }
+.lane-thread .lane-timeline { min-height: 30px; }
 .lane-timeline { position: relative; display: flex; align-items: center; min-height: 40px; padding-left: 4px; width: 100%; max-width: 100%; overflow: hidden; }
 .lane-timeline::before {
   content: ""; position: absolute; left: 0; right: 12px; top: 50%; height: 2px;
@@ -691,6 +703,10 @@ footer.appfoot .spacer {
   border-radius: 5px; padding: 5px 8px; font-family: var(--mono); font-size: 11.5px;
 }
 .list-toolbar input::placeholder { color: var(--text-faint); }
+.list-toolbar select {
+  flex: none; max-width: 45%; background: var(--panel); border: 1px solid var(--border); color: var(--text);
+  border-radius: 5px; padding: 5px 6px; font-family: var(--mono); font-size: 11.5px;
+}
 #list { min-height: 0; }
 
 /* ---- one turn. Two of .row's four grid tracks — .side and (in .child-row)

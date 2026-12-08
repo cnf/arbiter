@@ -119,6 +119,8 @@
           all[i].removeAttribute("style");
         }
         all[i].classList.remove("is-selected");
+        // An opened child-thread list is the reader's state, not the lane's.
+        if (all[i].tagName === "DETAILS") all[i].removeAttribute("open");
         if (all[i].classList.contains("ago")) {
           all[i].textContent = "";
         }
@@ -192,6 +194,10 @@
         if (window.ArbiterLaneDetail) {
           window.ArbiterLaneDetail.clearSelectionIfWithin(existing);
         }
+        // Keep a child-thread list the reader opened open across the swap.
+        var wasOpen = existing.querySelector("details.lane-threads[open]");
+        var openNow = replacement.querySelector("details.lane-threads");
+        if (wasOpen && openNow) openNow.open = true;
         existing.replaceWith(replacement);
         swapped = true;
       }

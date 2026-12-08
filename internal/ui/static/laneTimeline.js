@@ -53,9 +53,7 @@
     return node.classList.contains("client") && node.classList.contains("s-ok");
   }
 
-  function fit(row) {
-    var timeline = row.querySelector(".lane-timeline");
-    if (!timeline) return;
+  function fit(timeline) {
     var nodes = timeline.querySelectorAll(".node");
     if (!nodes.length) return;
 
@@ -110,8 +108,11 @@
     }
   }
 
+  // Every timeline, the main one and each child thread's. A thread inside a
+  // closed <details> measures 0 wide and is skipped; it is fitted when opened
+  // (see the toggle listener below).
   function fitAll() {
-    document.querySelectorAll(".lane-row").forEach(fit);
+    document.querySelectorAll(".lane-row .lane-timeline").forEach(fit);
   }
 
   // Exposed for laneLive.js: a lane that genuinely changed is replaced with a
@@ -137,6 +138,10 @@
   // afterSettle, not afterSwap: nodes must be laid out (post-settle) before
   // scrollWidth/clientWidth are meaningful, same reasoning as chart.js.
   document.addEventListener("htmx:afterSettle", scheduleFit);
+  // toggle does not bubble; capture catches it for every .lane-threads.
+  document.addEventListener("toggle", function (ev) {
+    if (ev.target.classList && ev.target.classList.contains("lane-threads")) scheduleFit();
+  }, true);
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", scheduleFit);
   } else {

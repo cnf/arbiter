@@ -93,7 +93,7 @@ each internal call it spawned (a classifier call today). A child is
 selectable in its own right — it has its own inspector — so the nested row is
 a button, not a label. */}}
 {{define "transcript-entry"}}
-<div class="entry" data-search="{{.Badge}} {{.Summary}} {{.UserPreview}} {{.Provider}} {{.Model}} {{.Error}}">
+<div class="entry" data-thread="{{.ThreadKey}}" data-search="{{.Badge}} {{.Summary}} {{.UserPreview}} {{.Provider}} {{.Model}} {{.Error}}">
   <div class="row{{if eq .Dot "err"}} error-row{{end}}{{if .RequestKind}} internal{{end}}" data-id="{{.ID}}" data-seq="{{.Seq}}" tabindex="0" role="button">
     <span class="seq">#{{.Seq}}</span>
     <span class="dot {{.Dot}}"></span>

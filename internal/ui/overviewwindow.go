@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/cnf/arbiter/internal/store"
@@ -30,7 +31,7 @@ func (h *Handler) epochChoices(r *http.Request, selected time.Time) []epochChoic
 			continue
 		}
 		label := fmt.Sprintf("%s · %s · %s req",
-			a.Started.Format("Jan 02 15:04"), shortEpoch(a.Epoch), fmtTokens(a.Requests))
+			a.Started.UTC().Format("2006-01-02 15:04"), shortEpoch(a.Epoch), fmtTokens(a.Requests))
 		if a.Merged > 1 {
 			// Saying so matters: the operator made several saves and this is
 			// the one that actually served traffic.
@@ -74,11 +75,14 @@ func compareWindows(anchor time.Time, span time.Duration, mode anchorSpan) (befo
 		store.Window{Since: anchor, Until: anchor.Add(span)}
 }
 
-// parseAnchor accepts both what the picker emits (RFC3339) and what a raw
-// datetime-local input emits (no zone). A zoneless value is read as UTC,
-// matching the rest of the UI, which labels every timestamp UTC.
+// parseAnchor accepts what the change select emits (RFC3339) and what the
+// moment field holds ("2006-01-02 15:04", with or without seconds, with a
+// space or a T). A zoneless value is read as UTC, matching the rest of the
+// UI, which labels every timestamp UTC.
 func parseAnchor(raw string) (time.Time, error) {
-	for _, layout := range []string{time.RFC3339, "2006-01-02T15:04:05", "2006-01-02T15:04"} {
+	raw = strings.TrimSpace(raw)
+	for _, layout := range []string{time.RFC3339, "2006-01-02T15:04:05", "2006-01-02T15:04",
+		"2006-01-02 15:04:05", "2006-01-02 15:04"} {
 		if t, err := time.Parse(layout, raw); err == nil {
 			return t.UTC(), nil
 		}

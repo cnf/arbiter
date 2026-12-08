@@ -102,7 +102,7 @@ func (p *Pipeline) Execute(ctx context.Context, payload []byte, format string, t
 			// to see ("why was this refused?") — #5: "nothing invisible", it
 			// gets a real requests row like any other failed client request,
 			// not a content-only stub under owner_kind="rejected".
-			p.recordFailed(ctx, traceID, sessionKey, format, req.Model, start, err, content)
+			p.recordFailed(ctx, traceID, sessionKey, "", format, req.Model, start, err, content)
 			return nil, err
 		}
 		p.logger.LogGuardrail(ctx, g.Name(), "applied", true)
@@ -124,9 +124,10 @@ func (p *Pipeline) Execute(ctx context.Context, payload []byte, format string, t
 	if err != nil {
 		// The classifier ran before route selection, so retain its merged
 		// signals on a routing refusal as well as a successful route.
-		p.recordFailed(ctx, traceID, sessionKey, format, req.Model, start, err, content, sig)
+		p.recordFailed(ctx, traceID, sessionKey, ThreadKey(sessionKey, sig.RequestKind, promptHash), format, req.Model, start, err, content, sig)
 		return nil, err
 	}
+	p.stampThread(req, sig.RequestKind)
 
 	// Streaming vs. non-streaming: different code paths
 	if req.Stream {
@@ -143,6 +144,7 @@ func (p *Pipeline) Execute(ctx context.Context, payload []byte, format string, t
 		p.record(store.Event{
 			TraceID:              traceID,
 			SessionKey:           sessionKey,
+			ThreadKey:            req.ThreadKey,
 			Format:               format,
 			Provider:             provider,
 			Model:                req.Model,
@@ -166,7 +168,7 @@ func (p *Pipeline) Execute(ctx context.Context, payload []byte, format string, t
 		return nil, err
 	}
 	if hasKey && p.pins(sig.RequestKind) {
-		p.affinity.pin(ctx, sessionKey, promptHash, req.Model, served.Provider, served.Model, p.cacheTTLFor(served.Provider))
+		p.affinity.pin(ctx, sessionKey, promptHash, req.Model, sig.RequestKind, served.Provider, served.Model, p.cacheTTLFor(served.Provider))
 	}
 	// Captured before any post-guardrail can touch resp: this is what the
 	// upstream itself reported, which is what a meta-router alias (e.g.
@@ -206,6 +208,7 @@ func (p *Pipeline) Execute(ctx context.Context, payload []byte, format string, t
 	p.record(store.Event{
 		TraceID:              traceID,
 		SessionKey:           sessionKey,
+		ThreadKey:            req.ThreadKey,
 		Format:               format,
 		Provider:             served.Provider,
 		Model:                served.Model,

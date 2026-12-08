@@ -188,7 +188,7 @@ func (p *Pipeline) classifierContent(call *types.ClassifierCallInfo) *store.Capt
 // arbitererrors.StatusFor is the same status mapping internal/http uses to
 // answer the client, so the row's status_code always matches what the
 // client was actually told.
-func (p *Pipeline) recordFailed(ctx context.Context, traceID, sessionKey, format, model string, start time.Time, err error, content store.CapturedContent, signals ...types.Signals) {
+func (p *Pipeline) recordFailed(ctx context.Context, traceID, sessionKey, threadKey, format, model string, start time.Time, err error, content store.CapturedContent, signals ...types.Signals) {
 	var sig types.Signals
 	if len(signals) > 0 {
 		sig = signals[0]
@@ -196,6 +196,7 @@ func (p *Pipeline) recordFailed(ctx context.Context, traceID, sessionKey, format
 	p.record(store.Event{
 		TraceID:              traceID,
 		SessionKey:           sessionKey,
+		ThreadKey:            threadKey,
 		Format:               format,
 		Model:                model,
 		AliasUsed:            p.aliasName(model),

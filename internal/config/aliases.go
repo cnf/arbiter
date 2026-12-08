@@ -142,7 +142,7 @@ func (c *Config) validateModelCatalog() error {
 		if !ok {
 			return arbitererrors.NewConfigError(fmt.Sprintf("model_catalog[%d]: provider %q is not configured", i, e.Provider), nil)
 		}
-		if !slicesContain(p.Models, e.Model) {
+		if !modelDeclaredIn(p.Models, e.Model) {
 			return arbitererrors.NewConfigError(fmt.Sprintf("model_catalog[%d]: model %q is not declared by provider %q", i, e.Model, e.Provider), nil)
 		}
 		key := e.Provider + "\x00" + e.Model
@@ -175,7 +175,7 @@ func (c *Config) validateAliasMember(aliasName string, m AliasMemberConfig) erro
 	if !ok {
 		return arbitererrors.NewConfigError(fmt.Sprintf("alias %q: member provider %q is not configured", aliasName, m.Provider), nil)
 	}
-	if m.Model != "" && len(pc.Models) > 0 && !slicesContain(pc.Models, m.Model) {
+	if m.Model != "" && len(pc.Models) > 0 && !modelDeclaredIn(pc.Models, m.Model) {
 		return arbitererrors.NewConfigError(fmt.Sprintf("alias %q: member model %q is not declared for provider %q", aliasName, m.Model, m.Provider), nil)
 	}
 	return nil

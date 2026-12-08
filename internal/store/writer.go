@@ -89,6 +89,12 @@ type Event struct {
 	// types.Signals.RequestKind for why the two are not the same column.
 	RequestKind string
 
+	// ThreadKey is the child thread a title/subagent call belongs to inside
+	// its session (see pipeline.ThreadKey); empty for the main thread.
+	// Written at record time so the UI groups threads without re-deriving
+	// prompt hashes from captured content.
+	ThreadKey string
+
 	// ClientEffort is the reasoning effort the CLIENT requested
 	// (output_config.effort), recorded as a request fact (#79) — see
 	// types.Signals.ClientEffort. It is what the client asked for, not what
@@ -187,7 +193,7 @@ func NewSQLiteWriter(path string, logger logging.Logger) (*SQLiteWriter, error) 
 	// added to schema.sql after a database was first created never appears on
 	// it. Add the ones we know about explicitly; an insert referencing a
 	// missing column fails every time, which would silently lose events.
-	for _, col := range []string{"config_epoch TEXT", "headers_json TEXT", "actual_model TEXT", "kind TEXT NOT NULL DEFAULT 'client'", "request_kind TEXT", "arrival_ts TIMESTAMP", "required_capabilities_json TEXT", "client_effort TEXT", "tags_json TEXT"} {
+	for _, col := range []string{"config_epoch TEXT", "headers_json TEXT", "actual_model TEXT", "kind TEXT NOT NULL DEFAULT 'client'", "request_kind TEXT", "arrival_ts TIMESTAMP", "required_capabilities_json TEXT", "client_effort TEXT", "tags_json TEXT", "thread_key TEXT"} {
 		if err := addColumnIfMissing(db, "requests", col); err != nil {
 			_ = db.Close()
 			return nil, fmt.Errorf("migrate event store schema: %w", err)
@@ -215,6 +221,11 @@ func NewSQLiteWriter(path string, logger logging.Logger) (*SQLiteWriter, error) 
 	// against it — an ADD COLUMN alone cannot widen a primary key, so this
 	// needs a real rebuild.
 	if err := migrateAffinityPinsPromptHash(db); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("migrate event store schema: %w", err)
+	}
+	// After the rebuild above, which recreates the table without it.
+	if err := addColumnIfMissing(db, "affinity_pins", "request_kind TEXT"); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("migrate event store schema: %w", err)
 	}
@@ -509,14 +520,14 @@ INSERT INTO requests (
     tags_json,
     input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
     cost_usd, latency_ms, status_code, error, stream, tool_calls_json,
-    config_epoch, headers_json, kind, request_kind, client_effort
+    config_epoch, headers_json, kind, request_kind, client_effort, thread_key
 ) VALUES (
     ?, ?, ?, ?, ?, ?, ?, ?, ?,
     ?, ?, ?, ?, ?, ?, ?,
     ?,
     ?, ?, ?, ?,
     ?, ?, ?, ?, ?, ?,
-    ?, ?, ?, ?, ?
+    ?, ?, ?, ?, ?, ?
 )`
 
 	// kind is NOT NULL with a schema default, but this INSERT always binds it
@@ -561,7 +572,8 @@ INSERT INTO requests (
 		headersJSON(ev.Headers),
 		kind,
 		nullStr(ev.RequestKind),
-		nullStr(ev.ClientEffort))
+		nullStr(ev.ClientEffort),
+		nullStr(ev.ThreadKey))
 	if err != nil {
 		return 0, fmt.Errorf("insert request: %w", err)
 	}

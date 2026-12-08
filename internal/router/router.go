@@ -9,14 +9,10 @@ import (
 	"github.com/cnf/arbiter/pkg/types"
 )
 
-// containsModel reports whether models declares model exactly.
+// containsModel reports whether models declares model, either exactly or
+// with upstream variant suffixes appended (see types.ResolveModelVariant).
 func containsModel(models []string, model string) bool {
-	for _, m := range models {
-		if m == model {
-			return true
-		}
-	}
-	return false
+	return types.ModelDeclaredIn(models, model)
 }
 
 // Router determines which upstream provider handles a request.

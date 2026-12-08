@@ -185,6 +185,7 @@ func (p *Pipeline) executeStream(ctx context.Context, traceID string, route type
 		p.record(store.Event{
 			TraceID:              traceID,
 			SessionKey:           sessionKey,
+			ThreadKey:            req.ThreadKey,
 			Format:               req.OriginalFormat,
 			Provider:             provider,
 			Model:                req.Model,
@@ -209,7 +210,7 @@ func (p *Pipeline) executeStream(ctx context.Context, traceID string, route type
 		return nil, err
 	}
 	if hasKey && p.pins(sig.RequestKind) {
-		p.affinity.pin(ctx, sessionKey, promptHash, req.Model, served.Provider, served.Model, p.cacheTTLFor(served.Provider))
+		p.affinity.pin(ctx, sessionKey, promptHash, req.Model, sig.RequestKind, served.Provider, served.Model, p.cacheTTLFor(served.Provider))
 	}
 
 	// Forward upstream events, stamping each with the trace ID — the
@@ -341,6 +342,7 @@ func (p *Pipeline) executeStream(ctx context.Context, traceID string, route type
 		p.record(store.Event{
 			TraceID:          traceID,
 			SessionKey:       sessionKey,
+			ThreadKey:        req.ThreadKey,
 			Format:           req.OriginalFormat,
 			Provider:         served.Provider,
 			Model:            served.Model,

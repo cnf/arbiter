@@ -214,6 +214,11 @@ type RequestRow struct {
 	// as opposed to Kind above, which is who sent it. See
 	// store.Event.RequestKind.
 	RequestKind string `json:"request_kind,omitempty"`
+
+	// ThreadKey is the child thread this request belongs to inside its
+	// session (a title call, a subagent run); empty for the main thread and
+	// for rows recorded before thread keys existed. See store.Event.ThreadKey.
+	ThreadKey string `json:"thread_key,omitempty"`
 }
 
 // HasClassification reports whether a classifier result was recorded for this
@@ -281,7 +286,7 @@ const requestRowColumns = `
     id, trace_id, ts, CAST(ts AS TEXT), session_key, format, provider, model, actual_model, alias_used,
     routing_rationale, domain, difficulty, cost_class, input_tokens, output_tokens,
     cost_usd, latency_ms, status_code, error, stream, config_epoch, kind, request_kind, arrival_ts,
-    CAST(arrival_ts AS TEXT), required_capabilities_json, tags_json, client_effort`
+    CAST(arrival_ts AS TEXT), required_capabilities_json, tags_json, client_effort, thread_key`
 
 // ListRequests returns requests newest first, narrowed by f.
 //
@@ -451,6 +456,7 @@ FROM requests WHERE id = ?`
 		errText      sql.NullString
 		epoch        sql.NullString
 		reqKind      sql.NullString
+		thread       sql.NullString
 		arrivalTs    interface{}
 		arrivalTsRaw sql.NullString
 		conf         sql.NullFloat64
@@ -462,7 +468,7 @@ FROM requests WHERE id = ?`
 		&d.ID, &d.TraceID, &tsRaw, &d.TsRaw, &session, &d.Format, &d.Provider, &d.Model, &actual, &alias,
 		&d.RoutingRationale, &domain, &difficulty, &costCl, &d.InputTokens, &d.OutputTokens,
 		&d.CostUSD, &d.LatencyMs, &d.StatusCode, &errText, &d.Stream, &epoch, &d.Kind, &reqKind,
-		&arrivalTs, &arrivalTsRaw, &capabilities, &tags, &clientEffort,
+		&arrivalTs, &arrivalTsRaw, &capabilities, &tags, &clientEffort, &thread,
 		&conf, &d.CacheReadTokens, &d.CacheWriteTokens, &tools, &client, &headers)
 	if errors.Is(err, sql.ErrNoRows) {
 		return RequestDetail{}, false, nil
@@ -496,6 +502,7 @@ FROM requests WHERE id = ?`
 	d.Error = errText.String
 	d.ConfigEpoch = epoch.String
 	d.RequestKind = reqKind.String
+	d.ThreadKey = thread.String
 	d.Confidence = conf.Float64
 	d.ToolCalls = tools.String
 	d.ClientID = client.String
@@ -532,12 +539,13 @@ func scanRequestRow(rows *sql.Rows) (RequestRow, error) {
 		capabilities sql.NullString
 		tags         sql.NullString
 		clientEffort sql.NullString
+		thread       sql.NullString
 	)
 	if err := rows.Scan(&s.ID, &s.TraceID, &tsRaw, &s.TsRaw, &session, &s.Format, &s.Provider,
 		&s.Model, &actual, &alias, &s.RoutingRationale, &domain, &difficulty, &costCl,
 		&s.InputTokens, &s.OutputTokens, &s.CostUSD, &s.LatencyMs, &s.StatusCode,
 		&errText, &s.Stream, &epoch, &s.Kind, &reqKind, &arrivalTs, &arrivalTsRaw, &capabilities,
-		&tags, &clientEffort); err != nil {
+		&tags, &clientEffort, &thread); err != nil {
 		return RequestRow{}, fmt.Errorf("scan request row: %w", err)
 	}
 	s.Ts = formatTime(tsRaw)
@@ -563,6 +571,7 @@ func scanRequestRow(rows *sql.Rows) (RequestRow, error) {
 	s.Error = errText.String
 	s.ConfigEpoch = epoch.String
 	s.RequestKind = reqKind.String
+	s.ThreadKey = thread.String
 	return s, nil
 }
 

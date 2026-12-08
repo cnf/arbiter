@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -120,6 +121,12 @@ type laneRow struct {
 	// requestLineView tree, rendered as a timeline instead of table rows.
 	Lines []requestLineView
 
+	// Threads are the session's child threads (title calls, subagent runs —
+	// rows carrying a thread_key), each its own folded/nested timeline,
+	// rendered collapsed beneath the main one rather than interleaved on it.
+	// Lines holds the main thread only.
+	Threads []laneThread
+
 	// SatelliteCount totals every nested (non-top-level) line across Lines,
 	// for the lane header's "N satellites" count. Only one nesting level
 	// exists today (attachTraceChildren does not recurse), so this is a
@@ -138,6 +145,83 @@ type laneRow struct {
 	// Rendered in place of Preview so an empty lane header reads as
 	// "nothing to show and here is why", not as a blank cell.
 	PreviewNote string
+}
+
+// laneThread is one child thread on a lane: its key, a short label for the
+// header ("subagent · 864e6f43"), and its own timeline.
+type laneThread struct {
+	Key         string
+	RequestKind string
+	Label       string
+	Turns       int
+	Errors      int
+	Lines       []requestLineView
+}
+
+// threadLabel is a thread key's readable form: its request kind and the
+// prompt-hash suffix that tells two threads of one kind apart.
+func threadLabel(key, requestKind string) string {
+	suffix := key
+	if i := strings.LastIndex(key, "/"); i >= 0 {
+		suffix = key[i+1:]
+	}
+	if requestKind == "" {
+		return suffix
+	}
+	return requestKind + " · " + suffix
+}
+
+// splitThreads separates a lane's rows into the main thread and its child
+// threads. A client row's thread is its own thread_key; a classifier row has
+// none and follows the client row sharing its trace_id, so the classifier
+// call a subagent turn triggered sits on that subagent's timeline. Row order
+// is preserved within each part; threads come out in the order they started.
+func splitThreads(rows []store.RequestRow) (main []store.RequestRow, threads []laneThread, byThread map[string][]store.RequestRow) {
+	traceThread := map[string]string{}
+	kinds := map[string]string{}
+	for _, row := range rows {
+		if row.Kind == "client" && row.ThreadKey != "" && row.TraceID != "" {
+			traceThread[row.TraceID] = row.ThreadKey
+		}
+	}
+	byThread = map[string][]store.RequestRow{}
+	var order []string
+	started := map[string]string{} // thread key → its earliest row's Ts
+	for _, row := range rows {
+		key := row.ThreadKey
+		if key == "" && row.Kind != "client" {
+			key = traceThread[row.TraceID]
+		}
+		if key == "" {
+			main = append(main, row)
+			continue
+		}
+		if _, seen := byThread[key]; !seen {
+			order = append(order, key)
+		}
+		byThread[key] = append(byThread[key], row)
+		if s, ok := started[key]; !ok || row.Ts < s {
+			started[key] = row.Ts
+		}
+		if row.Kind == "client" && row.RequestKind != "" {
+			kinds[key] = row.RequestKind
+		}
+	}
+	sort.SliceStable(order, func(i, j int) bool { return started[order[i]] < started[order[j]] })
+	for _, key := range order {
+		t := laneThread{Key: key, RequestKind: kinds[key], Label: threadLabel(key, kinds[key])}
+		for _, row := range byThread[key] {
+			if row.Kind != "client" {
+				continue
+			}
+			t.Turns++
+			if row.StatusCode >= 400 {
+				t.Errors++
+			}
+		}
+		threads = append(threads, t)
+	}
+	return main, threads, byThread
 }
 
 // sessionsView is the sessions lane page.
@@ -323,21 +407,34 @@ func (h *Handler) buildLane(ctx context.Context, s store.SessionSummary, pinExpi
 	}
 	lane.Preview, lane.PreviewNote = h.lanePreview(ctx, rows)
 
-	views := make([]requestRowView, 0, len(rows))
-	for _, row := range rows {
-		views = append(views, requestRowView{RequestRow: row, ShortSession: lane.ShortKey})
+	mainRows, threads, byThread := splitThreads(rows)
+	lane.Lines = h.laneLines(s.Key, lane.ShortKey, mainRows)
+	for i := range threads {
+		threads[i].Lines = h.laneLines(s.Key, lane.ShortKey, byThread[threads[i].Key])
 	}
-	lane.Lines = attachTraceChildren(foldRequestLines(views))
-	for i := range lane.Lines {
-		lane.Lines[i].OpenHref = sessionNodeHref(s.Key, lane.Lines[i].Head)
-		for j := range lane.Lines[i].Children {
-			lane.Lines[i].Children[j].OpenHref = sessionNodeHref(s.Key, lane.Lines[i].Children[j].Head)
-		}
-	}
+	lane.Threads = threads
 	for _, line := range lane.Lines {
 		lane.SatelliteCount += len(line.Children)
 	}
 	return lane, nil
+}
+
+// laneLines folds and nests one timeline's rows (the main thread or one child
+// thread) exactly as the requests page computes them, with each node's
+// open-in-transcript link filled in.
+func (h *Handler) laneLines(sessionKey, shortKey string, rows []store.RequestRow) []requestLineView {
+	views := make([]requestRowView, 0, len(rows))
+	for _, row := range rows {
+		views = append(views, requestRowView{RequestRow: row, ShortSession: shortKey})
+	}
+	lines := attachTraceChildren(foldRequestLines(views))
+	for i := range lines {
+		lines[i].OpenHref = sessionNodeHref(sessionKey, lines[i].Head)
+		for j := range lines[i].Children {
+			lines[i].Children[j].OpenHref = sessionNodeHref(sessionKey, lines[i].Children[j].Head)
+		}
+	}
+	return lines
 }
 
 // lanePreview finds a lane's opening message: the earliest kind="client" row

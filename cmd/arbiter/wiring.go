@@ -45,6 +45,8 @@ func buildPipeline(cfg *config.Config, logger logging.Logger, writer store.Write
 			Timeout:  timeout,
 			RetryMax: pc.RetryMax,
 			CacheTTL: cacheTTL,
+
+			SendSessionID: pc.SendSessionID,
 		}
 	}
 
@@ -159,6 +161,7 @@ func (a affinityPinner) SavePin(ctx context.Context, p pipeline.AffinityPinRecor
 		SessionKey:     p.SessionKey,
 		PromptHash:     p.PromptHash,
 		RequestedModel: p.RequestedModel,
+		RequestKind:    p.RequestKind,
 		Provider:       p.Provider,
 		Model:          p.Model,
 		ExpiresAt:      p.ExpiresAt,
@@ -174,6 +177,7 @@ func (a affinityPinner) LoadPin(ctx context.Context, sessionKey, promptHash stri
 		SessionKey:     rec.SessionKey,
 		PromptHash:     rec.PromptHash,
 		RequestedModel: rec.RequestedModel,
+		RequestKind:    rec.RequestKind,
 		Provider:       rec.Provider,
 		Model:          rec.Model,
 		ExpiresAt:      rec.ExpiresAt,

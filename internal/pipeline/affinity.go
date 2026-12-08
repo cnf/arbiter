@@ -19,7 +19,11 @@ type affinityPin struct {
 	Provider       string
 	Model          string
 	RequestedModel string
-	ExpiresAt      time.Time
+	// RequestKind is the request kind the pinned family was classified as.
+	// A pin hit skips classification, so without it every turn after the
+	// first would lose its kind — and with it its child thread.
+	RequestKind string
+	ExpiresAt   time.Time
 }
 
 // affinityKey composes the in-process cache/map key for one prompt family
@@ -78,6 +82,13 @@ func newAffinityStore(p Pinner) *affinityStore {
 // A cache miss consults the store, so a pin recorded by a previous pipeline
 // (before a reload) or a previous process (before a restart) is still honoured.
 func (s *affinityStore) get(ctx context.Context, sessionKey, promptHash, requestedModel string) (provider, model string, ok bool) {
+	pin, ok := s.getPin(ctx, sessionKey, promptHash, requestedModel)
+	return pin.Provider, pin.Model, ok
+}
+
+// getPin is get returning the whole pin, for the routing path that also needs
+// the family's recorded request kind.
+func (s *affinityStore) getPin(ctx context.Context, sessionKey, promptHash, requestedModel string) (affinityPin, bool) {
 	key := affinityKey(sessionKey, promptHash)
 	s.mu.Lock()
 	pin, found := s.pins[key]
@@ -89,7 +100,7 @@ func (s *affinityStore) get(ctx context.Context, sessionKey, promptHash, request
 		// back to the store before giving up.
 		loaded, hit, err := s.load(ctx, sessionKey, promptHash, requestedModel)
 		if err != nil || !hit {
-			return "", "", false
+			return affinityPin{}, false
 		}
 		pin = loaded
 		// A pin recovered from the store has no TTL in this process's map, so
@@ -107,7 +118,7 @@ func (s *affinityStore) get(ctx context.Context, sessionKey, promptHash, request
 		s.mu.Unlock()
 		s.save(ctx, sessionKey, promptHash, pin)
 	}
-	return pin.Provider, pin.Model, true
+	return pin, true
 }
 
 // pinned reports whether ANY pin is recorded for (sessionKey, promptHash),
@@ -156,6 +167,7 @@ func (s *affinityStore) pinned(ctx context.Context, sessionKey, promptHash strin
 		Provider:       rec.Provider,
 		Model:          rec.Model,
 		RequestedModel: rec.RequestedModel,
+		RequestKind:    rec.RequestKind,
 		ExpiresAt:      rec.ExpiresAt,
 	}
 	s.mu.Lock()
@@ -196,6 +208,7 @@ func (s *affinityStore) load(ctx context.Context, sessionKey, promptHash, reques
 		Provider:       rec.Provider,
 		Model:          rec.Model,
 		RequestedModel: rec.RequestedModel,
+		RequestKind:    rec.RequestKind,
 		ExpiresAt:      rec.ExpiresAt,
 	}
 	s.mu.Lock()
@@ -207,8 +220,8 @@ func (s *affinityStore) load(ctx context.Context, sessionKey, promptHash, reques
 // pin records that provider/model served (sessionKey, promptHash) while the
 // client was requesting requestedModel, with expiry ttl from now, and
 // persists it.
-func (s *affinityStore) pin(ctx context.Context, sessionKey, promptHash, requestedModel, provider, model string, ttl time.Duration) {
-	p := affinityPin{Provider: provider, Model: model, RequestedModel: requestedModel, ExpiresAt: time.Now().Add(ttl)}
+func (s *affinityStore) pin(ctx context.Context, sessionKey, promptHash, requestedModel, requestKind, provider, model string, ttl time.Duration) {
+	p := affinityPin{Provider: provider, Model: model, RequestedModel: requestedModel, RequestKind: requestKind, ExpiresAt: time.Now().Add(ttl)}
 	key := affinityKey(sessionKey, promptHash)
 	s.mu.Lock()
 	s.pins[key] = p
@@ -229,6 +242,7 @@ func (s *affinityStore) save(ctx context.Context, sessionKey, promptHash string,
 		SessionKey:     sessionKey,
 		PromptHash:     promptHash,
 		RequestedModel: p.RequestedModel,
+		RequestKind:    p.RequestKind,
 		Provider:       p.Provider,
 		Model:          p.Model,
 		ExpiresAt:      p.ExpiresAt,

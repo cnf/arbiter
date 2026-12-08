@@ -94,7 +94,7 @@ normalises it to exactly time.RFC3339 in UTC, so it is. */}}
     <div class="lane-head-left">
       <a class="sid" href="/admin/ui/session?key={{.Key}}" title="{{.Key}} — open transcript">{{.ShortKey}}</a>
       {{if .Active}}<span class="hot" title="active — still within its cache TTL"></span>{{end}}
-      <span class="meta"><b>{{.Turns}}</b> request{{if ne .Turns 1}}s{{end}}{{if gt .SatelliteCount 0}} · <b>{{.SatelliteCount}}</b> satellite{{if ne .SatelliteCount 1}}s{{end}}{{end}} · started <span class="ago">{{ago .FirstSeen}}</span></span>
+      <span class="meta"><b>{{.Turns}}</b> request{{if ne .Turns 1}}s{{end}}{{if gt .SatelliteCount 0}} · <b>{{.SatelliteCount}}</b> satellite{{if ne .SatelliteCount 1}}s{{end}}{{end}}{{with .Threads}} · <b>{{len .}}</b> thread{{if ne (len .) 1}}s{{end}}{{end}} · started <span class="ago">{{ago .FirstSeen}}</span></span>
     </div>
     <div class="lane-head-right">
       {{if .Preview}}<span class="preview" title="{{.Preview}}">&quot;{{.Preview}}&quot;</span>
@@ -106,6 +106,21 @@ normalises it to exactly time.RFC3339 in UTC, so it is. */}}
     {{range .Lines}}{{template "lane-node" .}}{{end}}
     {{if .Errors}}<span class="axistags"><span class="tag err">{{.Errors}} error{{if ne .Errors 1}}s{{end}}</span></span>{{end}}
   </div>
+  {{/* Child threads (title calls, subagent runs) each get their own
+  timeline, collapsed by default: they are the session's side work, and
+  interleaving them on the main line hid the conversation's own turns. */}}
+  {{with .Threads}}
+  <details class="lane-threads">
+    <summary>{{len .}} child thread{{if ne (len .) 1}}s{{end}}</summary>
+    {{range .}}
+    <div class="lane-thread" data-thread="{{.Key}}">
+      <span class="thread-label{{with .RequestKind}} rk-{{.}}{{end}}" title="{{.Key}}">{{.Label}}</span>
+      <span class="thread-meta"><b>{{.Turns}}</b> turn{{if ne .Turns 1}}s{{end}}{{if .Errors}} · <span class="err">{{.Errors}} err</span>{{end}}</span>
+      <div class="lane-timeline">{{range .Lines}}{{template "lane-node" .}}{{end}}</div>
+    </div>
+    {{end}}
+  </details>
+  {{end}}
 </div>
 {{end}}
 
@@ -114,14 +129,17 @@ normalises it to exactly time.RFC3339 in UTC, so it is. */}}
 attachTraceChildren) as satellite nodes on the same stem, immediately before
 it — matching req-line's own child-before-parent order. A Run line (a folded
 streamed run, Count>1) renders as a stack/pill node instead of a ring; every
-other line is a plain ringed client node. Every node's own facts ride as
+other line is a plain ringed client node. A line identified as a title or
+subagent call (RequestKind) carries an rk-<kind> class so it draws in that
+kind's colour — these are client-origin requests, so they arrive here, on
+the main line, not as satellites. Every node's own facts ride as
 data-* attributes so laneDetail.js can render the panel without a second
 fetch — the data is already server-rendered, just not visible until clicked. */}}
 {{define "lane-node"}}
 {{range .Children}}{{template "lane-satellite" .}}{{end}}
 {{if .Run}}
-<div class="node stack" tabindex="0" role="button"
-     data-route="{{index .Head.RoutingChain 0}}" data-provider="{{.Head.Provider}}" data-kind="{{.Head.Kind}}"
+<div class="node stack{{with .Head.RequestKind}} rk-{{.}}{{end}}" tabindex="0" role="button"
+     data-route="{{index .Head.RoutingChain 0}}" data-provider="{{.Head.Provider}}" data-kind="{{.Head.Kind}}" data-request-kind="{{.Head.RequestKind}}"
      data-status="{{.Head.StatusCode}}" data-count="{{.Count}}" data-cost="{{usd .TotalCostUSD}}"
      data-latency="{{dur .Head.LatencyMs}}" data-trace="{{.Head.TraceID}}" data-open-href="{{.OpenHref}}"
      data-rationale="{{.Count}}× streamed turns, same route, collapsed into one node — click to open its transcript.">
@@ -129,8 +147,8 @@ fetch — the data is already server-rendered, just not visible until clicked. *
   <span class="stackn">{{.Count}}×</span>
 </div>
 {{else}}
-<div class="node client {{statusClass .Head.StatusCode}}" tabindex="0" role="button"
-     data-route="{{index .Head.RoutingChain 0}}" data-provider="{{.Head.Provider}}" data-kind="{{.Head.Kind}}"
+<div class="node client {{statusClass .Head.StatusCode}}{{with .Head.RequestKind}} rk-{{.}}{{end}}" tabindex="0" role="button"
+     data-route="{{index .Head.RoutingChain 0}}" data-provider="{{.Head.Provider}}" data-kind="{{.Head.Kind}}" data-request-kind="{{.Head.RequestKind}}"
      data-status="{{.Head.StatusCode}}" data-cost="{{usd .Head.CostUSD}}" data-latency="{{dur .Head.LatencyMs}}"
      data-trace="{{.Head.TraceID}}" data-open-href="{{.OpenHref}}"
      data-rationale="{{.Head.RoutingRationale}}">
@@ -146,7 +164,7 @@ call), else Kind (a classifier call). */}}
 {{define "lane-satellite"}}
 <div class="node sat {{if .Head.RequestKind}}{{.Head.RequestKind}}{{else}}{{.Head.Kind}}{{end}} {{statusClass .Head.StatusCode}}"
      tabindex="0" role="button"
-     data-route="{{index .Head.RoutingChain 0}}" data-provider="{{.Head.Provider}}" data-kind="{{.Head.Kind}}"
+     data-route="{{index .Head.RoutingChain 0}}" data-provider="{{.Head.Provider}}" data-kind="{{.Head.Kind}}" data-request-kind="{{.Head.RequestKind}}"
      data-status="{{.Head.StatusCode}}" data-cost="{{usd .Head.CostUSD}}" data-latency="{{dur .Head.LatencyMs}}"
      data-trace="{{.Head.TraceID}}" data-open-href="{{.OpenHref}}"
      data-rationale="{{.Head.RoutingRationale}}">

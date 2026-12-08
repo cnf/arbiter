@@ -352,6 +352,15 @@ aliases:
     provider: "claude"
     model: "claude-3-haiku-20250307"
 
+  # Upstream variant suffixes (OpenRouter's :free, :nitro, :floor, :exacto,
+  # stackable) may follow any declared model name; the base must be declared
+  # under the provider and the full string goes upstream. Not valid on alias
+  # names. See docs/routing.md "Model variant suffixes".
+  #   opus-exacto:
+  #     type: "pinned"
+  #     provider: "openrouter"
+  #     model: "anthropic/claude-opus-4:exacto"
+
   free-search:
     type: "group"
     select: "random"               # random | cheapest_input | cheapest_output | fastest
@@ -561,6 +570,12 @@ guardrails:
 #   # one-shot title call that always misses cache anyway. Ships empty:
 #   # Arbiter cannot know what kinds a given client's traffic uses.
 #   no_pin: []
+#
+# A provider can also receive the session key: `send_session_id: true` under
+# a provider sets X-Session-Id on requests to it (the client's header value,
+# else the derived key). OpenRouter uses it for sticky routing, which keeps a
+# conversation's prompt cache warm. A subagent sends its own child-thread id
+# instead, and a request kind in no_pin sends none. See docs/clients.md.
 
 logging:
   level: "info"

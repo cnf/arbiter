@@ -62,6 +62,7 @@ type AffinityPinRecord struct {
 	SessionKey     string
 	PromptHash     string
 	RequestedModel string
+	RequestKind    string
 	Provider       string
 	Model          string
 	ExpiresAt      time.Time
@@ -262,6 +263,26 @@ func (p *Pipeline) SetNoPin(kinds []string) {
 // "no kind at all" is not a kind an operator could have named.
 func (p *Pipeline) pins(requestKind string) bool {
 	return requestKind == "" || !p.noPin[requestKind]
+}
+
+// stampThread sets the request's thread key and the session id a
+// send_session_id provider receives, once the request kind is known.
+//
+// A child thread (title, subagent) sends its own thread key, so each subagent
+// gets its own sticky slot upstream instead of sharing — and churning — the
+// main thread's. A kind in no_pin sends nothing: no_pin already says "this
+// kind is one-shot, stickiness never pays", and an upstream sticky slot is
+// the same bet as a pin.
+func (p *Pipeline) stampThread(req *types.NormalizedRequest, requestKind string) {
+	req.ThreadKey = ThreadKey(req.SessionKey, requestKind, req.PromptHash)
+	switch {
+	case !p.pins(requestKind):
+		req.UpstreamSessionID = ""
+	case req.ThreadKey != "":
+		req.UpstreamSessionID = req.ThreadKey
+	default:
+		req.UpstreamSessionID = req.SessionKey
+	}
 }
 
 // SetGuardrailPins wires the affinity store into every pre-guardrail that can

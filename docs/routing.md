@@ -17,7 +17,9 @@ The `model` field a client sends selects how a request is routed, in this
 precedence order:
 
 1. **A real model name.** If it exactly matches a configured provider's
-   declared `models`, the request goes straight to that provider/model.
+   declared `models`, the request goes straight to that provider/model. It may
+   also carry upstream variant suffixes (see
+   [Model variant suffixes](#model-variant-suffixes)).
 2. **A session-affinity pin**, if the conversation is already pinned and the
    client is still requesting the same `model` value.
 3. **A pinned or group alias.** A client naming a `pinned` alias routes to it
@@ -139,6 +141,46 @@ one declaring the kind for the label. The exclusivity is why #44 needed the
 force-alias mechanism at all: a kind-only matcher cannot label traffic that
 short-circuits before classification runs, so identity has to ride the alias
 that declares it.
+
+## Model variant suffixes
+
+Some upstreams accept variants appended to a model id with colons — OpenRouter's
+`:free`, `:nitro`, `:floor`, `:exacto` and friends, stackable in any order. Declare
+the **base** model once under the provider; any `model:` that names it with
+suffixes appended is accepted, and the full string goes upstream unchanged:
+
+```yaml
+providers:
+  openrouter:
+    type: "openai"
+    endpoint: "https://openrouter.ai/api/v1"
+    models: ["vendor/model"]
+aliases:
+  tool-heavy:
+    type: "pinned"
+    provider: "openrouter"
+    model: "vendor/model:exacto:free"
+```
+
+This applies wherever a model is named: a client's `model` field, pinned/group
+alias members, policy rule `model:`, classifier `model:`, and `model_catalog`
+rows. Arbiter keeps no list of suffixes. It tries the exact name first, then
+removes trailing `:segment`s until it reaches a declared model. Because the exact
+name is tried first, a declared name that itself contains a colon (an Ollama tag
+like `llama3:8b`) is never split. A misspelt suffix gets past config load and is
+rejected by the upstream instead.
+
+Cost lookups for a suffixed model with no `model_catalog` row of its own use
+the base model's row; if one of the suffixes is `:free`, the costs are zero,
+so `cheapest_*` ranks it first and `cost_usd` records 0. An exact row (for
+example a generated catalog listing `vendor/model:free`) always takes priority.
+
+**Suffixes apply to models only, never to aliases.** A client asking for
+`auto:free` or `cheap-claude:exacto` gets a 400: a force or group alias need
+not resolve to a provider that understands the suffix, and silently dropping
+`:free` could send the request to a paid model. If you want a variant behind
+an alias, declare it as its own pinned alias, as above. An alias whose own name
+contains a colon still matches exactly.
 
 ## Group selection strategies
 

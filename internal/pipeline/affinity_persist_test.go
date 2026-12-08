@@ -60,7 +60,7 @@ func TestPinSurvivesPipelineRebuild(t *testing.T) {
 
 	// First "process"/pipeline records a pin.
 	before := newAffinityStore(pinner)
-	before.pin(ctx, "sess-1", "ph-main", "auto", "claude", "claude-sonnet-5", time.Hour)
+	before.pin(ctx, "sess-1", "ph-main", "auto", "", "claude", "claude-sonnet-5", time.Hour)
 
 	// A reload throws that pipeline away and builds a fresh one — its in-memory
 	// cache starts empty, so the pin can only come from the store.
@@ -82,7 +82,7 @@ func TestPinIsCachedAfterAStoreHit(t *testing.T) {
 	pinner := newFakePinner()
 
 	writer := newAffinityStore(pinner)
-	writer.pin(ctx, "sess-1", "ph-main", "auto", "claude", "m", time.Hour)
+	writer.pin(ctx, "sess-1", "ph-main", "auto", "", "claude", "m", time.Hour)
 
 	reader := newAffinityStore(pinner)
 	if _, _, ok := reader.get(ctx, "sess-1", "ph-main", "auto"); !ok {
@@ -108,7 +108,7 @@ func TestStoredPinDoesNotApplyToADifferentRequestedModel(t *testing.T) {
 	pinner := newFakePinner()
 
 	writer := newAffinityStore(pinner)
-	writer.pin(ctx, "sess-1", "ph-main", "auto", "claude", "m", time.Hour)
+	writer.pin(ctx, "sess-1", "ph-main", "auto", "", "claude", "m", time.Hour)
 
 	reader := newAffinityStore(pinner)
 	if _, _, ok := reader.get(ctx, "sess-1", "ph-main", "gpt-4o"); ok {
@@ -150,7 +150,7 @@ func TestExpiredStoredPinIsNotHonoured(t *testing.T) {
 func TestNoPinnerStillWorksInMemory(t *testing.T) {
 	ctx := context.Background()
 	s := newAffinityStore(nil)
-	s.pin(ctx, "sess-1", "ph-main", "auto", "claude", "m", time.Hour)
+	s.pin(ctx, "sess-1", "ph-main", "auto", "", "claude", "m", time.Hour)
 
 	if _, _, ok := s.get(ctx, "sess-1", "ph-main", "auto"); !ok {
 		t.Error("in-memory pinning stopped working without a store")
@@ -168,7 +168,7 @@ func TestForgetClearsBothCacheAndStore(t *testing.T) {
 	ctx := context.Background()
 	pinner := newFakePinner()
 	s := newAffinityStore(pinner)
-	s.pin(ctx, "sess-1", "ph-main", "auto", "claude", "m", time.Hour)
+	s.pin(ctx, "sess-1", "ph-main", "auto", "", "claude", "m", time.Hour)
 
 	s.forget(ctx, "sess-1", "ph-main")
 
@@ -187,7 +187,7 @@ func TestPinIsPersistedOnEveryWrite(t *testing.T) {
 	pinner := newFakePinner()
 	s := newAffinityStore(pinner)
 
-	s.pin(ctx, "sess-1", "ph-main", "auto", "claude", "m", time.Hour)
+	s.pin(ctx, "sess-1", "ph-main", "auto", "", "claude", "m", time.Hour)
 
 	if pinner.saves == 0 {
 		t.Fatal("pin was never written to the store")
@@ -213,8 +213,8 @@ func TestDifferentPromptHashesDoNotCollide(t *testing.T) {
 	pinner := newFakePinner()
 	s := newAffinityStore(pinner)
 
-	s.pin(ctx, "sess-1", "ph-main", "arbiter", "claude", "claude-sonnet-5", time.Hour)
-	s.pin(ctx, "sess-1", "ph-title", "arbiter", "openrouter", "free", time.Hour)
+	s.pin(ctx, "sess-1", "ph-main", "arbiter", "", "claude", "claude-sonnet-5", time.Hour)
+	s.pin(ctx, "sess-1", "ph-title", "arbiter", "", "openrouter", "free", time.Hour)
 
 	provider, model, ok := s.get(ctx, "sess-1", "ph-main", "arbiter")
 	if !ok || provider != "claude" || model != "claude-sonnet-5" {

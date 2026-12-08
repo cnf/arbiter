@@ -61,14 +61,18 @@ JS: it is the one piece of real arithmetic on this page, so it belongs somewhere
       </select>
     </label>
 
-    {{/* A real datetime picker, for a moment that is not a config change — a
+    {{/* A free-form moment, for something that is not a config change — a
     deploy, an upstream incident, "when I noticed it got slow". It overrides the
     select when both are set (the handler reads `anchor_at` last), which is why
-    the two are visibly separate controls rather than one ambiguous field. */}}
+    the two are visibly separate controls rather than one ambiguous field.
+    A plain text field, not datetime-local: the browser renders that one in
+    the OS locale (mm/dd/yyyy on en-US), and every date here is yyyy-mm-dd. */}}
     <label class="tb-field">
       <span>or a moment</span>
-      <input type="datetime-local" name="anchor_at" value="{{.AnchorLocal}}"
-             step="60" title="compare across an arbitrary moment, UTC">
+      <input type="text" name="anchor_at" value="{{.AnchorLocal}}" class="moment"
+             placeholder="yyyy-mm-dd hh:mm" size="16" autocomplete="off"
+             pattern="\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?"
+             title="compare across an arbitrary moment, UTC — yyyy-mm-dd hh:mm">
     </label>
 
     {{if eq .Mode "compare"}}
@@ -126,17 +130,14 @@ JS: it is the one piece of real arithmetic on this page, so it belongs somewhere
            width="100%" height="{{.Flow.Height}}" role="img"
            aria-label="routing flow from aliases to models">
         <defs>
-          {{/* Ribbons fade from neutral on the alias side to the provider's
-          colour on the model side, so the eye follows traffic left to right. */}}
-          <linearGradient id="gF-claude" x1="0" x2="1">
-            <stop offset="0" stop-color="#4a5568"/><stop offset="1" stop-color="#a996ff"/>
+          {{/* Ribbons fade from neutral on the alias side to the model
+          family's colour on the model side, so the eye follows traffic left to
+          right. One gradient per family present (internal/ui/modelfamily.go). */}}
+          {{range .Flow.Families}}
+          <linearGradient id="gF-{{.ID}}" x1="0" x2="1">
+            <stop offset="0" stop-color="#4a5568"/><stop offset="1" stop-color="{{.Color}}"/>
           </linearGradient>
-          <linearGradient id="gF-other" x1="0" x2="1">
-            <stop offset="0" stop-color="#4a5568"/><stop offset="1" stop-color="#46b4ff"/>
-          </linearGradient>
-          <linearGradient id="gF-none" x1="0" x2="1">
-            <stop offset="0" stop-color="#4a5568"/><stop offset="1" stop-color="#5a6474"/>
-          </linearGradient>
+          {{end}}
         </defs>
 
         {{range .Flow.Ribbons}}
@@ -175,9 +176,8 @@ JS: it is the one piece of real arithmetic on this page, so it belongs somewhere
       </svg>
 
       <div class="legend">
-        <div><span class="swatch" style="background:#a996ff"></span>claude</div>
-        <div><span class="swatch" style="background:#46b4ff"></span>other providers</div>
-        <div><span class="swatch" style="background:#5a6474"></span>no alias / folded</div>
+        {{range .Flow.Families}}<div><span class="swatch" style="background:{{.Color}}"></span>{{.Label}}</div>{{end}}
+        <div><span class="swatch" style="background:#5a6474"></span>alias / folded</div>
         <div class="hint">chips show cache hit per model — a low rate on a hot route is wasted spend</div>
       </div>
       {{if .FoldedRoutes}}

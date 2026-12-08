@@ -21,7 +21,8 @@ func (p *Pipeline) resolveRoute(ctx context.Context, req *types.NormalizedReques
 	}
 
 	if hasKey {
-		if provider, model, ok := p.affinity.get(ctx, req.SessionKey, promptHash, req.Model); ok {
+		if pin, ok := p.affinity.getPin(ctx, req.SessionKey, promptHash, req.Model); ok {
+			provider, model := pin.Provider, pin.Model
 			if _, cooling := p.onCooldown(provider); !cooling {
 				if cfg, ok := p.providers[provider]; ok {
 					route := types.Route{
@@ -30,7 +31,9 @@ func (p *Pipeline) resolveRoute(ctx context.Context, req *types.NormalizedReques
 						Config:    cfg,
 						Rationale: "session affinity pin",
 					}
-					var sig types.Signals
+					// The hit skips classification, so the family's kind
+					// comes from the pin; an alias stamp still wins.
+					sig := types.Signals{RequestKind: pin.RequestKind}
 					if kind, stamped := p.stampAliasKind(req.Model); stamped {
 						sig.RequestKind = kind
 					}
@@ -63,6 +66,10 @@ func (p *Pipeline) resolveRoute(ctx context.Context, req *types.NormalizedReques
 	// name the operator never declared, and must not be classified and routed
 	// as if it were meaningful — reject rather than silently routing it
 	// somewhere on the operator's dime.
+	if base, ok := p.aliasWithVariant(req.Model); ok {
+		return types.Route{}, types.Signals{}, arbitererrors.NewUnknownModelError(
+			fmt.Sprintf("model %q: variant suffixes apply to provider models only, not to alias %q (declare a separate pinned alias for the variant instead)", req.Model, base))
+	}
 	if req.Model != "" && (p.aliasResolver == nil || !p.aliasResolver.Has(req.Model)) {
 		return types.Route{}, types.Signals{}, arbitererrors.NewUnknownModelError(
 			fmt.Sprintf("model %q is not a configured provider model or alias", req.Model))
@@ -137,8 +144,10 @@ func (p *Pipeline) classifyLiteral(ctx context.Context, req *types.NormalizedReq
 		// requesting the model the pin was recorded under, so a client that
 		// switched models would look like a brand-new session and be
 		// re-classified on every turn.
-		if _, ok := p.affinity.pinned(ctx, req.SessionKey, promptHash); ok {
-			return types.Signals{}
+		// The family's request kind rides on the pin, since this skips the
+		// classifier that would otherwise find it again.
+		if pin, ok := p.affinity.pinned(ctx, req.SessionKey, promptHash); ok {
+			return types.Signals{RequestKind: pin.RequestKind}
 		}
 	}
 
@@ -154,13 +163,44 @@ func (p *Pipeline) classifyLiteral(ctx context.Context, req *types.NormalizedReq
 	return sig
 }
 
+// aliasWithVariant reports whether model is a configured alias name with
+// ":variant" segments appended (e.g. "auto:free"). That is rejected rather
+// than routed: an alias need not resolve to a provider that understands
+// variants, and silently dropping the suffix could put a ":free" request on a
+// paid model.
+func (p *Pipeline) aliasWithVariant(model string) (string, bool) {
+	if p.aliasResolver == nil || model == "" || p.aliasResolver.Has(model) {
+		return "", false
+	}
+	base, variants, ok := types.ResolveModelVariant(model, p.aliasResolver.Has)
+	if !ok || len(variants) == 0 {
+		return "", false
+	}
+	return base, true
+}
+
 // literalModelRoute returns a direct route when req.Model is a model actually
-// declared by a configured provider.
+// declared by a configured provider, optionally with upstream variant
+// suffixes appended (see types.ResolveModelVariant).
 func (p *Pipeline) literalModelRoute(model string) (types.Route, bool) {
 	if model == "" {
 		return types.Route{}, false
 	}
-	name, ok := p.literalModels[model]
+	// A declared model with upstream variant suffixes ("vendor/model:nitro")
+	// routes to the provider declaring its base; the suffixed name is what
+	// goes upstream. An alias name never takes this path: Variants apply to
+	// real models only, and an alias whose own name contains a colon is
+	// matched exactly by the alias step instead.
+	var name string
+	var ok bool
+	if p.aliasResolver == nil || !p.aliasResolver.Has(model) {
+		var base string
+		base, _, ok = types.ResolveModelVariant(model, func(m string) bool {
+			_, hit := p.literalModels[m]
+			return hit
+		})
+		name = p.literalModels[base]
+	}
 	if !ok {
 		return types.Route{}, false
 	}

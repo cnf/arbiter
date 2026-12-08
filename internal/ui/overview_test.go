@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"net/url"
 	"regexp"
 	"strings"
 	"testing"
@@ -78,10 +79,14 @@ func TestOverviewKPIStripShowsTheAgreedMetrics(t *testing.T) {
 	)
 	body := serve(t, h, "GET", "/admin/ui/overview?since="+testWindow, false).Body.String()
 
-	for _, want := range []string{"Requests", "Cost", "Cost / 1M tok", "Cache hit", "Error rate"} {
+	for _, want := range []string{"Requests", "Tokens", "Cost", "Cost / 1M tok", "Cache hit", "Error rate"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the KPI strip is missing %q", want)
 		}
+	}
+	// Tokens counts every token moved: 100 in + 10 out + 900 cache read.
+	if !strings.Contains(body, `<div class="v">1010`) {
+		t.Error("the Tokens cell does not show the window's 1010 tokens")
 	}
 	// Cost-per-request is rejected by the ticket: request sizes vary too much
 	// for it to mean anything, and showing it invites exactly the wrong
@@ -145,7 +150,10 @@ func TestOverviewModeFollowsTheAnchor(t *testing.T) {
 // change gets reset whenever you click apply, makes it seem like it gets
 // ignored".
 func TestOverviewSelectionsPersistAcrossSubmit(t *testing.T) {
-	base := timeAt()
+	// Relative to now, not timeAt(): the picker lists only the last 30 days of
+	// config changes, so a fixed date ages out of it and the test goes red on
+	// the calendar alone.
+	base := time.Now().UTC().Add(-48 * time.Hour).Truncate(time.Hour)
 	anchor := base.Add(time.Hour)
 
 	// Sub-second precision on purpose: the store's real timestamps carry
@@ -209,6 +217,28 @@ func TestOverviewSelectionsPersistAcrossSubmit(t *testing.T) {
 
 // A free-form moment works, and reopens in the datetime input. Reported: "there
 // is no actual date picker. is that intentional?" — it was not.
+// Every date in the UI reads yyyy-mm-dd; the config-change picker's labels
+// used to say "Sep 23 19:08", and the moment field was a datetime-local the
+// browser rendered in the OS locale (mm/dd/yyyy on en-US).
+func TestOverviewDatesAreISO(t *testing.T) {
+	// Recent: the picker only lists changes from the last 30 days.
+	at := time.Now().UTC().Add(-time.Hour).Truncate(time.Minute)
+	ev := flowEventFor(at, "coding", "claude", "sonnet-5", 100, 10, 0, 1.0, 200)
+	ev.ConfigEpoch = "e1"
+	h, _ := newSeededHandler(t, ev)
+	body := serve(t, h, "GET", "/admin/ui/overview", false).Body.String()
+	want := ">" + at.UTC().Format("2006-01-02 15:04") + " · "
+	if !strings.Contains(body, want) {
+		t.Errorf("no config-change option labelled %q", want)
+	}
+	if strings.Contains(body, at.UTC().Format("Jan 02")) {
+		t.Error("a month-name date is still on the page")
+	}
+	if strings.Contains(body, `type="datetime-local"`) {
+		t.Error("the moment field is a datetime-local again; browsers render it in the OS locale")
+	}
+}
+
 func TestOverviewAcceptsAFreeFormMoment(t *testing.T) {
 	base := timeAt()
 	anchor := base.Add(time.Hour)
@@ -217,10 +247,10 @@ func TestOverviewAcceptsAFreeFormMoment(t *testing.T) {
 		flowEventFor(anchor.Add(time.Second), "coding", "claude", "sonnet-5", 100, 10, 800, 0.5, 200),
 	)
 
-	// The layout a datetime-local input actually submits: no zone, no seconds.
-	local := anchor.Format("2006-01-02T15:04")
+	// What the moment field holds: yyyy-mm-dd hh:mm, no zone, no seconds.
+	local := anchor.Format("2006-01-02 15:04")
 	rec := serve(t, h, "GET", "/admin/ui/overview?since="+testWindow+
-		"&anchor_at="+local+"&span=fixed", false)
+		"&anchor_at="+url.QueryEscape(local)+"&span=fixed", false)
 	if rec.Code != 200 {
 		t.Fatalf("free-form moment = %d, want 200: %s", rec.Code, rec.Body.String())
 	}
@@ -236,7 +266,7 @@ func TestOverviewAcceptsAFreeFormMoment(t *testing.T) {
 	// just typed into — the select still carries its previous value on submit.
 	other := base.Add(30 * time.Minute).Format(time.RFC3339)
 	body = serve(t, h, "GET", "/admin/ui/overview?since="+testWindow+
-		"&anchor="+other+"&anchor_at="+local+"&span=fixed", false).Body.String()
+		"&anchor="+other+"&anchor_at="+url.QueryEscape(local)+"&span=fixed", false).Body.String()
 	if !strings.Contains(body, `name="anchor_at" value="`+local+`"`) {
 		t.Error("the select overrode the datetime field; the field the operator typed into must win")
 	}
@@ -247,7 +277,7 @@ func TestOverviewAcceptsAFreeFormMoment(t *testing.T) {
 	if rec.Code != 400 {
 		t.Errorf("malformed moment = %d, want 400", rec.Code)
 	}
-	if !strings.Contains(rec.Body.String(), "2026-09-23T19:08") {
+	if !strings.Contains(rec.Body.String(), "2026-09-23 19:08") {
 		t.Error("the 400 does not show the expected timestamp shape")
 	}
 }

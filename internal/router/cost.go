@@ -34,9 +34,29 @@ func NewStaticCatalog(entries []types.ModelCost) StaticCatalog {
 	return c
 }
 
+// Lookup finds the row for provider/model. A model carrying variant suffixes
+// ("vendor/model:nitro:free", see types.ResolveModelVariant) with no row of
+// its own falls back to its base model's row; when a stripped variant is
+// ":free" the returned row's costs are zeroed, since that variant is served
+// at no charge. An exact row (e.g. a generated catalog listing "x:free")
+// always wins over the fallback.
 func (c StaticCatalog) Lookup(provider, model string) (types.ModelCost, bool) {
-	mc, ok := c[catalogKey(provider, model)]
-	return mc, ok
+	var mc types.ModelCost
+	_, variants, ok := types.ResolveModelVariant(model, func(m string) bool {
+		var hit bool
+		mc, hit = c[catalogKey(provider, m)]
+		return hit
+	})
+	if !ok {
+		return types.ModelCost{}, false
+	}
+	if types.HasVariant(variants, types.FreeVariant) {
+		mc.InputCostPerMTok = 0
+		mc.OutputCostPerMTok = 0
+		mc.CacheReadCostPerMTok = 0
+		mc.CacheWriteCostPerMTok = 0
+	}
+	return mc, true
 }
 
 // picker chooses one member from a group's candidates. selectName is the

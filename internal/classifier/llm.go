@@ -328,10 +328,8 @@ func providerForModel(providers map[string]types.ProviderConfig, model string) (
 	}
 	sort.Strings(names)
 	for _, name := range names {
-		for _, m := range providers[name].Models {
-			if m == model {
-				return name, true
-			}
+		if types.ModelDeclaredIn(providers[name].Models, model) {
+			return name, true
 		}
 	}
 	return "", false

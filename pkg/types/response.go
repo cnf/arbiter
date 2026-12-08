@@ -142,6 +142,9 @@ type ProviderConfig struct {
 	Timeout  time.Duration
 	RetryMax int
 	CacheTTL time.Duration // 0 means "use the pipeline's default session affinity TTL"
+	// SendSessionID sets X-Session-Id on outbound requests to the request's
+	// SessionKey (see config.ProviderConfig.SendSessionID).
+	SendSessionID bool
 }
 
 // Route is the routing decision: which provider/model handles this request.

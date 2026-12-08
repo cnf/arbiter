@@ -50,6 +50,10 @@ type sessionView struct {
 	// loaded page's, because the header's job is to describe the session.
 	Totals store.SessionTotals
 
+	// Threads are the session's child threads (title calls, subagent runs),
+	// the options of the toolbar's thread picker. Empty hides the picker.
+	Threads []sessionThreadOption
+
 	// Paging state. Loaded is how many turns are on the page; Total is the
 	// conversation's true length; HasMore is Loaded < Total.
 	Loaded  int
@@ -462,6 +466,7 @@ func (h *Handler) fillTranscript(r *http.Request, view *sessionView) error {
 	}
 	view.Totals = totals
 	view.Total = totals.Turns
+	h.fillThreads(r, view)
 
 	rows, err := h.reader.SessionClientPage(ctx, view.Key, view.Limit, view.Offset)
 	if err != nil {
@@ -495,6 +500,30 @@ func (h *Handler) fillTranscript(r *http.Request, view *sessionView) error {
 	}
 
 	return nil
+}
+
+// sessionThreadOption is one entry of the transcript's thread picker.
+type sessionThreadOption struct {
+	Key   string
+	Label string
+	Turns int64
+}
+
+// fillThreads reads the session's child threads for the thread picker. A
+// failure only hides the picker, so it is logged, not returned.
+func (h *Handler) fillThreads(r *http.Request, view *sessionView) {
+	threads, err := h.reader.SessionThreads(r.Context(), view.Key)
+	if err != nil {
+		h.logger.LogError(r.Context(), "warn", err,
+			map[string]interface{}{"phase": "admin_ui_transcript_threads", "session": view.Key})
+		return
+	}
+	view.Threads = view.Threads[:0]
+	for _, t := range threads {
+		view.Threads = append(view.Threads, sessionThreadOption{
+			Key: t.Key, Label: threadLabel(t.Key, t.RequestKind), Turns: t.Turns,
+		})
+	}
 }
 
 // fillTranscriptBefore is fillTranscript's backward twin (#73): it loads the

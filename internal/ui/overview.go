@@ -269,7 +269,7 @@ func (h *Handler) OverviewHandler(w http.ResponseWriter, r *http.Request) {
 		t, err := parseAnchor(anchorRaw)
 		if err != nil {
 			h.fail(w, r, http.StatusBadRequest,
-				"the compare moment must be a timestamp like 2026-09-23T19:08 — got "+anchorRaw)
+				"the compare moment must be a timestamp like 2026-09-23 19:08 — got "+anchorRaw)
 			return
 		}
 		view.AnchorTime = t
@@ -295,8 +295,8 @@ func (h *Handler) OverviewHandler(w http.ResponseWriter, r *http.Request) {
 	// the selection looks ignored.
 	if !view.AnchorTime.IsZero() {
 		view.AnchorRaw = view.AnchorTime.Format(time.RFC3339)
-		// The datetime-local input needs its own layout: no zone, no seconds.
-		view.AnchorLocal = view.AnchorTime.Format("2006-01-02T15:04")
+		// The moment field shows the UI's one date shape: no zone, no seconds.
+		view.AnchorLocal = view.AnchorTime.Format("2006-01-02 15:04")
 	}
 
 	if h.reader == nil {

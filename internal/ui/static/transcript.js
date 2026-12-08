@@ -156,29 +156,45 @@
     if (ev.key === "/") {
       ev.preventDefault();
       openJump();
+      return;
+    }
+    if (ev.key === "End") {
+      ev.preventDefault();
+      jumpLatest();
     }
   });
 
   /* ---- filter: hides entries whose text does not match, in place. The list
    * is already in the DOM, so filtering is a visibility pass and the load-more
    * control stays available — a filter is not a search over unloaded turns. */
+  /* The thread picker narrows the same way, over the same loaded turns:
+   * "" is every thread, "-" the main thread (entries with no thread key),
+   * anything else one child thread. Both filters apply together. */
   var filter = document.getElementById("filter-text");
-  if (filter) {
-    filter.addEventListener("input", function () {
-      var q = filter.value.trim().toLowerCase();
-      var entries = list.querySelectorAll(".entry");
-      for (var j = 0; j < entries.length; j++) {
-        var hay = (entries[j].getAttribute("data-search") || "").toLowerCase();
-        entries[j].hidden = q !== "" && hay.indexOf(q) === -1;
-      }
-      /* A selection that the filter just hid is dropped, or the pane would
-       * show a turn the list no longer offers. */
-      if (currentId !== null) {
-        var row = list.querySelector('.row[data-id="' + currentId + '"], .child-row[data-id="' + currentId + '"]');
-        if (row && row.offsetParent === null) unselect();
-      }
-    });
+  var threadFilter = document.getElementById("thread-filter");
+  function applyFilters() {
+    var q = filter ? filter.value.trim().toLowerCase() : "";
+    var th = threadFilter ? threadFilter.value : "";
+    var entries = list.querySelectorAll(".entry");
+    for (var j = 0; j < entries.length; j++) {
+      var hay = (entries[j].getAttribute("data-search") || "").toLowerCase();
+      var key = entries[j].getAttribute("data-thread") || "";
+      var threadOk = th === "" || (th === "-" ? key === "" : key === th);
+      entries[j].hidden = !threadOk || (q !== "" && hay.indexOf(q) === -1);
+    }
+    /* A selection that the filter just hid is dropped, or the pane would
+     * show a turn the list no longer offers. */
+    if (currentId !== null) {
+      var row = list.querySelector('.row[data-id="' + currentId + '"], .child-row[data-id="' + currentId + '"]');
+      if (row && row.offsetParent === null) unselect();
+    }
   }
+  if (filter) filter.addEventListener("input", applyFilters);
+  if (threadFilter) threadFilter.addEventListener("change", applyFilters);
+  /* Turns appended later (load more, follow) are filtered too. */
+  document.addEventListener("htmx:afterSettle", function () {
+    if ((filter && filter.value) || (threadFilter && threadFilter.value)) applyFilters();
+  });
 
   /* ---- the preamble modal: one shared shell, filled by moving the clicked
    * turn's own preamble markup into it (transcriptInspector.html renders one
@@ -439,4 +455,117 @@
     for (var i = 0; i < targets.length; i++) loadObserver.observe(targets[i]);
   }
   observeLoadButtons();
+
+  /* ---- latest and follow ----
+   *
+   * Both work against the end of the loaded list. When later turns exist but
+   * are not loaded (the page opened mid-conversation), the end is the
+   * "load more" button; once everything is loaded it is the .list-end note. */
+
+  function scrollToEnd() {
+    listPane.scrollTop = listPane.scrollHeight;
+  }
+
+  function lastRow() {
+    var rows = visibleRows();
+    for (var j = rows.length - 1; j >= 0; j--) {
+      if (rows[j].classList.contains("row")) return rows[j];
+    }
+    return null;
+  }
+
+  /* jumpLatest selects the newest turn. Already loaded: scroll to it. Not
+   * loaded: the same server-side jump the "#" modal uses, aimed at the last
+   * turn, so one navigation instead of paging forward. */
+  function jumpLatest() {
+    if (list.querySelector("#more-row")) {
+      var total = parseInt(list.getAttribute("data-total"), 10);
+      if (total > 0) window.location.href = jumpURL(total);
+      return;
+    }
+    var row = lastRow();
+    if (row) select(row.getAttribute("data-id"));
+    scrollToEnd();
+  }
+  var latestBtn = document.getElementById("jump-latest");
+  if (latestBtn) latestBtn.addEventListener("click", jumpLatest);
+
+  /* Follow polls for turns past the last one loaded and appends them, using
+   * the same "load more" fragment the pagination uses — so a followed turn
+   * is rendered by exactly the template a scrolled-to one is. Polling stops
+   * while the tab is hidden, as on the Sessions page. */
+  var FOLLOW_MS = 5000;
+  var followBox = document.getElementById("follow-toggle");
+  var followTimer = null;
+  var followBusy = false;
+
+  function maxSeq() {
+    var rows = list.querySelectorAll(".row[data-seq]");
+    var max = 0;
+    for (var j = 0; j < rows.length; j++) {
+      var n = parseInt(rows[j].getAttribute("data-seq"), 10);
+      if (n > max) max = n;
+    }
+    return max;
+  }
+
+  function followTick() {
+    if (followBusy || document.hidden) return;
+    // Later turns exist but aren't loaded yet: load them the normal way.
+    var moreBtn = list.querySelector('#more-row [data-load="more"]');
+    if (moreBtn) {
+      window.htmx.trigger(moreBtn, "click");
+      return;
+    }
+    var end = list.querySelector(".list-end");
+    var after = maxSeq();
+    if (!end || after < 1) return;
+
+    var u = new URL(window.location.href);
+    u.searchParams.delete("seq");
+    u.searchParams.delete("id");
+    u.searchParams.delete("before");
+    u.searchParams.set("offset", String(after));
+    followBusy = true;
+    fetch(u.toString(), { headers: { "HX-Request": "true" } })
+      .then(function (res) { return res.ok ? res.text() : null; })
+      .then(function (html) {
+        if (html === null || !end.parentNode) return;
+        var tpl = document.createElement("template");
+        tpl.innerHTML = html;
+        var added = tpl.content.querySelectorAll(".row").length;
+        var nodes = Array.prototype.slice.call(tpl.content.childNodes);
+        end.replaceWith(tpl.content);
+        nodes.forEach(function (n) {
+          if (n.nodeType === 1) window.htmx.process(n);
+        });
+        rebuildIndex();
+        observeLoadButtons();
+        if (typeof applyFilters === "function") applyFilters();
+        if (added > 0) scrollToEnd();
+      })
+      .catch(function () { /* retry on the next tick */ })
+      .then(function () { followBusy = false; });
+  }
+
+  function setFollow(on) {
+    if (followTimer) {
+      clearInterval(followTimer);
+      followTimer = null;
+    }
+    if (!on) return;
+    scrollToEnd();
+    followTick();
+    followTimer = setInterval(followTick, FOLLOW_MS);
+  }
+
+  if (followBox) {
+    followBox.checked = false;
+    followBox.addEventListener("change", function () { setFollow(followBox.checked); });
+  }
+
+  // A followed list that grows by "load more" should also stay pinned.
+  list.addEventListener("htmx:afterSwap", function () {
+    if (followBox && followBox.checked) scrollToEnd();
+  });
 })();

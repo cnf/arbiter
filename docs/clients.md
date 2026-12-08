@@ -228,6 +228,40 @@ its warm prompt cache instead of re-routing every turn. The pin is keyed by:
 cheaper, exact, and immune to the two failure modes below. Without it, the
 derived key is what you get.
 
+### Forwarding the session id upstream (`send_session_id`)
+
+Arbiter's pin keeps a conversation on one *provider*. An aggregator such as
+OpenRouter then picks a *backend* per request, and a different backend means
+a cold prompt cache. OpenRouter keeps a conversation on one backend (sticky
+routing) when the request carries a session id. Opt a provider in to have
+Arbiter send one:
+
+```yaml
+providers:
+  openrouter:
+    type: "openai"
+    endpoint: "https://openrouter.ai/api/v1"
+    models: ["vendor/model"]
+    send_session_id: true
+```
+
+The outbound `X-Session-Id` is the session key above: the client's own header
+value unchanged when it sent one, otherwise Arbiter's derived key, so a client
+that sends nothing still gets sticky routing. A request too short to derive a
+key sends no header.
+
+Title and subagent calls are child threads of their session, not part of its
+main thread. Each is recorded with a `thread_key` of
+`<session key>/<request kind>/<8-char prompt hash>`, and that is what it sends
+upstream, so every subagent gets its own sticky slot (its own warm cache)
+instead of sharing the main thread's. A request kind listed in
+`session_affinity.no_pin` (typically `title`) sends no header at all: no_pin
+already says the kind is one-shot, and a sticky slot is the same bet as a pin. This header overrides any `X-Session-Id` in the provider's
+`headers:` map, because a fixed value there would put every conversation in
+the same sticky slot.
+
+Off by default: the session id is only sent to providers you opt in.
+
 A complete, loadable config (`header`, `default_ttl`, a per-provider
 `cache_ttl` override, and `no_pin`) is in
 **[docs/examples/session-affinity.yaml](examples/session-affinity.yaml)**.

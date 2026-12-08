@@ -102,6 +102,7 @@ func main() {
 	// embedded templates and assets; its dependencies are identical. Built
 	// here, ahead of admin's reload closure, because that closure captures it.
 	adminUI := ui.New(reader, logger)
+	adminUI.SetVersion(versionLabel(revision, modified, buildTime))
 	// See buildPipeline's matching SetCaptureContent call: the UI needs its
 	// own copy of the same wiring-time policy, not a read through the
 	// pipeline, because piece 3 of #11 uses it to explain a title-gen line

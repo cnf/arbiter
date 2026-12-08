@@ -72,6 +72,13 @@ type NormalizedRequest struct {
 	Thinking     *AnthropicThinking
 	OutputEffort string
 
+	// Shaping is the operator's reasoning instruction for this request (a
+	// router rule's `set:`, #88), applied on top of Thinking/OutputEffort when
+	// the outbound body is built — never written into them, so the client's
+	// own values stay intact for the record. Set by the pipeline from the
+	// route; nil = no rule shaped the request.
+	Shaping *ReasoningShaping
+
 	// ClientBeta carries the client's `anthropic-beta` header to the upstream.
 	// It is a per-request opt-in for features that are gated behind it —
 	// interleaved thinking is one — so it cannot live in the provider's static
@@ -328,6 +335,61 @@ func ThinkingLabel(t *AnthropicThinking) string {
 // sent when the request crosses formats — the two wire shapes do not express
 // reasoning the same way (#88). Note says what changed and why; it is empty
 // when the upstream got exactly what the client asked for.
+// ReasoningShaping is an operator rule's instruction for the reasoning request
+// sent upstream (#88): `set: {effort: ..., thinking: ...}` on a router rule.
+// Each knob is tri-state — not Set (the client's value rides through), Set
+// with a Value (send that), Set with an empty Value (clear: send no field).
+// nil means no rule shaped the request.
+type ReasoningShaping struct {
+	Effort   ShapeKnob
+	Thinking ShapeKnob
+}
+
+// ShapeKnob is one tri-state knob of a ReasoningShaping. Rule names the rule
+// that set it (`router "policy" rule 2`), for the record and the UI.
+type ShapeKnob struct {
+	Set   bool
+	Value string
+	Rule  string
+}
+
+// MergeShaping combines two shapings knob by knob, the EARLIER one winning
+// where both set the same knob — the same precedence as first-match-wins
+// rule matching. nil when neither sets anything.
+func MergeShaping(earlier, later *ReasoningShaping) *ReasoningShaping {
+	if earlier == nil && later == nil {
+		return nil
+	}
+	var out ReasoningShaping
+	if earlier != nil {
+		out = *earlier
+	}
+	if later != nil {
+		if !out.Effort.Set {
+			out.Effort = later.Effort
+		}
+		if !out.Thinking.Set {
+			out.Thinking = later.Thinking
+		}
+	}
+	return &out
+}
+
+// WithRule returns a copy whose set knobs are attributed to rule.
+func (s *ReasoningShaping) WithRule(rule string) *ReasoningShaping {
+	if s == nil {
+		return nil
+	}
+	out := *s
+	if out.Effort.Set {
+		out.Effort.Rule = rule
+	}
+	if out.Thinking.Set {
+		out.Thinking.Rule = rule
+	}
+	return &out
+}
+
 type OutboundReasoning struct {
 	Effort   string
 	Thinking *AnthropicThinking

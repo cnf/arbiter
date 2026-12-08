@@ -128,6 +128,10 @@ func (p *Pipeline) Execute(ctx context.Context, payload []byte, format string, t
 		return nil, err
 	}
 	p.stampThread(req, sig.RequestKind)
+	// The matched rules' reasoning shaping (#88) rides on the request so the
+	// outbound body builder applies it for every candidate, fallbacks
+	// included; the client's own Thinking/OutputEffort stay untouched.
+	req.Shaping = route.Shaping
 
 	// Streaming vs. non-streaming: different code paths
 	if req.Stream {

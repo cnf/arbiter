@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -55,5 +56,36 @@ func TestSameFormatReasoningRecordsNoNote(t *testing.T) {
 	ev, _ := w.last()
 	if ev.SentEffort != "high" || ev.ReasoningNote != "" {
 		t.Errorf("sent effort %q note %q, want high and no note", ev.SentEffort, ev.ReasoningNote)
+	}
+}
+
+// shapingRouter routes to primary with a fixed shaping, as a matched
+// `set:` rule would.
+type shapingRouter struct{ shaping *types.ReasoningShaping }
+
+func (r shapingRouter) Route(context.Context, *types.NormalizedRequest, types.Signals) (types.Route, error) {
+	route := primaryRoute()
+	route.Shaping = r.shaping
+	return route, nil
+}
+
+// #88 phase 2, end to end: a rule's shaping reaches the request record as
+// the sent value with the rule named, and the client's own value is kept.
+func TestRuleShapingIsRecorded(t *testing.T) {
+	w := &capturingWriter{}
+	p := newEffortPipeline(shapingRouter{&types.ReasoningShaping{
+		Effort: types.ShapeKnob{Set: true, Value: "low", Rule: `router "policy" rule 2`},
+	}}, nil)
+	p.store = w
+
+	if _, err := p.Execute(context.Background(), captureOpenAIMsg("", "high"), "openai", "t1", ""); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	ev, _ := w.last()
+	if ev.ClientEffort != "high" || ev.SentEffort != "low" {
+		t.Errorf("client %q sent %q, want high → low", ev.ClientEffort, ev.SentEffort)
+	}
+	if !strings.Contains(ev.ReasoningNote, `router "policy" rule 2 set effort high → low`) {
+		t.Errorf("note = %q, want the rule and the change named", ev.ReasoningNote)
 	}
 }

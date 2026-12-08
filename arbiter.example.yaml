@@ -435,6 +435,10 @@ routers:
 #          target: "cheap-claude"
 #        - when: { effort: "high" }
 #          target: "cheap-claude"      # route the client's own high-effort ask
+#        # `set:` shapes the reasoning sent upstream (docs/routing.md). A rule
+#        # with only `set:` applies it and matching continues.
+#        - when: { request_kind: "title" }
+#          set: { effort: clear, thinking: disabled }
 #  - name: "primary"
 #    type: "simple"
 #    config:

@@ -51,15 +51,24 @@ func (cr *ChainedRouter) Route(ctx context.Context, req *types.NormalizedRequest
 		return types.Route{}, fmt.Errorf("router %q: no routers configured", cr.name)
 	}
 
+	// Shaping from a router that matched only shape-only rules carries to
+	// the router that finally routes (see ShapedMissError); earlier routers'
+	// shaping wins on a knob both set, as with rules inside one router.
 	var lastErr error
+	var shaping *types.ReasoningShaping
 	for _, r := range cr.routers {
 		route, err := r.Route(ctx, req, signals)
 		if err == nil {
+			route.Shaping = types.MergeShaping(shaping, route.Shaping)
 			return route, nil
 		}
 		var stopErr *arbitererrors.StopError
 		if errors.As(err, &stopErr) {
 			return types.Route{}, err
+		}
+		var shaped *ShapedMissError
+		if errors.As(err, &shaped) {
+			shaping = types.MergeShaping(shaping, shaped.Shaping)
 		}
 		lastErr = err
 	}

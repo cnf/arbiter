@@ -2,6 +2,7 @@ package translator
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/cnf/arbiter/pkg/types"
@@ -123,5 +124,64 @@ func TestReasoningForWithoutOriginalFormatPassesThrough(t *testing.T) {
 	got := ReasoningFor(req, "anthropic")
 	if got.Effort != "none" || got.Thinking != nil || got.Note != "" {
 		t.Fatalf("got %+v, want effort none passed through untouched", got)
+	}
+}
+
+// #88 phase 2: a rule's shaping replaces the client's values before the
+// wire-format mapping, and the note names the rule and the change.
+func TestShapingAppliesBeforeMapping(t *testing.T) {
+	rule := `router "p" rule 0`
+	cases := []struct {
+		name         string
+		req          types.NormalizedRequest
+		dest         string
+		wantEffort   string
+		wantThinking string
+		wantNote     string // substring; "" = no note at all
+	}{
+		{"set effort same format",
+			types.NormalizedRequest{OriginalFormat: "openai", OutputEffort: "high",
+				Shaping: &types.ReasoningShaping{Effort: types.ShapeKnob{Set: true, Value: "low", Rule: rule}}},
+			"openai", "low", "", rule + " set effort high → low"},
+		{"clear effort",
+			types.NormalizedRequest{OriginalFormat: "anthropic", OutputEffort: "high",
+				Shaping: &types.ReasoningShaping{Effort: types.ShapeKnob{Set: true, Rule: rule}}},
+			"anthropic", "", "", "set effort high → (none)"},
+		{"set thinking on openai client reaching anthropic",
+			types.NormalizedRequest{OriginalFormat: "openai", OutputEffort: "none",
+				Shaping: &types.ReasoningShaping{Thinking: types.ShapeKnob{Set: true, Value: "between_tools", Rule: rule}}},
+			"anthropic", "none", "between_tools", "set thinking (none) → between_tools"},
+		{"set thinking disabled on openai client reaching openai maps to none",
+			types.NormalizedRequest{OriginalFormat: "openai",
+				Shaping: &types.ReasoningShaping{Thinking: types.ShapeKnob{Set: true, Value: "disabled", Rule: rule}}},
+			"openai", "none", "", "thinking disabled → reasoning_effort none"},
+		{"set to the value already sent is no change",
+			types.NormalizedRequest{OriginalFormat: "openai", OutputEffort: "low",
+				Shaping: &types.ReasoningShaping{Effort: types.ShapeKnob{Set: true, Value: "low", Rule: rule}}},
+			"openai", "low", "", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := ReasoningFor(&tc.req, tc.dest)
+			if got.Effort != tc.wantEffort {
+				t.Errorf("effort = %q, want %q", got.Effort, tc.wantEffort)
+			}
+			if l := types.ThinkingLabel(got.Thinking); l != tc.wantThinking {
+				t.Errorf("thinking = %q, want %q", l, tc.wantThinking)
+			}
+			if tc.wantNote == "" && got.Note != "" {
+				t.Errorf("note = %q, want none", got.Note)
+			}
+			if tc.wantNote != "" && !strings.Contains(got.Note, tc.wantNote) {
+				t.Errorf("note = %q, want it to contain %q", got.Note, tc.wantNote)
+			}
+		})
+	}
+	// The client's own values are never overwritten: the record needs them.
+	req := types.NormalizedRequest{OriginalFormat: "openai", OutputEffort: "high",
+		Shaping: &types.ReasoningShaping{Effort: types.ShapeKnob{Set: true, Value: "low"}}}
+	ReasoningFor(&req, "openai")
+	if req.OutputEffort != "high" {
+		t.Errorf("client effort mutated to %q", req.OutputEffort)
 	}
 }

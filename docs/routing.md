@@ -83,6 +83,38 @@ logged (`reasoning_mapped`) and recorded on the request (`sent_effort`,
 values, marked as changed, next to the client's own. Same format in and out is
 passed through untouched.
 
+### Shaping reasoning with `set:`
+
+A rule can also **change** the reasoning request sent upstream, with `set:`
+beside (or instead of) its target:
+
+```yaml
+rules:
+  - when: { request_kind: "title" }
+    set: { effort: clear, thinking: disabled }   # shape only, keep matching
+  - when: { difficulty: "easy" }
+    target: "cheap"
+    set: { effort: low }                         # route and shape
+```
+
+- `effort`: any value, sent verbatim (no vocabulary translation), or `clear`
+  to send no effort field.
+- `thinking`: `disabled`, `adaptive`, `between_tools`, or `clear`. (`enabled`
+  needs a budget; budgets are pass-through only.)
+- Unset knobs pass the client's value through. Unknown keys or values fail at
+  load time.
+- A rule with only `set:` applies its values and matching **continues**; a rule
+  with a target applies its own `set:` with its route. Where two matched rules
+  set the same knob, the earlier wins. If a policy router only shaped and then
+  falls through to the next router in the chain, the shaping goes with it.
+- `set:` is not allowed on a `stop` rule.
+- Shaping is applied before the wire-format mapping above, so `thinking:
+  disabled` on an OpenAI-format upstream is sent as `reasoning_effort: none`.
+- Only requests that reach the rules are shaped: a concrete model name or a
+  pinned/group alias goes out as the client sent it.
+- Every change is recorded with the rule that made it (`router "policy" rule
+  0 set effort high → low`) and shown in the transcript inspector.
+
 A rule's target is exactly one of: a named alias (`target: "…"`), a literal
 provider/model (`provider:`/`model:`), or a **terminal refusal**. A refusal rule
 matches like any other and then stops the request outright instead of routing

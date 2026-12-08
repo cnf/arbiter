@@ -2,6 +2,7 @@ package translator
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/cnf/arbiter/pkg/types"
 )
@@ -57,8 +58,72 @@ const effortNone = "none"
 // `extrahigh` is not rewritten to Anthropic's `xhigh`): an upstream that
 // rejects a value says so with its own error, which is the honest outcome.
 func ReasoningFor(req *types.NormalizedRequest, dest string) types.OutboundReasoning {
+	// An operator rule's shaping (#88) replaces the client's values first;
+	// the wire-format mapping below then works on the shaped request, so a
+	// rule that sets `thinking: disabled` reaches an OpenAI upstream as
+	// reasoning_effort none exactly as a client-sent one would.
+	effort, thinking, shapeNote := applyShaping(req)
+	shaped := *req
+	shaped.OutputEffort, shaped.Thinking = effort, thinking
+	out := mapReasoning(&shaped, dest)
+	out.Note = joinNotes(shapeNote, out.Note)
+	return out
+}
+
+// applyShaping returns the effort and thinking the operator's shaping leaves
+// on req, and a note naming each knob it actually changed. A knob set to the
+// value the client already sent is not a change and gets no note.
+func applyShaping(req *types.NormalizedRequest) (string, *types.AnthropicThinking, string) {
+	effort, thinking := req.OutputEffort, req.Thinking
+	s := req.Shaping
+	if s == nil {
+		return effort, thinking, ""
+	}
+	var notes []string
+	if s.Effort.Set && s.Effort.Value != effort {
+		notes = append(notes, fmt.Sprintf("%s set effort %s → %s", s.Effort.Rule, orNone(effort), orNone(s.Effort.Value)))
+		effort = s.Effort.Value
+	}
+	if s.Thinking.Set {
+		var next *types.AnthropicThinking
+		if s.Thinking.Value != "" {
+			next = &types.AnthropicThinking{Type: s.Thinking.Value}
+		}
+		if from, to := types.ThinkingLabel(thinking), types.ThinkingLabel(next); from != to {
+			notes = append(notes, fmt.Sprintf("%s set thinking %s → %s", s.Thinking.Rule, orNone(from), orNone(to)))
+			thinking = next
+		}
+	}
+	return effort, thinking, joinNotes(notes...)
+}
+
+func orNone(v string) string {
+	if v == "" {
+		return "(none)"
+	}
+	return v
+}
+
+func joinNotes(notes ...string) string {
+	var kept []string
+	for _, n := range notes {
+		if n != "" {
+			kept = append(kept, n)
+		}
+	}
+	return strings.Join(kept, "; ")
+}
+
+// mapReasoning is the wire-format half of ReasoningFor: req's effort and
+// thinking as dest expresses them.
+func mapReasoning(req *types.NormalizedRequest, dest string) types.OutboundReasoning {
 	out := types.OutboundReasoning{Effort: req.OutputEffort, Thinking: req.Thinking}
-	if req.OriginalFormat == "" || req.OriginalFormat == dest {
+	// The OpenAI wire has no thinking field whatever the request's origin: a
+	// thinking block here (an Anthropic client's, or one a rule set on an
+	// OpenAI client's request) must go through the mapping, never be
+	// silently left off by the body builder.
+	sameFormat := req.OriginalFormat == "" || req.OriginalFormat == dest
+	if sameFormat && (dest != wireOpenAI || req.Thinking == nil) {
 		return out
 	}
 

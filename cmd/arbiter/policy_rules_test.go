@@ -614,3 +614,58 @@ func TestPolicyRulesKeepsRealPredicateAlongsideUnknownKey(t *testing.T) {
 		t.Fatalf("When.Domain = %q, want chat", rules[0].When.Domain)
 	}
 }
+
+// #88 phase 2: `set:` parses into a tri-state shaping, makes a target
+// optional, and rejects anything it would otherwise silently ignore.
+func TestPolicyRulesParsesSet(t *testing.T) {
+	cfg := map[string]interface{}{
+		"rules": []interface{}{
+			map[string]interface{}{
+				"when": map[string]interface{}{"request_kind": "title"},
+				"set":  map[string]interface{}{"effort": "clear", "thinking": "between_tools"},
+			},
+			map[string]interface{}{"target": "coding", "set": map[string]interface{}{"effort": "extrahigh"}},
+		},
+	}
+	rules, err := policyRules(cfg)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	s := rules[0].Set
+	if s == nil || !s.Effort.Set || s.Effort.Value != "" || s.Thinking.Value != "between_tools" {
+		t.Fatalf("rule 0 set = %+v, want effort clear, thinking between_tools", s)
+	}
+	if !rules[0].ShapesOnly() {
+		t.Error("rule 0 should be shape-only")
+	}
+	if rules[1].Set.Effort.Value != "extrahigh" || rules[1].Set.Thinking.Set {
+		t.Errorf("rule 1 set = %+v, want effort extrahigh verbatim and thinking untouched", rules[1].Set)
+	}
+}
+
+func TestPolicyRulesRejectsBadSet(t *testing.T) {
+	cases := map[string]interface{}{
+		"unknown key":      map[string]interface{}{"efort": "low"},
+		"bad thinking":     map[string]interface{}{"thinking": "off"},
+		"enabled thinking": map[string]interface{}{"thinking": "enabled"},
+		"empty value":      map[string]interface{}{"effort": ""},
+		"non-string":       map[string]interface{}{"effort": 3},
+		"empty set":        map[string]interface{}{},
+		"not a map":        "low",
+	}
+	for name, set := range cases {
+		cfg := map[string]interface{}{"rules": []interface{}{
+			map[string]interface{}{"target": "coding", "set": set},
+		}}
+		if _, err := policyRules(cfg); err == nil {
+			t.Errorf("%s: expected an error", name)
+		}
+	}
+	stop := map[string]interface{}{"rules": []interface{}{map[string]interface{}{
+		"target": map[string]interface{}{"stop": map[string]interface{}{"error": 406, "message": "no"}},
+		"set":    map[string]interface{}{"effort": "low"},
+	}}}
+	if _, err := policyRules(stop); err == nil || !strings.Contains(err.Error(), "stop") {
+		t.Errorf("stop+set: err = %v, want a stop error", err)
+	}
+}

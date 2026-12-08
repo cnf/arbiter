@@ -171,4 +171,9 @@ type Route struct {
 	// provider. For every other route the fallback chain is exactly right, since
 	// Arbiter made the choice and any equivalent model satisfies the request.
 	ExplicitModel bool
+
+	// Shaping is the reasoning shaping the matched rule(s) decided (#88), nil
+	// when no rule set any. It applies to every candidate of this route,
+	// fallbacks included: it describes the request, not the provider.
+	Shaping *ReasoningShaping
 }

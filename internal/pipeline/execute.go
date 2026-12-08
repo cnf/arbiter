@@ -141,7 +141,7 @@ func (p *Pipeline) Execute(ctx context.Context, payload []byte, format string, t
 		if provider == "" {
 			provider = route.Provider
 		}
-		p.record(store.Event{
+		p.recordClient(req, provider, store.Event{
 			TraceID:              traceID,
 			SessionKey:           sessionKey,
 			ThreadKey:            req.ThreadKey,
@@ -205,7 +205,7 @@ func (p *Pipeline) Execute(ctx context.Context, payload []byte, format string, t
 	if p.captureContent {
 		content.Response = store.CaptureResponse(resp, "assistant")
 	}
-	p.record(store.Event{
+	p.recordClient(req, served.Provider, store.Event{
 		TraceID:              traceID,
 		SessionKey:           sessionKey,
 		ThreadKey:            req.ThreadKey,

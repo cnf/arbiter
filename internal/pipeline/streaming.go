@@ -182,7 +182,7 @@ func (p *Pipeline) executeStream(ctx context.Context, traceID string, route type
 		if provider == "" {
 			provider = route.Provider
 		}
-		p.record(store.Event{
+		p.recordClient(req, provider, store.Event{
 			TraceID:              traceID,
 			SessionKey:           sessionKey,
 			ThreadKey:            req.ThreadKey,
@@ -339,7 +339,7 @@ func (p *Pipeline) executeStream(ctx context.Context, traceID string, route type
 		if p.captureContent {
 			respContent.Response = capturedStreamBlocks(orderedText, toolCalls)
 		}
-		p.record(store.Event{
+		p.recordClient(req, served.Provider, store.Event{
 			TraceID:          traceID,
 			SessionKey:       sessionKey,
 			ThreadKey:        req.ThreadKey,

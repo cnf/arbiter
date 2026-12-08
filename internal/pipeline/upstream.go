@@ -169,6 +169,7 @@ candidates:
 		// is the cap that was actually sent upstream. The deferred restore
 		// puts the caller's own value back on every return path.
 		req.MaxTokens = p.outputCapFor(cand, originalMaxTokens)
+		p.logReasoningMapped(ctx, cand, req)
 
 		for attempt := 1; attempt <= maxAttempts; attempt++ {
 			start := time.Now()

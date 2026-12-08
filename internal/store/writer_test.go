@@ -26,6 +26,7 @@ func (l *recordingLogger) LogGuardrail(context.Context, string, string, bool)   
 func (l *recordingLogger) LogUpstream(context.Context, string, int, time.Duration, types.Usage)  {}
 func (l *recordingLogger) LogUpstreamCooldown(context.Context, string, time.Time, time.Duration, string) {
 }
+func (l *recordingLogger) LogReasoningMapped(context.Context, string, string) {}
 func (l *recordingLogger) LogError(_ context.Context, _ string, err error, _ map[string]interface{}) {
 	l.mu.Lock()
 	defer l.mu.Unlock()

@@ -191,6 +191,13 @@ type RequestRow struct {
 	// (output_config.effort), recorded as a request fact (#79). Empty means
 	// the client asked for none.
 	ClientEffort string `json:"client_effort,omitempty"`
+	// ClientThinking / SentEffort / SentThinking / ReasoningNote: the
+	// client's thinking block, and the reasoning request actually sent
+	// upstream, with what changed between them (#88). See store.Event.
+	ClientThinking string `json:"client_thinking,omitempty"`
+	SentEffort     string `json:"sent_effort,omitempty"`
+	SentThinking   string `json:"sent_thinking,omitempty"`
+	ReasoningNote  string `json:"reasoning_note,omitempty"`
 	// RequiredCapabilities is nil when classification did not produce a result,
 	// and an empty non-nil slice when classification found no capabilities.
 	RequiredCapabilities []string `json:"required_capabilities"`
@@ -286,7 +293,8 @@ const requestRowColumns = `
     id, trace_id, ts, CAST(ts AS TEXT), session_key, format, provider, model, actual_model, alias_used,
     routing_rationale, domain, difficulty, cost_class, input_tokens, output_tokens,
     cost_usd, latency_ms, status_code, error, stream, config_epoch, kind, request_kind, arrival_ts,
-    CAST(arrival_ts AS TEXT), required_capabilities_json, tags_json, client_effort, thread_key`
+    CAST(arrival_ts AS TEXT), required_capabilities_json, tags_json, client_effort, thread_key,
+    client_thinking, sent_effort, sent_thinking, reasoning_note`
 
 // ListRequests returns requests newest first, narrowed by f.
 //
@@ -453,6 +461,7 @@ FROM requests WHERE id = ?`
 		capabilities sql.NullString
 		tags         sql.NullString
 		clientEffort sql.NullString
+		reasoning    reasoningColumns
 		errText      sql.NullString
 		epoch        sql.NullString
 		reqKind      sql.NullString
@@ -469,6 +478,7 @@ FROM requests WHERE id = ?`
 		&d.RoutingRationale, &domain, &difficulty, &costCl, &d.InputTokens, &d.OutputTokens,
 		&d.CostUSD, &d.LatencyMs, &d.StatusCode, &errText, &d.Stream, &epoch, &d.Kind, &reqKind,
 		&arrivalTs, &arrivalTsRaw, &capabilities, &tags, &clientEffort, &thread,
+		&reasoning.clientThinking, &reasoning.sentEffort, &reasoning.sentThinking, &reasoning.note,
 		&conf, &d.CacheReadTokens, &d.CacheWriteTokens, &tools, &client, &headers)
 	if errors.Is(err, sql.ErrNoRows) {
 		return RequestDetail{}, false, nil
@@ -487,6 +497,7 @@ FROM requests WHERE id = ?`
 	d.Difficulty = difficulty.String
 	d.CostClass = costCl.String
 	d.ClientEffort = clientEffort.String
+	reasoning.apply(&d.RequestRow)
 	if capabilities.Valid {
 		if err := json.Unmarshal([]byte(capabilities.String), &d.RequiredCapabilities); err != nil {
 			// A malformed legacy value degrades to unavailable signals rather
@@ -517,6 +528,19 @@ FROM requests WHERE id = ?`
 	return d, true, nil
 }
 
+// reasoningColumns scans the four #88 reasoning columns, which every
+// projection of requestRowColumns reads in the same order.
+type reasoningColumns struct {
+	clientThinking, sentEffort, sentThinking, note sql.NullString
+}
+
+func (c reasoningColumns) apply(row *RequestRow) {
+	row.ClientThinking = c.clientThinking.String
+	row.SentEffort = c.sentEffort.String
+	row.SentThinking = c.sentThinking.String
+	row.ReasoningNote = c.note.String
+}
+
 // scanRequestRow reads the shared list projection. The nullable columns come
 // back as sql.Null* and are flattened to "" in the JSON — a NULL session key
 // and an empty-string one are not distinguished on the wire, matching how the
@@ -540,12 +564,14 @@ func scanRequestRow(rows *sql.Rows) (RequestRow, error) {
 		tags         sql.NullString
 		clientEffort sql.NullString
 		thread       sql.NullString
+		reasoning    reasoningColumns
 	)
 	if err := rows.Scan(&s.ID, &s.TraceID, &tsRaw, &s.TsRaw, &session, &s.Format, &s.Provider,
 		&s.Model, &actual, &alias, &s.RoutingRationale, &domain, &difficulty, &costCl,
 		&s.InputTokens, &s.OutputTokens, &s.CostUSD, &s.LatencyMs, &s.StatusCode,
 		&errText, &s.Stream, &epoch, &s.Kind, &reqKind, &arrivalTs, &arrivalTsRaw, &capabilities,
-		&tags, &clientEffort, &thread); err != nil {
+		&tags, &clientEffort, &thread,
+		&reasoning.clientThinking, &reasoning.sentEffort, &reasoning.sentThinking, &reasoning.note); err != nil {
 		return RequestRow{}, fmt.Errorf("scan request row: %w", err)
 	}
 	s.Ts = formatTime(tsRaw)
@@ -558,6 +584,7 @@ func scanRequestRow(rows *sql.Rows) (RequestRow, error) {
 	s.Difficulty = difficulty.String
 	s.CostClass = costCl.String
 	s.ClientEffort = clientEffort.String
+	reasoning.apply(&s)
 	if capabilities.Valid {
 		if err := json.Unmarshal([]byte(capabilities.String), &s.RequiredCapabilities); err != nil {
 			s.RequiredCapabilities = nil

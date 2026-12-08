@@ -66,6 +66,23 @@ for. Note the value is matched by equality against whatever vocabulary the
 client uses (Anthropic's `low`/`medium`/`high`, another client's longer scale)
 — there is no cross-vocabulary ordering, only an exact string match.
 
+**When the request crosses wire formats** (an OpenAI-format client served by an
+Anthropic-format provider, or the reverse), the reasoning request is mapped,
+because the two formats don't express it the same way:
+
+| client sent | upstream wire | sent upstream |
+|---|---|---|
+| `reasoning_effort: none` | Anthropic | `thinking: {type: disabled}`, no effort |
+| `reasoning_effort: <other>` | Anthropic | `output_config.effort: <other>` |
+| `thinking: disabled` (no effort) | OpenAI | `reasoning_effort: none` |
+| any other `thinking` block | OpenAI | dropped (no thinking field on this wire) |
+
+Effort *values* are never translated between vocabularies. Every mapping is
+logged (`reasoning_mapped`) and recorded on the request (`sent_effort`,
+`sent_thinking`, `reasoning_note`); the transcript inspector shows the sent
+values, marked as changed, next to the client's own. Same format in and out is
+passed through untouched.
+
 A rule's target is exactly one of: a named alias (`target: "…"`), a literal
 provider/model (`provider:`/`model:`), or a **terminal refusal**. A refusal rule
 matches like any other and then stops the request outright instead of routing

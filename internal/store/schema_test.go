@@ -772,3 +772,59 @@ func TestClientEffortRoundTrip(t *testing.T) {
 		}
 	}
 }
+
+// #88 phase 1: the client's thinking block and the reasoning request actually
+// sent upstream (plus the note saying what changed) must survive a write and
+// a read through both projections — the list scan, the detail scan and the
+// discovery CTE each carry their own column list.
+func TestReasoningColumnsRoundTrip(t *testing.T) {
+	db := openMemory(t)
+	ctx := context.Background()
+
+	ev := Event{
+		TraceID: "reasoning-mapped", Format: "openai", Provider: "p", Model: "m", StatusCode: 200,
+		ClientEffort: "none", SentThinking: "disabled",
+		ReasoningNote: "reasoning_effort none → thinking disabled",
+	}
+	plain := Event{
+		TraceID: "reasoning-plain", Format: "anthropic", Provider: "p", Model: "m", StatusCode: 200,
+		ClientEffort: "high", ClientThinking: "adaptive", SentEffort: "high", SentThinking: "adaptive",
+	}
+	for _, e := range []Event{ev, plain} {
+		if err := insertRequest(ctx, db, e); err != nil {
+			t.Fatalf("insert %s: %v", e.TraceID, err)
+		}
+	}
+
+	var note sql.NullString
+	if err := db.QueryRowContext(ctx, `SELECT reasoning_note FROM requests WHERE trace_id = ?`, "reasoning-plain").Scan(&note); err != nil {
+		t.Fatalf("read note: %v", err)
+	}
+	if note.Valid {
+		t.Errorf("unchanged request stored reasoning_note %q, want NULL", note.String)
+	}
+
+	r := &Reader{db: db}
+	rows, err := r.ListRequests(ctx, RequestFilter{})
+	if err != nil {
+		t.Fatalf("ListRequests: %v", err)
+	}
+	for _, row := range rows {
+		want := plain
+		if row.TraceID == ev.TraceID {
+			want = ev
+		}
+		detail, ok, err := r.GetRequest(ctx, row.ID)
+		if err != nil || !ok {
+			t.Fatalf("GetRequest(%s) = ok %v, err %v", row.TraceID, ok, err)
+		}
+		for _, got := range []RequestRow{row, detail.RequestRow} {
+			if got.ClientThinking != want.ClientThinking || got.SentEffort != want.SentEffort ||
+				got.SentThinking != want.SentThinking || got.ReasoningNote != want.ReasoningNote {
+				t.Errorf("%s read back %q/%q/%q/%q, want %q/%q/%q/%q", row.TraceID,
+					got.ClientThinking, got.SentEffort, got.SentThinking, got.ReasoningNote,
+					want.ClientThinking, want.SentEffort, want.SentThinking, want.ReasoningNote)
+			}
+		}
+	}
+}

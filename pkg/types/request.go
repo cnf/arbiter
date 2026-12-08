@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 )
 
@@ -304,6 +305,33 @@ type AnthropicThinking struct {
 // real clients today ("high" / "medium" / "low").
 type AnthropicOutputConfig struct {
 	Effort string `json:"effort,omitempty"`
+}
+
+// ThinkingLabel renders a thinking block as the short text the event store
+// records and the UI shows: the type verbatim ("adaptive", "disabled",
+// "between_tools", ...), plus the budget when one was given. Empty for nil —
+// "the request carried no thinking field", which is not the same as
+// "disabled".
+func ThinkingLabel(t *AnthropicThinking) string {
+	if t == nil {
+		return ""
+	}
+	if t.BudgetTokens > 0 {
+		return fmt.Sprintf("%s (budget %d)", t.Type, t.BudgetTokens)
+	}
+	return t.Type
+}
+
+// OutboundReasoning is the reasoning request actually sent to one upstream:
+// the effort value written into that wire format's effort field and the
+// thinking block (Anthropic wire only). It can differ from what the client
+// sent when the request crosses formats — the two wire shapes do not express
+// reasoning the same way (#88). Note says what changed and why; it is empty
+// when the upstream got exactly what the client asked for.
+type OutboundReasoning struct {
+	Effort   string
+	Thinking *AnthropicThinking
+	Note     string
 }
 
 // AnthropicSystem is the request's top-level system prompt. Anthropic's wire

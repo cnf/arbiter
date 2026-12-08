@@ -1086,3 +1086,29 @@ func TestKindChipKeepsKindClassOnWarnColour(t *testing.T) {
 		t.Error("the chip rule kept a .warn selector while the markup uses .kind — the class would not apply")
 	}
 }
+
+// #88 phase 1: a request whose reasoning Arbiter changed on the way upstream
+// shows what was sent and why, marked as changed; an unchanged one shows no
+// "sent upstream" row at all.
+func TestTranscriptShowsChangedReasoning(t *testing.T) {
+	now := time.Now().UTC()
+	events := []store.Event{
+		{TraceID: "mapped", SessionKey: "reasoning", Kind: "client", Provider: "claude", Model: "claude-x", StatusCode: 200,
+			Ts: now, ClientEffort: "none", SentThinking: "disabled",
+			ReasoningNote: "reasoning_effort none → thinking disabled"},
+		{TraceID: "plain", SessionKey: "plain", Kind: "client", Provider: "claude", Model: "claude-x", StatusCode: 200,
+			Ts: now, ClientEffort: "high", SentEffort: "high"},
+	}
+	h, _ := newSeededHandler(t, events...)
+	body := serve(t, h, "GET", "/admin/ui/session?key=reasoning", false).Body.String()
+	if !strings.Contains(body, `<span class="v changed">effort (none) · thinking disabled</span>`) {
+		t.Error("the sent reasoning was not rendered as changed")
+	}
+	if !strings.Contains(body, "reasoning_effort none → thinking disabled") {
+		t.Error("the reasoning note was not rendered")
+	}
+	plain := serve(t, h, "GET", "/admin/ui/session?key=plain", false).Body.String()
+	if strings.Contains(plain, "sent upstream") {
+		t.Error("an unchanged request rendered a sent-upstream row")
+	}
+}

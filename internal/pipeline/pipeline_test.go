@@ -85,6 +85,7 @@ func (fakeLogger) LogGuardrail(context.Context, string, string, bool)           
 func (fakeLogger) LogUpstream(context.Context, string, int, time.Duration, types.Usage)  {}
 func (fakeLogger) LogUpstreamCooldown(context.Context, string, time.Time, time.Duration, string) {
 }
+func (fakeLogger) LogReasoningMapped(context.Context, string, string)              {}
 func (fakeLogger) LogError(context.Context, string, error, map[string]interface{}) {}
 func (fakeLogger) ExtractTraceID(context.Context) string                           { return "" }
 func (fakeLogger) WithTraceID(ctx context.Context, _ string) context.Context       { return ctx }

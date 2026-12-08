@@ -18,6 +18,7 @@ type Logger interface {
 	LogGuardrail(ctx context.Context, guardrail string, decision string, mutation bool)
 	LogUpstream(ctx context.Context, provider string, statusCode int, latency time.Duration, usage types.Usage)
 	LogUpstreamCooldown(ctx context.Context, provider string, until time.Time, retryAfter time.Duration, action string)
+	LogReasoningMapped(ctx context.Context, provider string, note string)
 	LogError(ctx context.Context, severity string, err error, context map[string]interface{})
 	ExtractTraceID(ctx context.Context) string
 	WithTraceID(ctx context.Context, traceID string) context.Context
@@ -98,6 +99,17 @@ func (sl *StdoutLogger) LogUpstream(ctx context.Context, provider string, status
 		"cache_read_tokens", usage.CacheRead,
 		"cache_write_tokens", usage.CacheWrite,
 		"cost_usd", usage.CostUSD,
+	)
+}
+
+// LogReasoningMapped records a reasoning request (effort / thinking) sent to
+// provider in a different shape than the client sent it — a cross-wire-format
+// mapping (#88). Info level: it is expected behaviour, but never silent.
+func (sl *StdoutLogger) LogReasoningMapped(ctx context.Context, provider string, note string) {
+	sl.withTrace(ctx).Info("reasoning_mapped",
+		"component", "translator",
+		"provider", provider,
+		"note", note,
 	)
 }
 

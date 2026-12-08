@@ -80,6 +80,14 @@ trip (transcript.js moves the full text into the content modal). */}}
       `axes` span above, which is classification output only (#79). It took
       the slot config epoch vacated in the header. */}}
       <div class="kv"><span class="k">client effort</span><span class="v">{{if .ClientEffort}}{{.ClientEffort}}{{else}}(not requested){{end}}</span></div>
+      {{if .ClientThinking}}<div class="kv"><span class="k">client thinking</span><span class="v">{{.ClientThinking}}</span></div>{{end}}
+      {{/* What the upstream was actually asked for (#88). Marked as changed
+      only when Arbiter altered it; the note says what and why, so a mapped
+      or dropped reasoning field is never silent. */}}
+      {{if .ReasoningNote}}
+      <div class="kv"><span class="k">sent upstream</span><span class="v changed">effort {{if .SentEffort}}{{.SentEffort}}{{else}}(none){{end}} · thinking {{if .SentThinking}}{{.SentThinking}}{{else}}(none){{end}}</span></div>
+      <div class="kv"><span class="k">reasoning changed</span><span class="v changed">{{.ReasoningNote}}</span></div>
+      {{end}}
     </div>
   </div>
 

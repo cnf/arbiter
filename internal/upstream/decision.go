@@ -73,6 +73,7 @@ func (c *HTTPClient) Decide(ctx context.Context, route types.Route, req *types.D
 	if err != nil {
 		return nil, arbitererrors.NewUpstreamError(route.Provider, 0, "decision request failed", err)
 	}
+	c.observeRateLimitHeaders(httpReq.Context(), route.Provider, httpResp)
 	defer func() {
 		_ = httpResp.Body.Close()
 	}()

@@ -44,6 +44,10 @@ type Translator interface {
 type HTTPClient struct {
 	translator Translator
 	http       *http.Client
+
+	// observeRateLimit, when set, sees every response's rate-limit headers
+	// (see SetRateLimitHeaderObserver).
+	observeRateLimit RateLimitHeaderObserver
 }
 
 // NewHTTPClient creates an upstream HTTP client. Per-request timeouts come

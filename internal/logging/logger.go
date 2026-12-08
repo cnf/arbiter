@@ -19,6 +19,7 @@ type Logger interface {
 	LogUpstream(ctx context.Context, provider string, statusCode int, latency time.Duration, usage types.Usage)
 	LogUpstreamCooldown(ctx context.Context, provider string, until time.Time, retryAfter time.Duration, action string)
 	LogReasoningMapped(ctx context.Context, provider string, note string)
+	LogRateLimitHeaders(ctx context.Context, provider string, status int, headers map[string]string)
 	LogError(ctx context.Context, severity string, err error, context map[string]interface{})
 	ExtractTraceID(ctx context.Context) string
 	WithTraceID(ctx context.Context, traceID string) context.Context
@@ -110,6 +111,19 @@ func (sl *StdoutLogger) LogReasoningMapped(ctx context.Context, provider string,
 		"component", "translator",
 		"provider", provider,
 		"note", note,
+	)
+}
+
+// LogRateLimitHeaders records the rate-limit/quota headers an upstream
+// response carried (#90 groundwork): which arrive, on which statuses, through
+// which provider. Info level so it shows at the default level while that is
+// being established.
+func (sl *StdoutLogger) LogRateLimitHeaders(ctx context.Context, provider string, status int, headers map[string]string) {
+	sl.withTrace(ctx).Info("upstream_ratelimit_headers",
+		"component", "upstream",
+		"provider", provider,
+		"status", status,
+		"headers", headers,
 	)
 }
 

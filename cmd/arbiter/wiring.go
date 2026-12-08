@@ -70,6 +70,7 @@ func buildPipeline(cfg *config.Config, logger logging.Logger, writer store.Write
 	// method on it, not a second client.
 	t := translator.NewDefaultTranslator()
 	u := upstream.NewHTTPClient(t)
+	u.SetRateLimitHeaderObserver(logger.LogRateLimitHeaders)
 
 	classifiers, err := buildClassifiers(cfg.Classifiers, resolver, providers, u, u)
 	if err != nil {

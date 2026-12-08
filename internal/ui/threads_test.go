@@ -122,6 +122,10 @@ func TestChildThreadBlockOpensOnlyWithoutMainThread(t *testing.T) {
 	if !strings.Contains(lane, `<details class="lane-threads" open>`) {
 		t.Errorf("a subagent-only session's child threads are not shown open:\n%s", lane)
 	}
+	// No main line to draw: the only timeline is the thread's own.
+	if got := strings.Count(lane, `class="lane-timeline"`); got != 1 {
+		t.Errorf("subagent-only lane renders %d timelines, want 1 (no empty main line)", got)
+	}
 }
 
 // A session with no child threads shows neither the lane block nor the picker.

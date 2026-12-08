@@ -103,10 +103,15 @@ normalises it to exactly time.RFC3339 in UTC, so it is. */}}
       <span class="cost">{{cost .CostUSD .RealCostUSD}}</span>
     </div>
   </div>
+  {{/* A session with only child threads has no main line to draw: skip the
+  empty timeline and show the threads open below (#93). Each thread carries
+  its own error count, so the session badge is not lost. */}}
+  {{if or .Lines (not .Threads)}}
   <div class="lane-timeline">
     {{range .Lines}}{{template "lane-node" .}}{{end}}
     {{if .Errors}}<span class="axistags"><span class="tag err">{{.Errors}} error{{if ne .Errors 1}}s{{end}}</span></span>{{end}}
   </div>
+  {{end}}
   {{/* Child threads (title calls, subagent runs) each get their own
   timeline, collapsed by default: they are the session's side work, and
   interleaving them on the main line hid the conversation's own turns.

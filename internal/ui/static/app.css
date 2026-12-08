@@ -543,6 +543,16 @@ footer.appfoot .spacer {
 .node.client.rk-subagent:not(.s-err):not(.s-warn).is-selected { background: var(--kind-subagent); }
 .node.stack.rk-title { border-color: var(--kind-title); }
 .node.stack.rk-subagent { border-color: var(--kind-subagent); }
+/* #88: a request whose reasoning (effort/thinking) Arbiter changed on the way
+ * upstream gets a small warn-coloured mark at its top-right. A mark rather
+ * than a border colour, so status and kind keep their own colours. */
+.node.shaped::after, .shaped-mark {
+  content: ""; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--warn); display: inline-block;
+}
+.node.shaped::after { position: absolute; top: -5px; right: -5px; z-index: 3; }
+.hint.changed { color: var(--warn); }
+.entry .row .main .badge.shaped { color: var(--warn); }
 .node.sat {
   width: 10px; height: 10px;
   margin-right: 26px; margin-top: -24px;

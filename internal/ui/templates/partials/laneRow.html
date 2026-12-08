@@ -64,6 +64,7 @@ not just the rows. */}}
     <span><span class="dot classifier"></span>classifier</span>
     <span><span class="dot title"></span>title</span>
     <span><span class="dot subagent"></span>subagent</span>
+    <span><span class="shaped-mark"></span>reasoning changed by Arbiter</span>
     <span><span class="hot" style="animation:none"></span>active — within cache TTL</span>
   </div>
 </div>
@@ -138,21 +139,21 @@ fetch — the data is already server-rendered, just not visible until clicked. *
 {{define "lane-node"}}
 {{range .Children}}{{template "lane-satellite" .}}{{end}}
 {{if .Run}}
-<div class="node stack{{with .Head.RequestKind}} rk-{{.}}{{end}}" tabindex="0" role="button"
+<div class="node stack{{with .Head.RequestKind}} rk-{{.}}{{end}}{{if .Head.ReasoningNote}} shaped{{end}}" tabindex="0" role="button"
      data-route="{{index .Head.RoutingChain 0}}" data-provider="{{.Head.Provider}}" data-kind="{{.Head.Kind}}" data-request-kind="{{.Head.RequestKind}}"
      data-status="{{.Head.StatusCode}}" data-count="{{.Count}}" data-cost="{{usd .TotalCostUSD}}"
-     data-latency="{{dur .Head.LatencyMs}}" data-trace="{{.Head.TraceID}}" data-open-href="{{.OpenHref}}"
+     data-latency="{{dur .Head.LatencyMs}}" data-trace="{{.Head.TraceID}}" data-open-href="{{.OpenHref}}" data-reasoning="{{.Head.ReasoningNote}}"
      data-rationale="{{.Count}}× streamed turns, same route, collapsed into one node — click to open its transcript.">
   <span class="tip">{{.Count}}× streamed turns · {{usd .TotalCostUSD}} total</span>
   <span class="stackn">{{.Count}}×</span>
 </div>
 {{else}}
-<div class="node client {{statusClass .Head.StatusCode}}{{with .Head.RequestKind}} rk-{{.}}{{end}}" tabindex="0" role="button"
+<div class="node client {{statusClass .Head.StatusCode}}{{with .Head.RequestKind}} rk-{{.}}{{end}}{{if .Head.ReasoningNote}} shaped{{end}}" tabindex="0" role="button"
      data-route="{{index .Head.RoutingChain 0}}" data-provider="{{.Head.Provider}}" data-kind="{{.Head.Kind}}" data-request-kind="{{.Head.RequestKind}}"
      data-status="{{.Head.StatusCode}}" data-cost="{{usd .Head.CostUSD}}" data-latency="{{dur .Head.LatencyMs}}"
-     data-trace="{{.Head.TraceID}}" data-open-href="{{.OpenHref}}"
+     data-trace="{{.Head.TraceID}}" data-open-href="{{.OpenHref}}" data-reasoning="{{.Head.ReasoningNote}}"
      data-rationale="{{.Head.RoutingRationale}}">
-  <span class="tip">{{index .Head.RoutingChain 0}} · {{dur .Head.LatencyMs}} · {{.Head.StatusCode}}</span>
+  <span class="tip">{{index .Head.RoutingChain 0}} · {{dur .Head.LatencyMs}} · {{.Head.StatusCode}}{{if .Head.ReasoningNote}} · reasoning changed{{end}}</span>
 </div>
 {{end}}
 {{end}}

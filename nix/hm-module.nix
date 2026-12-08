@@ -24,6 +24,33 @@ let
         (toString cfg.port)
       ];
 
+  cat = cfg.catalog;
+  configDir = builtins.dirOf cfg.configFile;
+
+  # POST /admin/reload after a successful catalog run: Arbiter never watches
+  # or fetches the catalog itself, so a regenerated file is inert until asked.
+  reloadArgs =
+    [
+      (lib.getExe pkgs.curl)
+      "-fsS"
+      "-X"
+      "POST"
+    ]
+    ++ lib.optionals (cat.forwardAuthHeader != null) [
+      "-H"
+      "${cat.forwardAuthHeader}: arbiter-catalog"
+    ]
+    ++ (
+      if cfg.socket != null then
+        [
+          "--unix-socket"
+          cfg.socket
+          "http://localhost/admin/reload"
+        ]
+      else
+        [ "http://${cfg.bind}:${toString cfg.port}/admin/reload" ]
+    );
+
   ss = cfg.secretspec;
   secretspecArgs = lib.optionals ss.enable (
     [
@@ -113,6 +140,48 @@ in
       description = "Extra command-line arguments.";
     };
 
+    catalog = {
+      enable = lib.mkEnableOption ''
+        a scheduled `catalog-convert` run (#66): downloads the URL sources named
+        in the mapping file, regenerates the model catalog, and reloads Arbiter.
+        Arbiter itself never fetches anything; this is a separate oneshot unit
+        on a timer'';
+
+      mapping = lib.mkOption {
+        type = lib.types.str;
+        default = "${configDir}/mapping.yaml";
+        defaultText = lib.literalExpression ''"''${dirOf config.services.arbiter.configFile}/mapping.yaml"'';
+        description = "Mapping file passed as `-mapping`. Its `sources:` may list URLs as well as files.";
+      };
+
+      output = lib.mkOption {
+        type = lib.types.str;
+        default = "${configDir}/catalog.yaml";
+        defaultText = lib.literalExpression ''"''${dirOf config.services.arbiter.configFile}/catalog.yaml"'';
+        description = "Catalog file to write (`-out`); point `model_catalog_file:` in arbiter.yaml at it.";
+      };
+
+      schedule = lib.mkOption {
+        type = lib.types.str;
+        default = "daily";
+        example = "weekly";
+        description = "systemd `OnCalendar=` expression for the refresh timer.";
+      };
+
+      reload = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = "POST /admin/reload to the running Arbiter after a successful run, so the new catalog takes effect.";
+      };
+
+      forwardAuthHeader = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        example = "X-Forwarded-User";
+        description = "Set to arbiter.yaml's `forward_auth_header` when that is configured, so the reload call is not rejected.";
+      };
+    };
+
     secretspec = {
       enable = lib.mkEnableOption "wrapping Arbiter in `secretspec run`, injecting secrets as env vars for `\${VAR}` config references";
 
@@ -198,6 +267,41 @@ in
       };
 
       Install.WantedBy = [ "default.target" ];
+    };
+
+    systemd.user.services.arbiter-catalog = lib.mkIf cat.enable {
+      Unit = {
+        Description = "Regenerate Arbiter's model catalog";
+        After = [ "network-online.target" ];
+        Wants = [ "network-online.target" ];
+      };
+
+      Service = {
+        Type = "oneshot";
+        ExecStart = lib.escapeShellArgs [
+          (lib.getExe' cfg.package "catalog-convert")
+          "-mapping"
+          cat.mapping
+          "-config"
+          cfg.configFile
+          "-out"
+          cat.output
+        ];
+        # A failed run exits non-zero before writing, so the old catalog
+        # stays and nothing is reloaded.
+        ExecStartPost = lib.mkIf cat.reload (lib.escapeShellArgs reloadArgs);
+        WorkingDirectory = configDir;
+      };
+    };
+
+    systemd.user.timers.arbiter-catalog = lib.mkIf cat.enable {
+      Unit.Description = "Regenerate Arbiter's model catalog on a schedule";
+      Timer = {
+        OnCalendar = cat.schedule;
+        Persistent = true;
+        RandomizedDelaySec = "10m";
+      };
+      Install.WantedBy = [ "timers.target" ];
     };
   };
 }

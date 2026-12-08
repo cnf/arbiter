@@ -69,6 +69,36 @@ buildGoModule {
     [Install]
     WantedBy=default.target
     EOF
+
+    # Optional catalog refresh (#66), same linking. Arbiter never fetches;
+    # this oneshot regenerates the catalog from the mapping's sources (URLs
+    # included) and asks the running instance to reload. Enable the timer:
+    #   systemctl --user enable --now arbiter-catalog.timer
+    cat > $out/lib/systemd/user/arbiter-catalog.service <<EOF
+    [Unit]
+    Description=Regenerate Arbiter's model catalog
+    After=network-online.target
+    Wants=network-online.target
+
+    [Service]
+    Type=oneshot
+    WorkingDirectory=%E/arbiter
+    ExecStart=$out/bin/catalog-convert -mapping %E/arbiter/mapping.yaml -config %E/arbiter/arbiter.yaml -out %E/arbiter/catalog.yaml
+    ExecStartPost=-/usr/bin/env curl -fsS -X POST http://127.0.0.1:8080/admin/reload
+    EOF
+
+    cat > $out/lib/systemd/user/arbiter-catalog.timer <<EOF
+    [Unit]
+    Description=Regenerate Arbiter's model catalog on a schedule
+
+    [Timer]
+    OnCalendar=daily
+    Persistent=true
+    RandomizedDelaySec=10m
+
+    [Install]
+    WantedBy=timers.target
+    EOF
   '';
 
   meta = {

@@ -332,7 +332,27 @@ paths (the kind is sniffed from the file's content) or as
 sources:
   - litellm-prices.json          # first wins
   - models-dev-api.json
+  - https://models.dev/models.json   # a URL is downloaded for the run
 ```
+
+A source can be an `http(s)://` URL as well as a file. URLs are downloaded to a
+temporary directory, converted exactly like a local file, and the directory is
+removed afterwards. Any download that does not answer 200 fails the whole run
+before anything is written, so the existing catalog stays in place.
+
+### Keeping the catalog fresh
+
+Arbiter never fetches the catalog itself. To refresh it on a schedule, run
+`catalog-convert` from a timer and then `POST /admin/reload`:
+
+- **home-manager:** `services.arbiter.catalog.enable = true;` adds an
+  `arbiter-catalog` oneshot service and a timer (`catalog.schedule`, default
+  `daily`) that regenerates `catalog.output` from `catalog.mapping` and reloads
+  Arbiter. Set `catalog.forwardAuthHeader` if `forward_auth_header` is
+  configured.
+- **Plain systemd:** the package ships `arbiter-catalog.service` and
+  `arbiter-catalog.timer` next to `arbiter.service` (in `lib/systemd/user`); link
+  them and `systemctl --user enable --now arbiter-catalog.timer`.
 
 Three kinds are supported:
 

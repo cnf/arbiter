@@ -585,6 +585,13 @@ guardrails:
 # `billing: subscription` (default `metered`). Its requests still record their
 # list price, but as virtual cost: the Overview shows real cost with the
 # virtual figure beside it. See docs/observability.md.
+#
+# Its quota windows (5h / weekly) can be shown on the Overview, read from a
+# CLIProxyAPI in front of it (from its memory — no request to Anthropic):
+#   quota:
+#     cliproxyapi:
+#       url: "http://localhost:8317"
+#       management_key: "${CPA_MANAGEMENT_KEY}"
 
 logging:
   level: "info"

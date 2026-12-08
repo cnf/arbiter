@@ -1228,6 +1228,22 @@ footer.appfoot .spacer {
 
 .overview .page-body { padding: 1.2rem 1.6rem 3rem; }
 
+/* ---- quota strip (#90) ---- */
+.quota-strip {
+  margin-bottom: 1.1rem; background: var(--panel); border: 1px solid var(--border-soft);
+  border-radius: var(--radius-lg); padding: 8px 18px; font-size: 12px;
+}
+.quota-row { display: flex; gap: 18px; align-items: baseline; padding: 3px 0; flex-wrap: wrap; }
+.quota-row.stale { opacity: 0.7; }
+.quota-row .q-who { font-weight: 700; min-width: 8em; }
+.quota-row .q-cred, .quota-row .q-asof, .quota-row .q-reset, .quota-row .q-none { color: var(--text-faint); font-weight: 400; }
+.quota-row .q-pct { font-family: var(--mono); font-weight: 700; }
+.quota-row .q-win.ok .q-pct { color: var(--ok); }
+.quota-row .q-win.warn .q-pct { color: var(--warn); }
+.quota-row .q-win.err .q-pct { color: var(--err); }
+.quota-row .q-win.limiting b { text-decoration: underline; }
+.quota-row .q-err { color: var(--err); }
+
 /* ---- KPI strip ---- */
 .kpi-strip {
   display: flex; gap: 0; margin-bottom: 1.1rem; background: var(--panel);

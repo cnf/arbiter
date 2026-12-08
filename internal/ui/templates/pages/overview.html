@@ -116,6 +116,24 @@ JS: it is the one piece of real arithmetic on this page, so it belongs somewhere
       {{end}}
     </div>
 
+    {{with .Quota}}
+    <div class="quota-strip" title="Subscription quota windows, as the upstream last reported them (via the provider's quota source). Only as fresh as the last real request.">
+      {{range .}}
+      <div class="quota-row{{if .Stale}} stale{{end}}">
+        <span class="q-who">{{.Provider}}{{if .Credential}} <span class="q-cred">{{.Credential}}</span>{{end}}</span>
+        {{range .Windows}}
+        <span class="q-win {{.Level}}{{if .Limiting}} limiting{{end}}"{{if .Limiting}} title="the window currently limiting this account"{{end}}>
+          <b>{{.Name}}</b> {{with .Pct}}<span class="q-pct">{{.}}</span>{{end}} <span class="q-reset">{{.Reset}}</span>
+        </span>
+        {{else}}<span class="q-none">no quota data yet</span>
+        {{end}}
+        {{with .AsOf}}<span class="q-asof">{{.}}</span>{{end}}
+        {{with .Err}}<span class="q-err" title="{{.}}">poll failed</span>{{end}}
+      </div>
+      {{end}}
+    </div>
+    {{end}}
+
     <div class="card flow-card">
       <div class="flow-head">
         <h2>Routing flow</h2>

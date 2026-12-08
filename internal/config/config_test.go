@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -324,5 +325,50 @@ logging:
 	}
 	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "unknown billing") {
 		t.Fatalf("Load: want unknown billing error, got %v", err)
+	}
+}
+
+func TestQuotaConfigValidatesAndRedacts(t *testing.T) {
+	base := `
+providers:
+  provider:
+    type: "anthropic"
+    endpoint: "http://localhost:8317"
+    models: ["test-model"]
+    quota:
+%s
+routers:
+  - name: "primary"
+    type: "simple"
+    config:
+      default_provider: "provider"
+logging:
+  level: "info"
+`
+	load := func(quota string) (*Config, error) {
+		path := t.TempDir() + "/arbiter.yaml"
+		if err := os.WriteFile(path, []byte(fmt.Sprintf(base, quota)), 0o600); err != nil {
+			t.Fatalf("write config: %v", err)
+		}
+		return Load(path)
+	}
+	for name, bad := range map[string]string{
+		"no source":     "      {}",
+		"no url":        "      cliproxyapi: {management_key: k}",
+		"poll too fast": "      cliproxyapi: {url: \"http://cpa\", poll_every: 1s}",
+	} {
+		if _, err := load(bad); err == nil {
+			t.Errorf("%s: want a config error", name)
+		}
+	}
+	cfg, err := load("      cliproxyapi: {url: \"http://cpa\", management_key: secret-value, poll_every: 30s}")
+	if err != nil {
+		t.Fatalf("valid quota config rejected: %v", err)
+	}
+	if got := cfg.Redacted().Providers["provider"].Quota.CLIProxyAPI; got.ManagementKey != "" || got.URL != "http://cpa" {
+		t.Errorf("redacted quota = %+v, want key blanked and url kept", got)
+	}
+	if cfg.Providers["provider"].Quota.CLIProxyAPI.ManagementKey != "secret-value" {
+		t.Error("Redacted mutated the live config's management key")
 	}
 }

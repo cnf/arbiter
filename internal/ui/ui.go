@@ -23,6 +23,7 @@ import (
 
 	"github.com/cnf/arbiter/internal/config"
 	"github.com/cnf/arbiter/internal/logging"
+	"github.com/cnf/arbiter/internal/quota"
 	"github.com/cnf/arbiter/internal/store"
 )
 
@@ -79,6 +80,9 @@ type Handler struct {
 	// so this only changes how a *miss* is explained, never whether a hit is
 	// shown.
 	captureContent atomic.Bool
+
+	// quota feeds the Overview's quota card (#90); nil hides it.
+	quota QuotaSource
 
 	// cfg is the live config, shown read-only by the config page (#77 phase
 	// 1). Same reasoning as captureContent: it is written once at wiring
@@ -137,6 +141,18 @@ func (h *Handler) SetVersion(v string) {
 // once at wiring time and again on every reload — see cfg's field comment.
 func (h *Handler) SetConfig(cfg *config.Config) {
 	h.cfg.Store(cfg)
+}
+
+// QuotaSource is what the Overview reads quota windows from (#90);
+// *quota.Tracker in production.
+type QuotaSource interface {
+	Snapshots() []quota.Snapshot
+}
+
+// SetQuota installs the quota source. Called once at wiring time; nil (the
+// default) hides the quota card.
+func (h *Handler) SetQuota(q QuotaSource) {
+	h.quota = q
 }
 
 // versionOf hashes the whole embedded tree. Hashing everything rather than per

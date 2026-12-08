@@ -113,9 +113,15 @@ func main() {
 	// See config.go's cfg field: the config page needs its own copy of the
 	// live config, same reasoning and same call sites as SetCaptureContent.
 	adminUI.SetConfig(cfg)
+	// Quota windows (#90): polled from each provider's quota source (only
+	// ever a local proxy's memory, never the upstream itself).
+	quotas := newQuotaTracker(logger)
+	configureQuota(quotas, cfg)
+	defer quotas.Stop()
+	adminUI.SetQuota(quotas)
 
 	admin := arbiterhttp.NewAdminHandler(func(ctx context.Context) error {
-		return reload(ctx, *configPath, handler, logger, writer, cooldowns, reader, adminUI)
+		return reload(ctx, *configPath, handler, logger, writer, cooldowns, reader, adminUI, quotas)
 	}, logger)
 	// The cooldown reset is bound to the shared store, so it clears the state the
 	// live pipeline is actually using.
@@ -164,7 +170,7 @@ func main() {
 	watchCtx, stopWatch := context.WithCancel(context.Background())
 	defer stopWatch()
 	go func() {
-		if err := watchConfig(watchCtx, *configPath, handler, logger, writer, cooldowns, reader, adminUI); err != nil {
+		if err := watchConfig(watchCtx, *configPath, handler, logger, writer, cooldowns, reader, adminUI, quotas); err != nil {
 			slog.Error("config watcher stopped", "error", err)
 		}
 	}()

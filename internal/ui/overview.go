@@ -184,6 +184,9 @@ type overviewView struct {
 
 	KPIs []kpi
 
+	// Quota is the subscription quota card (#90); empty hides it.
+	Quota []quotaRow
+
 	Flow sankey
 
 	// Epochs are the config-change anchors offered by the picker.
@@ -355,6 +358,9 @@ func (h *Handler) OverviewHandler(w http.ResponseWriter, r *http.Request) {
 			map[string]interface{}{"phase": "admin_ui_overview_flow"})
 		h.fail(w, r, http.StatusInternalServerError, "query failed: "+err.Error())
 		return
+	}
+	if h.quota != nil {
+		view.Quota = quotaRows(h.quota.Snapshots(), time.Now())
 	}
 	view.Flow = buildSankey(edges)
 	view.EdgeCount = len(edges)

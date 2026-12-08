@@ -212,6 +212,25 @@ type ProviderConfig struct {
 	// but as virtual cost, and real cost is 0). Recorded on each request at
 	// the time it is served, so editing this later does not rewrite history.
 	Billing string `yaml:"billing,omitempty"`
+	// Quota names where this provider's subscription quota windows can be
+	// read (#90). Nil = not tracked.
+	Quota *QuotaConfig `yaml:"quota,omitempty"`
+}
+
+// QuotaConfig is a provider's quota source. Exactly one source is set.
+type QuotaConfig struct {
+	CLIProxyAPI *CLIProxyAPIQuota `yaml:"cliproxyapi,omitempty"`
+}
+
+// CLIProxyAPIQuota reads the quota snapshot CLIProxyAPI keeps from the
+// Anthropic headers of the traffic it serves (GET /v8/management/credentials).
+// That endpoint answers from CPA's memory — polling it sends nothing to
+// Anthropic.
+type CLIProxyAPIQuota struct {
+	URL           string `yaml:"url"`
+	ManagementKey string `yaml:"management_key"`
+	// PollEvery is how often to read the snapshot (default 60s).
+	PollEvery string `yaml:"poll_every,omitempty"`
 }
 
 // ClassifierConfig defines a classifier to load.
@@ -328,6 +347,19 @@ func (c *Config) Validate() error {
 		if p.CacheTTL != "" {
 			if _, err := time.ParseDuration(p.CacheTTL); err != nil {
 				return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: invalid cache_ttl %q", name, p.CacheTTL), err)
+			}
+		}
+		if q := p.Quota; q != nil {
+			if q.CLIProxyAPI == nil {
+				return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: quota needs a source (cliproxyapi)", name), nil)
+			}
+			if q.CLIProxyAPI.URL == "" {
+				return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: quota.cliproxyapi.url is required", name), nil)
+			}
+			if pe := q.CLIProxyAPI.PollEvery; pe != "" {
+				if d, err := time.ParseDuration(pe); err != nil || d < 10*time.Second {
+					return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: quota.cliproxyapi.poll_every %q must be a duration of at least 10s", name, pe), err)
+				}
 			}
 		}
 		if p.Billing != "" && p.Billing != BillingMetered && p.Billing != BillingSubscription {
@@ -735,6 +767,11 @@ func (c *Config) Redacted() *Config {
 	redacted.Providers = make(map[string]ProviderConfig, len(c.Providers))
 	for name, p := range c.Providers {
 		p.Key = ""
+		if p.Quota != nil && p.Quota.CLIProxyAPI != nil {
+			cpa := *p.Quota.CLIProxyAPI
+			cpa.ManagementKey = ""
+			p.Quota = &QuotaConfig{CLIProxyAPI: &cpa}
+		}
 		redacted.Providers[name] = p
 	}
 	return &redacted

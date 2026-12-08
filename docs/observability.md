@@ -111,6 +111,36 @@ providers:
     models: ["claude-sonnet-4-5"]
 ```
 
+### Quota windows (#90)
+
+A subscription's real limit is its rolling quota windows (5-hour, weekly), not
+money. Anthropic reports them in `anthropic-ratelimit-unified-*` response
+headers; CLIProxyAPI keeps the latest values per credential but does not pass
+them on to its clients. Arbiter reads them from CLIProxyAPI's management API:
+
+```yaml
+providers:
+  claude:
+    billing: subscription
+    quota:
+      cliproxyapi:
+        url: "http://localhost:8317"
+        management_key: "${CPA_MANAGEMENT_KEY}"
+        poll_every: 60s          # default 60s, minimum 10s
+```
+
+`GET /v8/management/credentials` is answered from CLIProxyAPI's memory, so
+polling it sends nothing to Anthropic — Arbiter never makes an upstream request
+just to learn quota. The flip side: the numbers are only as fresh as the last
+real request through that credential. The Overview shows each credential's
+windows (the limiting one underlined), when each resets, and "as of N min ago
+(last request)"; a window whose reset time has passed shows "no newer data"
+instead of its old percentage. A failed poll keeps the last values, flagged.
+
+Every upstream response that carries rate-limit headers (`anthropic-ratelimit-*`,
+`x-ratelimit-*`, `retry-after`) is also logged as `upstream_ratelimit_headers`,
+so a 429 and what it said are visible in the log.
+
 The schema is deliberately denormalized (tool names go in a JSON column rather
 than a child table) until real query needs are known. `id` is the rowid, not
 `trace_id`: the inbound `X-Trace-Id` is trusted verbatim, so duplicate values

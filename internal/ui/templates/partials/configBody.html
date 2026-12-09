@@ -1,8 +1,10 @@
-{{/* configBody.html — the config page's actual content (#77 phase 1), shared
-by the full page (pages/config.html) and the htmx fragment response so the
-two can't drift. Deliberately a plain YAML dump — see config.go's package
-doc comment for why a structured/sectioned rendering is later work, not
-this phase. */}}
+{{/* configBody.html — the config page's content, shared by the full page
+(pages/config.html) and the htmx fragment response so the two can't drift.
+
+#103: the live config rendered line by line and annotated from the generated
+config reference (internal/configref). Every key carries its description and
+type; keys the config leaves unset can be shown too. The plain YAML dump
+stays available below, and is the fallback when annotation fails. */}}
 {{define "config-body"}}
 <div id="config-body" class="config-body">
   {{if .NoConfig}}
@@ -13,8 +15,50 @@ this phase. */}}
       <h2>live config</h2>
       <span class="hint">epoch {{.Epoch}}</span>
     </div>
+    {{if .Nodes}}
+    <div class="cfg-controls">
+      <label><input type="checkbox" id="cfgExplain"> show explanations</label>
+      <label><input type="checkbox" id="cfgUnset"> show options not set</label>
+      <span class="hint">hover a key to see what it does · click ▸ to fold a block</span>
+    </div>
+    <div class="cfg-wrap">
+      <div class="cfg-tree" id="cfgTree">
+        {{range .Nodes}}{{template "cfg-node" .}}{{end}}
+      </div>
+      <aside class="cfg-info" id="cfgInfo" aria-live="polite">
+        <div class="cfg-info-path">hover a key</div>
+        <div class="cfg-info-type"></div>
+        <p class="cfg-info-doc">Each key's description comes from the code that reads it, so it always matches this build.</p>
+      </aside>
+    </div>
+    <details class="cfg-raw">
+      <summary>plain YAML</summary>
+      <pre class="config-yaml">{{.YAML}}</pre>
+    </details>
+    {{else}}
     <pre class="config-yaml">{{.YAML}}</pre>
+    {{end}}
   </div>
   {{end}}
 </div>
 {{end}}
+
+{{define "cfg-node"}}
+{{- if .Group}}
+<div class="cfg-group">{{range .Children}}{{template "cfg-node" .}}{{end}}</div>
+{{- else if .Children}}
+<details class="cfg-block{{if .Line.Unset}} cfg-unset{{end}}"{{if not .Fold}} open{{end}}>
+  <summary>{{template "cfg-line" .Line}}{{if .Fold}}<span class="cfg-foldnote">{{.FoldNote}}</span>{{end}}</summary>
+  {{range .Children}}{{template "cfg-node" .}}{{end}}
+</details>
+{{- else}}
+{{template "cfg-line" .Line}}
+{{- end}}
+{{end}}
+
+{{define "cfg-line"}}
+{{- /* No whitespace between tags inside a line: .cfg-line is white-space: pre,
+so template indentation would render as an extra blank line. */ -}}
+{{- if and .Doc .Key}}<div class="cfg-doc{{if .Unset}} cfg-unset{{end}}"><span class="cfg-ind">{{.Indent}}{{if .Dash}}  {{end}}</span><span class="cfg-doc-text"># {{.Doc}}</span></div>{{end -}}
+<div class="cfg-line{{if .Unset}} cfg-unset{{end}}{{if not .Known}} cfg-unknown{{end}}" data-path="{{.Path}}" data-type="{{.Type}}" data-doc="{{.Doc}}"><span class="cfg-ind">{{.Indent}}</span>{{if .Dash}}<span class="cfg-dash">- </span>{{end}}{{if .Key}}<span class="cfg-key">{{.Key}}</span><span class="cfg-colon">:</span>{{if .Value}} {{end}}{{end}}{{if .Value}}<span class="{{.ValueClass}}">{{.Value}}</span>{{end}}</div>
+{{- end}}

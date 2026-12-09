@@ -55,7 +55,7 @@ func TestComponentVariants(t *testing.T) {
 		"RouterConfig":     {"policy", "PolicyRouterOptions"},
 		"GuardrailConfig":  {"unpin", "UnpinOptions"},
 	} {
-		f := ref.Types[typeName].field("config")
+		f := ref.Types[typeName].Field("config")
 		if f == nil || f.Variants == nil {
 			t.Fatalf("%s.config has no variants", typeName)
 		}

@@ -1405,7 +1405,7 @@ footer.appfoot .spacer {
   outline: 2px solid var(--accent); outline-offset: 1px;
 }
 
-/* ---- config page (#77 phase 1): a read-only YAML dump ---- */
+/* ---- config page (#77 phase 1, #103 annotations below) ---- */
 .main.config { display: block; overflow-y: auto; min-height: 0; }
 .config-body { padding: 1.2rem 1.6rem; max-width: 110ch; }
 .config-card { background: var(--panel); border: 1px solid var(--border-soft);
@@ -1418,6 +1418,49 @@ footer.appfoot .spacer {
   white-space: pre-wrap; overflow-wrap: anywhere; margin: 0;
   color: var(--text-dim); max-height: 75vh; overflow-y: auto;
 }
+
+/* ---- annotated config (#103) ---- */
+.config-body { max-width: 160ch; }
+.cfg-controls { display: flex; gap: 18px; align-items: center; flex-wrap: wrap;
+  font-size: 12px; color: var(--text-dim); margin-bottom: 12px; }
+.cfg-controls label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+.cfg-controls .hint { font-size: 11px; color: var(--text-faint); }
+.cfg-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 18px; align-items: start; }
+.cfg-tree { font-family: var(--mono); font-size: 12px; line-height: 1.55;
+  max-height: 75vh; overflow: auto; padding: 0 8px 0 2ch; }
+.cfg-line { white-space: pre; border-radius: var(--radius-sm); padding: 0 4px; }
+.cfg-line:hover, .cfg-line.cfg-current { background: var(--accent-dim); }
+.cfg-key { color: var(--accent); cursor: copy; }
+.cfg-unknown .cfg-key { color: var(--text); cursor: default; }
+.cfg-colon, .cfg-dash { color: var(--text-faint); }
+.cfg-str { color: var(--ok); }
+.cfg-num { color: var(--warn); }
+.cfg-bool { color: var(--note); }
+.cfg-null, .cfg-empty { color: var(--text-faint); font-style: italic; }
+.cfg-doc { display: none; color: var(--text-faint); padding: 0 4px; margin-top: 4px; }
+.cfg-doc .cfg-ind { white-space: pre; flex: none; }
+/* A wrapped comment keeps its indentation and hangs under its own "# ". */
+.cfg-doc-text { white-space: pre-wrap; padding-left: 2ch; text-indent: -2ch; }
+.config-card.cfg-explain .cfg-doc { display: flex; }
+.cfg-unset { display: none; }
+.config-card.cfg-show-unset .cfg-line.cfg-unset { display: block; opacity: 0.55; }
+.config-card.cfg-show-unset.cfg-explain .cfg-doc.cfg-unset { display: flex; opacity: 0.55; }
+.cfg-block > summary { list-style: none; cursor: pointer; }
+.cfg-block > summary::-webkit-details-marker { display: none; }
+.cfg-block > summary .cfg-line { display: inline-block; }
+.cfg-block > summary { position: relative; }
+.cfg-block > summary::before { content: "▾"; color: var(--text-faint);
+  position: absolute; left: -1.6ch; bottom: 0; }
+.cfg-block:not([open]) > summary::before { content: "▸"; }
+.cfg-foldnote { margin-left: 10px; font-size: 11px; color: var(--text-faint); font-family: var(--sans); }
+.cfg-info { position: sticky; top: 0; background: var(--bg); border: 1px solid var(--border-soft);
+  border-radius: var(--radius-md); padding: 12px 14px; font-size: 12px; min-height: 120px; }
+.cfg-info-path { font-family: var(--mono); color: var(--accent); overflow-wrap: anywhere; }
+.cfg-info-type { font-size: 11px; color: var(--text-faint); margin: 4px 0 8px; }
+.cfg-info-doc { margin: 0; color: var(--text-dim); line-height: 1.5; }
+.cfg-raw { margin-top: 14px; }
+.cfg-raw summary { cursor: pointer; font-size: 12px; color: var(--text-faint); margin-bottom: 8px; }
+@media (max-width: 900px) { .cfg-wrap { grid-template-columns: 1fr; } .cfg-info { position: static; } }
 
 footer.appfoot .viewconfig {
   font: 700 11px var(--sans); color: var(--text-faint);

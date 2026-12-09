@@ -44,7 +44,7 @@ func Build(configDir string) (*Reference, error) {
 		if !ok {
 			return nil, fmt.Errorf("configref: %s not reached from config.Config", typeName)
 		}
-		f := t.field("config")
+		f := t.Field("config")
 		if f == nil {
 			return nil, fmt.Errorf("configref: %s has no config key", typeName)
 		}
@@ -53,7 +53,8 @@ func Build(configDir string) (*Reference, error) {
 	return b.ref, nil
 }
 
-func (t *Type) field(key string) *Field {
+// Field returns the field with the given YAML key, or nil.
+func (t *Type) Field(key string) *Field {
 	for _, f := range t.Fields {
 		if f.Key == key {
 			return f

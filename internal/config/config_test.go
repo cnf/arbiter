@@ -411,14 +411,14 @@ logging:
 	if _, err := load("      openrouter: {}"); err != nil {
 		t.Errorf("bare openrouter source rejected: %v", err)
 	}
-	cfg, err = load("      openrouter: {management_key: mgmt-secret}")
+	if _, err := load("      openrouter: {management_key: x}"); err == nil {
+		t.Error("openrouter source has no management_key; want an unknown-field error")
+	}
+	cfg, err = load("      openrouter: {poll_every: 30s}")
 	if err != nil {
-		t.Fatalf("openrouter source with management key rejected: %v", err)
+		t.Fatalf("openrouter source rejected: %v", err)
 	}
-	if got := cfg.Redacted().Providers["provider"].Quota.OpenRouter; got == nil || got.ManagementKey != "" {
-		t.Errorf("redacted openrouter quota = %+v, want key blanked", got)
-	}
-	if cfg.Providers["provider"].Quota.OpenRouter.ManagementKey != "mgmt-secret" {
-		t.Error("Redacted mutated the live openrouter management key")
+	if got := cfg.Redacted().Providers["provider"].Quota.OpenRouter; got == nil || got.PollEvery != "30s" {
+		t.Errorf("redacted openrouter quota = %+v, want it kept", got)
 	}
 }

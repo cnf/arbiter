@@ -18,7 +18,7 @@ func fakeOpenRouter(t *testing.T, creditsStatus int) *httptest.Server {
 		switch {
 		case r.URL.Path == "/api/v1/key" && r.Header.Get("Authorization") == "Bearer inference-key":
 			_, _ = w.Write([]byte(orKeyBody))
-		case r.URL.Path == "/api/v1/credits" && r.Header.Get("Authorization") == "Bearer mgmt-key":
+		case r.URL.Path == "/api/v1/credits" && r.Header.Get("Authorization") == "Bearer inference-key":
 			w.WriteHeader(creditsStatus)
 			if creditsStatus == http.StatusOK {
 				_, _ = w.Write([]byte(orCreditsBody))
@@ -32,7 +32,7 @@ func fakeOpenRouter(t *testing.T, creditsStatus int) *httptest.Server {
 func TestFetchOpenRouterKeyAndCredits(t *testing.T) {
 	srv := fakeOpenRouter(t, http.StatusOK)
 	defer srv.Close()
-	snaps, err := FetchOpenRouter(context.Background(), srv.Client(), srv.URL+"/api/v1/", "inference-key", "mgmt-key", "openrouter")
+	snaps, err := FetchOpenRouter(context.Background(), srv.Client(), srv.URL+"/api/v1/", "inference-key", "openrouter")
 	if err != nil {
 		t.Fatalf("fetch: %v", err)
 	}
@@ -61,11 +61,12 @@ func TestFetchOpenRouterKeyAndCredits(t *testing.T) {
 	}
 }
 
-// /credits refusing (e.g. the key is not a management key) keeps the key limit.
+// /credits refusing (e.g. OpenRouter starts enforcing its documented
+// management-key-only rule) keeps the key limit.
 func TestFetchOpenRouterCreditsFailureKeepsKeyLimit(t *testing.T) {
 	srv := fakeOpenRouter(t, http.StatusForbidden)
 	defer srv.Close()
-	snaps, err := FetchOpenRouter(context.Background(), srv.Client(), srv.URL+"/api/v1", "inference-key", "mgmt-key", "openrouter")
+	snaps, err := FetchOpenRouter(context.Background(), srv.Client(), srv.URL+"/api/v1", "inference-key", "openrouter")
 	if err != nil {
 		t.Fatalf("fetch: %v", err)
 	}
@@ -75,23 +76,35 @@ func TestFetchOpenRouterCreditsFailureKeepsKeyLimit(t *testing.T) {
 	}
 }
 
-// Without a management key /credits is not called at all.
-func TestFetchOpenRouterWithoutManagementKey(t *testing.T) {
-	srv := fakeOpenRouter(t, http.StatusOK)
+// /credits is read with the inference key, which OpenRouter accepts in
+// practice despite documenting it as management-key only.
+func TestFetchOpenRouterCreditsWithInferenceKey(t *testing.T) {
+	var creditsAuth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/credits" {
+			creditsAuth = r.Header.Get("Authorization")
+			_, _ = w.Write([]byte(orCreditsBody))
+			return
+		}
+		_, _ = w.Write([]byte(orKeyBody))
+	}))
 	defer srv.Close()
-	snaps, err := FetchOpenRouter(context.Background(), srv.Client(), srv.URL+"/api/v1", "inference-key", "", "openrouter")
+	snaps, err := FetchOpenRouter(context.Background(), srv.Client(), srv.URL, "inference-key", "openrouter")
 	if err != nil {
 		t.Fatalf("fetch: %v", err)
 	}
-	if snaps[0].Balance != nil || snaps[0].Err != "" {
-		t.Errorf("snapshot = %+v, want no balance and no error", snaps[0])
+	if creditsAuth != "Bearer inference-key" {
+		t.Errorf("/credits auth = %q, want the inference key", creditsAuth)
+	}
+	if snaps[0].Balance == nil || *snaps[0].Balance != 18.5 || snaps[0].Err != "" {
+		t.Errorf("snapshot = %+v, want balance 18.5 and no error", snaps[0])
 	}
 }
 
 func TestFetchOpenRouterBadKeyFails(t *testing.T) {
 	srv := fakeOpenRouter(t, http.StatusOK)
 	defer srv.Close()
-	if _, err := FetchOpenRouter(context.Background(), srv.Client(), srv.URL+"/api/v1", "wrong", "", "openrouter"); err == nil {
+	if _, err := FetchOpenRouter(context.Background(), srv.Client(), srv.URL+"/api/v1", "wrong", "openrouter"); err == nil {
 		t.Fatal("want an error for a rejected key")
 	}
 }
@@ -102,7 +115,7 @@ func TestFetchOpenRouterUnlimitedKey(t *testing.T) {
 		_, _ = w.Write([]byte(`{"data":{"label":"k","limit":null,"limit_remaining":null,"limit_reset":null,"usage_daily":2.5}}`))
 	}))
 	defer srv.Close()
-	snaps, err := FetchOpenRouter(context.Background(), srv.Client(), srv.URL, "k", "", "openrouter")
+	snaps, err := FetchOpenRouter(context.Background(), srv.Client(), srv.URL, "k", "openrouter")
 	if err != nil {
 		t.Fatalf("fetch: %v", err)
 	}

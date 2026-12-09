@@ -32,14 +32,14 @@ type orCredits struct {
 	TotalUsage   float64 `json:"total_usage"`
 }
 
-// FetchOpenRouter reads the inference key's limit state (GET /key) and, when a
-// management key is given, the account balance (GET /credits, which OpenRouter
-// documents as management-key only). baseURL is the provider's own endpoint
-// ("https://openrouter.ai/api/v1"). It returns one snapshot for the provider.
+// FetchOpenRouter reads the key's limit state (GET /key) and the account
+// balance (GET /credits), both with the provider's own API key. baseURL is the
+// provider's endpoint ("https://openrouter.ai/api/v1"). It returns one
+// snapshot for the provider.
 //
 // A failing /credits does not fail the snapshot: the key limit is still worth
 // showing, and the failure is reported in Err.
-func FetchOpenRouter(ctx context.Context, client *http.Client, baseURL, apiKey, managementKey, provider string) ([]Snapshot, error) {
+func FetchOpenRouter(ctx context.Context, client *http.Client, baseURL, apiKey, provider string) ([]Snapshot, error) {
 	base := strings.TrimRight(baseURL, "/")
 	var key orKey
 	if err := getOpenRouter(ctx, client, base+"/key", apiKey, &key); err != nil {
@@ -71,14 +71,12 @@ func FetchOpenRouter(ctx context.Context, client *http.Client, baseURL, apiKey, 
 		}
 		snap.Windows = append(snap.Windows, w)
 	}
-	if managementKey != "" {
-		var credits orCredits
-		if err := getOpenRouter(ctx, client, base+"/credits", managementKey, &credits); err != nil {
-			snap.Err = fmt.Sprintf("openrouter credits: %v", err)
-		} else {
-			left := credits.TotalCredits - credits.TotalUsage
-			snap.Balance = &left
-		}
+	var credits orCredits
+	if err := getOpenRouter(ctx, client, base+"/credits", apiKey, &credits); err != nil {
+		snap.Err = fmt.Sprintf("openrouter credits: %v", err)
+	} else {
+		left := credits.TotalCredits - credits.TotalUsage
+		snap.Balance = &left
 	}
 	return []Snapshot{snap}, nil
 }

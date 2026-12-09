@@ -52,7 +52,7 @@ func quotaSources(cfg *config.Config) []quota.Source {
 			or := p.Quota.OpenRouter
 			// The provider's own endpoint and key: GET /key describes the key
 			// the traffic actually goes out with.
-			sources = append(sources, quota.Source{Provider: name, Kind: quota.SourceOpenRouter, URL: p.Endpoint, APIKey: p.Key, ManagementKey: or.ManagementKey, PollEvery: pollEvery(or.PollEvery)})
+			sources = append(sources, quota.Source{Provider: name, Kind: quota.SourceOpenRouter, URL: p.Endpoint, APIKey: p.Key, PollEvery: pollEvery(or.PollEvery)})
 		}
 	}
 	sort.Slice(sources, func(i, j int) bool { return sources[i].Provider < sources[j].Provider })

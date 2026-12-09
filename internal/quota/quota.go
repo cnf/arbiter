@@ -78,7 +78,7 @@ type Source struct {
 	Kind          string
 	URL           string
 	ManagementKey string
-	// APIKey is the provider's own inference key (OpenRouter: GET /key).
+	// APIKey is the provider's own key (OpenRouter: GET /key and /credits).
 	APIKey    string
 	PollEvery time.Duration
 }
@@ -180,7 +180,7 @@ func (t *Tracker) poll(ctx context.Context, s Source) {
 	var err error
 	switch s.Kind {
 	case SourceOpenRouter:
-		snaps, err = FetchOpenRouter(ctx, t.client, s.URL, s.APIKey, s.ManagementKey, s.Provider)
+		snaps, err = FetchOpenRouter(ctx, t.client, s.URL, s.APIKey, s.Provider)
 	default:
 		snaps, err = FetchCLIProxyAPI(ctx, t.client, s.URL, s.ManagementKey, s.Provider)
 	}

@@ -227,12 +227,10 @@ type QuotaConfig struct {
 	OpenRouter  *OpenRouterQuota  `yaml:"openrouter,omitempty"`
 }
 
-// OpenRouterQuota reads OpenRouter's credit state (#97): the provider's own
-// key's limit and daily usage (GET /key, with the provider's key), and, when
-// ManagementKey is set, the account balance (GET /credits, which OpenRouter
-// documents as management-key only). Both are account lookups — no inference.
+// OpenRouterQuota reads OpenRouter's credit state (#97) with the provider's
+// own key: the key's limit and daily usage (GET /key) and the account balance
+// (GET /credits). Both are account lookups — no inference.
 type OpenRouterQuota struct {
-	ManagementKey string `yaml:"management_key,omitempty"`
 	// PollEvery is how often to read (default 60s).
 	PollEvery string `yaml:"poll_every,omitempty"`
 }
@@ -812,8 +810,7 @@ func (c *Config) Redacted() *Config {
 				q.CLIProxyAPI = &cpa
 			}
 			if p.Quota.OpenRouter != nil {
-				or := *p.Quota.OpenRouter
-				or.ManagementKey = ""
+				or := *p.Quota.OpenRouter // holds no secret: it uses the provider's key
 				q.OpenRouter = &or
 			}
 			p.Quota = &q

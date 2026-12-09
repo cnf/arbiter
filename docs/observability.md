@@ -149,7 +149,6 @@ providers:
     key: "${OPENROUTER_API_KEY}"
     quota:
       openrouter:
-        management_key: "${OPENROUTER_MANAGEMENT_KEY}"   # optional
         poll_every: 60s          # default 60s, minimum 10s
 ```
 
@@ -157,9 +156,12 @@ providers:
   as "$X of $Y left" with its reset period (daily/weekly/monthly, on UTC
   boundaries; a week starts Monday) and today's spend. A key with no limit
   shows today's spend only.
-- `GET /credits`, only when `management_key` is set (OpenRouter documents it as
-  management-key only): the account balance. If it fails, the key limit is
-  still shown and the failure is flagged.
+- `GET /credits`: the account balance, with the provider's own `key` too.
+  OpenRouter documents this endpoint as management-key only, but an inference
+  key is accepted in practice. If it fails, the key limit is still shown and
+  the failure is flagged.
+
+No separate key is needed: the source block holds no secret.
 
 Both are account lookups: no inference is sent. Unlike the CLIProxyAPI card,
 these are live readings ("read N min ago"), not the residue of the last request.

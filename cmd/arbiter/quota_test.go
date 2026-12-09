@@ -13,14 +13,14 @@ import (
 func TestQuotaSourcesOpenRouterUsesProviderKey(t *testing.T) {
 	cfg := &config.Config{Providers: map[string]config.ProviderConfig{
 		"openrouter": {Endpoint: "https://openrouter.ai/api/v1", Key: "inference",
-			Quota: &config.QuotaConfig{OpenRouter: &config.OpenRouterQuota{ManagementKey: "mgmt", PollEvery: "30s"}}},
+			Quota: &config.QuotaConfig{OpenRouter: &config.OpenRouterQuota{PollEvery: "30s"}}},
 		"claude": {Quota: &config.QuotaConfig{CLIProxyAPI: &config.CLIProxyAPIQuota{URL: "http://cpa", ManagementKey: "cpa"}}},
 		"plain":  {},
 	}}
 	got := quotaSources(cfg)
 	want := []quota.Source{
 		{Provider: "claude", Kind: quota.SourceCLIProxyAPI, URL: "http://cpa", ManagementKey: "cpa", PollEvery: quota.DefaultPollEvery},
-		{Provider: "openrouter", Kind: quota.SourceOpenRouter, URL: "https://openrouter.ai/api/v1", APIKey: "inference", ManagementKey: "mgmt", PollEvery: 30 * time.Second},
+		{Provider: "openrouter", Kind: quota.SourceOpenRouter, URL: "https://openrouter.ai/api/v1", APIKey: "inference", PollEvery: 30 * time.Second},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("sources = %+v, want %+v", got, want)

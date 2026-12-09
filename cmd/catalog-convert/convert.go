@@ -102,7 +102,13 @@ type providerMap struct {
 	//
 	// Applied after KeyPrefix, so the two compose: strip the input prefix, then
 	// add the output one.
-	Namespace    string `yaml:"namespace,omitempty"`
+	Namespace string `yaml:"namespace,omitempty"`
+	// AliasPrefix marks forwarding names: a declared model starting with it
+	// (OpenRouter's "~deepseek/deepseek-flash-latest") that got no row of its
+	// own reuses the row for the name without it. Per declared model, not per
+	// key, so the provider's plain names are untouched; it needs -config, since
+	// the declared models are what it works from. See applyAliasPrefix.
+	AliasPrefix  string `yaml:"alias_prefix,omitempty"`
 	LatencyMsP50 int    `yaml:"latency_ms_p50,omitempty"`
 }
 

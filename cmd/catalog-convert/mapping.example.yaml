@@ -71,6 +71,15 @@ sources:
 # a row to a declared model on the exact string, so a missing namespace means the
 # rows are emitted but never read — silently.
 #
+# `alias_prefix` handles forwarding names: OpenRouter's
+# "~deepseek/deepseek-flash-latest" always points at the latest version of one
+# model, and the source only lists "deepseek/deepseek-flash-latest". A declared
+# model starting with the prefix that has no row of its own reuses the row for
+# the name without it. Only those declared names are affected, so the
+# provider's plain names are untouched, and nothing needs keeping in sync by
+# hand. Needs -config (it works from the declared models); an exact row for the
+# "~" name, if a source ever has one, wins.
+#
 # Rows for models you haven't declared in arbiter.yaml are simply unused — see
 # README.md's "Group selection strategies" section for why that's fine.
 #
@@ -115,6 +124,7 @@ providers:
   litellm:
     litellm_provider: openrouter
     key_prefix: "openrouter/"
+    alias_prefix: "~"            # ~vendor/model-latest -> vendor/model-latest
     latency_ms_p50: 2500
 
   opencode_zen:

@@ -170,6 +170,27 @@ func run(args []string, stdout, stderr io.Writer) error {
 		_, _ = fmt.Fprintln(stderr, "skipped "+s)
 	}
 
+	// Forwarding names (alias_prefix) work from the declared models, so they
+	// need -config. Read the declared models once here; coverage below reuses
+	// them.
+	var declared map[string][]string
+	if *configPath != "" {
+		if declared, err = declaredModels(*configPath); err != nil {
+			return err
+		}
+		aliased, notes := applyAliasPrefix(rows, declared, m, providerNames)
+		rows = append(rows, aliased...)
+		for _, n := range notes {
+			_, _ = fmt.Fprintln(stderr, "alias "+n)
+		}
+	} else {
+		for _, p := range providerNames {
+			if m.Providers[p].AliasPrefix != "" {
+				_, _ = fmt.Fprintf(stderr, "alias_prefix on %s ignored: it needs -config to know the declared models\n", p)
+			}
+		}
+	}
+
 	if len(rows) == 0 {
 		return fmt.Errorf("no catalog rows produced; check the mapping and that the sources are the expected files")
 	}
@@ -218,10 +239,6 @@ func run(args []string, stdout, stderr io.Writer) error {
 	// Only meaningful with -config, which is what declares the models.
 	unexpected := 0
 	if *configPath != "" {
-		declared, err := declaredModels(*configPath)
-		if err != nil {
-			return err
-		}
 		rep := buildCoverage(declared, rows, m.Manual)
 		unexpected = rep.Totals.Unexpected
 		// A report destined for a parser goes to its own file when asked, so the

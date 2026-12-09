@@ -2,7 +2,9 @@
 
 `arbiter.yaml` (path configurable via `--config`). Environment variables expand
 into values as `${VAR_NAME}`. Unknown fields are a config error, not silently
-ignored.
+ignored — including keys inside a classifier's, router's or guardrail's
+`config:` block, which must be keys that component type defines (the error
+lists the valid ones).
 
 The file is hot-reloaded: edits are picked up without a restart. A reload
 rebuilds the whole pipeline (providers, routers, classifiers, guardrails) and

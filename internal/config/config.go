@@ -428,6 +428,11 @@ func (c *Config) Validate() error {
 	if err := validateUniqueNames("classifier", classifierNames(c.Classifiers)); err != nil {
 		return err
 	}
+	// Before the per-type validators: a misspelled or misplaced key would
+	// otherwise surface as "required key missing" (or not at all).
+	if err := c.checkComponentKeys(); err != nil {
+		return err
+	}
 	if err := validateClassifierAxes(c.Classifiers); err != nil {
 		return err
 	}

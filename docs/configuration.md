@@ -6,6 +6,34 @@ ignored — including keys inside a classifier's, router's or guardrail's
 `config:` block, which must be keys that component type defines (the error
 lists the valid ones).
 
+## Help while writing and reading a config
+
+- **In your editor:** [`docs/arbiter.schema.json`](arbiter.schema.json) is a
+  JSON Schema of every key, with its description. With a YAML language
+  server it gives completion, hover text and typo underlining as you type.
+  Put this on the first line of `arbiter.yaml`:
+
+  ```
+  # yaml-language-server: $schema=https://raw.githubusercontent.com/cnf/arbiter/develop/docs/arbiter.schema.json
+  ```
+
+  or point at a local checkout (`$schema=./path/to/docs/arbiter.schema.json`).
+  This works in VS Code (Red Hat's YAML extension), Neovim (`yamlls`), Helix,
+  Zed and other editors that use `yaml-language-server`. The schema checks
+  keys and basic types only. Arbiter's loader checks everything else (that an
+  alias exists, that a tag can be produced, ...) and has the final word.
+- **In the admin UI:** the config page (footer → *view config*) shows the
+  running config twice. *What this config does* walks the pipeline in the
+  order a request goes through it: model names, pin, classifiers and the
+  labels they can produce, rules in order, fallbacks. Below it, the
+  annotated config explains each key on hover, and can list the options you
+  have not set.
+
+Both are generated from the same source as the loader (the config structs
+and their doc comments), so they always match the build you run.
+
+## Hot reload
+
 The file is hot-reloaded: edits are picked up without a restart. A reload
 rebuilds the whole pipeline (providers, routers, classifiers, guardrails) and
 swaps it in atomically; requests already in flight finish on the old config,

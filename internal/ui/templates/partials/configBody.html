@@ -144,7 +144,7 @@ below to it. */}}
 {{/* dryrun-card (#106): try a request against the live config. The form
 posts with htmx and swaps #dryrun-body; nothing is sent upstream. */}}
 {{define "dryrun-card"}}
-<div class="card config-card dryrun-card">
+<div class="card config-card dryrun-card" id="tryit">
   <div class="flow-head">
     <h2>try a request</h2>
     <span class="hint">runs the live config's real routing code · nothing is sent upstream or recorded</span>
@@ -155,6 +155,7 @@ posts with htmx and swaps #dryrun-body; nothing is sent upstream. */}}
 
 {{define "dryrun-body"}}
 <form id="dryrun-body" class="dryrun" hx-post="/admin/ui/config/dryrun" hx-target="this" hx-swap="outerHTML">
+  {{with .Note}}<p class="dryrun-note">{{.}}</p>{{end}}
   <div class="dryrun-grid">
     <label>model the client asks for
       <input name="model" list="dryrunModels" value="{{.Form.Model}}" placeholder="an alias or model name; empty = none">

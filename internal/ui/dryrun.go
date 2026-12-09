@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"sort"
 	"strings"
@@ -290,4 +291,64 @@ type dryRunView struct {
 	Form   dryRunForm
 	Models []string
 	Result *dryRunResult
+	// Note says where a prefilled form came from (#110).
+	Note string
+}
+
+// prefillFrom fills the dry-run form from recorded request id (#110), so a
+// trace starts from a real request rather than made-up text: the model the
+// client asked for, its system prompt and first user message, its effort,
+// and whether it offered tools or carried an image.
+//
+// The model is the alias the client named when there was one (alias_used),
+// else the recorded model, which for a literal request is what the client
+// sent. Variant suffixes on a literal model are not recoverable.
+//
+// Returns a note for the form: what was filled, or why something could not
+// be (no such request, nothing captured).
+func (h *Handler) prefillFrom(ctx context.Context, id int64) (dryRunForm, string) {
+	var f dryRunForm
+	if h.reader == nil {
+		return f, "no event store, so no recorded request to start from"
+	}
+	row, ok, err := h.reader.GetRequest(ctx, id)
+	if err != nil || !ok {
+		return f, fmt.Sprintf("request %d not found", id)
+	}
+	f.Model = row.AliasUsed
+	if f.Model == "" {
+		f.Model = row.Model
+	}
+	f.Effort = row.ClientEffort
+	note := fmt.Sprintf("filled from request %d", id)
+
+	blocks, _, err := h.reader.ContentForRequest(ctx, id, true)
+	if err != nil || len(blocks) == 0 {
+		return f, note + "; no content was captured for it, so only the model and effort are filled"
+	}
+	firstUser := int64(-1)
+	for _, b := range blocks {
+		switch {
+		case b.BlockType == "tool_def":
+			f.Tools = true
+		case b.Role == "system" && b.BlockType == "text" && f.System == "":
+			f.System = b.Body
+		case b.Role == "user" && b.BlockType == "attachment" && strings.Contains(b.Body, `"image/`):
+			f.Image = true
+		case b.Role == "user" && b.BlockType == "text":
+			if firstUser < 0 || b.MsgIndex == firstUser {
+				if firstUser < 0 {
+					firstUser = b.MsgIndex
+				}
+				if f.User != "" {
+					f.User += "\n"
+				}
+				f.User += b.Body
+			}
+		}
+	}
+	if f.User == "" {
+		note += "; it has no user text"
+	}
+	return f, note + " (system prompt and first user message, as the client sent them)"
 }

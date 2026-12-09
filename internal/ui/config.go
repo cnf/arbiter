@@ -16,6 +16,7 @@ package ui
 
 import (
 	"net/http"
+	"strconv"
 
 	"gopkg.in/yaml.v3"
 
@@ -68,6 +69,12 @@ func (h *Handler) ConfigHandler(w http.ResponseWriter, r *http.Request) {
 	view.Flow = buildFlow(cfg)
 	if h.tracer != nil {
 		view.DryRun = &dryRunView{Form: dryRunForm{Supplied: suppliedQuestions(cfg, nil)}, Models: modelChoices(cfg)}
+		// ?from=<request id>: start the form from a recorded request (#110).
+		if id, err := strconv.ParseInt(r.URL.Query().Get("from"), 10, 64); err == nil && id > 0 {
+			form, note := h.prefillFrom(r.Context(), id)
+			form.Supplied = view.DryRun.Form.Supplied
+			view.DryRun.Form, view.DryRun.Note = form, note
+		}
 	}
 	if ref, err := configref.Load(); err == nil {
 		view.Nodes = annotateConfig(view.YAML, ref)

@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	arbitererrors "github.com/cnf/arbiter/pkg/errors"
 )
@@ -50,5 +51,33 @@ func TestWriteArbiterErrorStopCarriesMessageToBody(t *testing.T) {
 	}
 	if body := rec.Body.String(); !strings.Contains(body, "not like that poopoohead") {
 		t.Errorf("body = %q, want it to contain the stop rule's message", body)
+	}
+}
+
+// A transient refusal (#96: OpenRouter's 402 in_flight_budget_exhausted) goes
+// out as 429 with Retry-After, so the client backs off and retries instead of
+// treating it as exhausted billing and giving up.
+func TestWriteArbiterErrorTransientIs429WithRetryAfter(t *testing.T) {
+	e := arbitererrors.NewUpstreamError("openrouter", 402, "in_flight_budget_exhausted", nil)
+	e.Transient = true
+	e.RetryAfter = 119500 * time.Millisecond
+	rec := httptest.NewRecorder()
+	writeArbiterError(rec, e)
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("status = %d, want 429", rec.Code)
+	}
+	if got := rec.Header().Get("Retry-After"); got != "120" {
+		t.Errorf("Retry-After = %q, want \"120\" (rounded up)", got)
+	}
+}
+
+// A cooldown refusal already was a 429; it now also carries Retry-After.
+func TestWriteArbiterError429CarriesRetryAfter(t *testing.T) {
+	e := arbitererrors.NewUpstreamError("p", 429, "rate limited", nil)
+	e.RetryAfter = 30 * time.Second
+	rec := httptest.NewRecorder()
+	writeArbiterError(rec, e)
+	if got := rec.Header().Get("Retry-After"); got != "30" {
+		t.Errorf("Retry-After = %q, want \"30\"", got)
 	}
 }

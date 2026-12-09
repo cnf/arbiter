@@ -149,6 +149,13 @@ type UpstreamError struct {
 	// header on a 429 (0 when absent or non-429). The pipeline records a
 	// cooldown of at least this long before trying the provider again.
 	RetryAfter time.Duration
+	// Transient marks a non-429 refusal that means "wait, then retry". The
+	// case so far is OpenRouter's 402 in_flight_budget_exhausted (#96): the
+	// credits are not gone, the upstream just has not settled the in-flight
+	// requests yet. The pipeline handles it as a 429, and if nothing else can
+	// serve the request the client gets a 429, because a client reads a 402
+	// as "billing exhausted" and stops.
+	Transient bool
 }
 
 // NewUpstreamError creates a new upstream error.
@@ -234,6 +241,11 @@ func StatusFor(err error) int {
 	case stderrors.As(err, &unknownModelErr):
 		return unknownModelErr.StatusCode
 	case stderrors.As(err, &upstreamErr):
+		// A transient refusal goes out as 429 so the client backs off and
+		// retries instead of giving up (#96).
+		if upstreamErr.Transient {
+			return 429
+		}
 		status := upstreamErr.StatusCode
 		if status < 400 || status > 599 {
 			return 502

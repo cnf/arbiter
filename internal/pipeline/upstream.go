@@ -26,6 +26,13 @@ import (
 // nothing counted them as errors. Rows already written with 0 stay as they are;
 // this is a go-forward fix, not a migration.
 func upstreamFailureStatus(err error) int {
+	// A transient refusal is reported as the 429 the client gets (see
+	// arbitererrors.StatusFor); the upstream's own body, kept in the error
+	// text, still says what it really answered.
+	var ue *arbitererrors.UpstreamError
+	if errors.As(err, &ue) && ue.Transient {
+		return http.StatusTooManyRequests
+	}
 	status, _ := upstreamFailure(err)
 	if status < 400 || status > 599 {
 		return badGatewayStatus
@@ -326,7 +333,9 @@ func (p *Pipeline) classifyUpstreamError(ctx context.Context, cand types.Route, 
 	p.logger.LogUpstream(ctx, ue.Provider, ue.StatusCode, latency, types.Usage{})
 
 	switch {
-	case ue.StatusCode == http.StatusTooManyRequests:
+	// A transient refusal (#96: OpenRouter's 402 in_flight_budget_exhausted)
+	// is a 429 in all but status code: wait it out, route around meanwhile.
+	case ue.StatusCode == http.StatusTooManyRequests || ue.Transient:
 		cooldown := ue.RetryAfter
 		if cooldown <= 0 {
 			cooldown = defaultCooldown

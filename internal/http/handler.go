@@ -10,7 +10,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -392,6 +394,11 @@ func writeArbiterError(w http.ResponseWriter, err error) {
 	case errors.As(err, &unknownModelErr):
 		writeError(w, status, unknownModelErr.Message)
 	case errors.As(err, &upstreamErr):
+		// The wait is what makes a 429 actionable: without it the client
+		// guesses when to retry.
+		if status == http.StatusTooManyRequests && upstreamErr.RetryAfter > 0 {
+			w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(upstreamErr.RetryAfter.Seconds()))))
+		}
 		writeError(w, status, upstreamErr.Message)
 	case errors.As(err, &translationErr):
 		writeError(w, status, translationErr.Message)

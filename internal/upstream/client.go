@@ -181,11 +181,15 @@ func (w *streamWatchdog) stop() {
 
 // upstreamErrorFrom builds an UpstreamError from an HTTP error response,
 // capturing the Retry-After header on a 429 so callers can honor the
-// upstream's cooldown instead of retrying into a wall.
+// upstream's cooldown instead of retrying into a wall. A non-429 refusal that
+// means "wait, then retry" (#96) is marked Transient and carries its wait too.
 func upstreamErrorFrom(provider string, httpResp *http.Response, body []byte) *arbitererrors.UpstreamError {
 	e := arbitererrors.NewUpstreamError(provider, httpResp.StatusCode, string(body), nil)
 	if httpResp.StatusCode == http.StatusTooManyRequests {
 		e.RetryAfter = parseRetryAfter(httpResp.Header)
+	} else if transient, wait := transientRefusal(httpResp.StatusCode, httpResp.Header, body); transient {
+		e.Transient = true
+		e.RetryAfter = wait
 	}
 	return e
 }

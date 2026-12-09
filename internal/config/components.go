@@ -165,7 +165,7 @@ type PolicyRuleOptions struct {
 	Set *PolicySetOptions `yaml:"set,omitempty"`
 }
 
-// PolicyWhenOptions are the conditions of a policy rule. An unset field
+// PolicyWhenOptions is the conditions of a policy rule. An unset field
 // matches anything.
 type PolicyWhenOptions struct {
 	// Matches the domain axis exactly.

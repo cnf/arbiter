@@ -31,24 +31,23 @@ var (
 	}
 )
 
-// ClassifierOptionsType, RouterOptionsType and GuardrailOptionsType return
-// the struct type defining a component type's `config:` keys, for the
-// config reference generator (#102) and tests.
-func ClassifierOptionsType(typ string) (reflect.Type, bool) {
-	t, ok := classifierOptions[typ]
-	return t, ok
-}
-
-// RouterOptionsType: see ClassifierOptionsType.
-func RouterOptionsType(typ string) (reflect.Type, bool) {
-	t, ok := routerOptions[typ]
-	return t, ok
-}
-
-// GuardrailOptionsType: see ClassifierOptionsType.
-func GuardrailOptionsType(typ string) (reflect.Type, bool) {
-	t, ok := guardrailOptions[typ]
-	return t, ok
+// ComponentOptions returns, per component kind ("classifier", "router",
+// "guardrail"), each type name and the struct defining its `config:` keys.
+// Used by the config reference generator (#102). A fresh copy: callers
+// cannot change what Validate checks.
+func ComponentOptions() map[string]map[string]reflect.Type {
+	out := map[string]map[string]reflect.Type{}
+	for kind, m := range map[string]map[string]reflect.Type{
+		"classifier": classifierOptions,
+		"router":     routerOptions,
+		"guardrail":  guardrailOptions,
+	} {
+		out[kind] = make(map[string]reflect.Type, len(m))
+		for k, v := range m {
+			out[kind][k] = v
+		}
+	}
+	return out
 }
 
 // misplacedClassifierKeys are keys that belong somewhere else, with the fix.

@@ -1,0 +1,1311 @@
+{
+  "root": "Config",
+  "types": {
+    "AdminConfig": {
+      "name": "AdminConfig",
+      "doc": "Governs the /admin pages and API. Arbiter has no login of its own: put it behind an auth proxy or a private network.",
+      "fields": [
+        {
+          "name": "forward_auth_header",
+          "doc": "When set, every /admin request must carry this header (set by your auth proxy) or it is refused with 401. Only the header's presence is checked.",
+          "value": {
+            "kind": "string"
+          }
+        }
+      ]
+    },
+    "AliasConfig": {
+      "name": "AliasConfig",
+      "doc": "A model name clients can use that Arbiter resolves itself. Set exactly one of force (a force alias) or type (a pinned or group alias).",
+      "fields": [
+        {
+          "name": "force",
+          "doc": "Makes this a force alias: these classification labels are set on the request before the router rules run, for example {domain: [code]}. Use force or type, not both.",
+          "value": {
+            "kind": "map",
+            "elem": {
+              "kind": "list",
+              "elem": {
+                "kind": "string"
+              }
+            }
+          }
+        },
+        {
+          "name": "request_kind",
+          "doc": "Records this request kind (for example subagent) on every request that names the alias. Force aliases only.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "type",
+          "doc": "pinned (always one provider/model) or group (pick one of members). Use type or force, not both.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "provider",
+          "doc": "pinned: the provider (or another alias) to send to.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "model",
+          "doc": "pinned: the model on provider.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "members",
+          "doc": "group: the candidates to choose from.",
+          "value": {
+            "kind": "list",
+            "elem": {
+              "kind": "object",
+              "ref": "AliasMemberConfig"
+            }
+          }
+        },
+        {
+          "name": "select",
+          "doc": "group: how a member is chosen: random, ordered (first available), cheapest_input, cheapest_output or fastest (from model_catalog).",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "context_window",
+          "doc": "Context window (tokens) this alias promises clients; shown on /models. Routing only uses models with at least this window (see context_window_mode). Force aliases only.",
+          "value": {
+            "kind": "int"
+          }
+        },
+        {
+          "name": "context_window_mode",
+          "doc": "strict (default): every model serving the alias must have the full context_window. fit: the window is advertised, but a model only has to fit the request at hand, so small requests can use small models.",
+          "value": {
+            "kind": "string"
+          }
+        }
+      ]
+    },
+    "AliasMemberConfig": {
+      "name": "AliasMemberConfig",
+      "doc": "One candidate of a group alias. Provider may name another alias.",
+      "fields": [
+        {
+          "name": "provider",
+          "doc": "The provider (or another alias) of this candidate.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "model",
+          "doc": "The model on provider.",
+          "value": {
+            "kind": "string"
+          }
+        }
+      ]
+    },
+    "CLIProxyAPIQuota": {
+      "name": "CLIProxyAPIQuota",
+      "doc": "Reads the quota CLIProxyAPI has seen on the traffic it served. Polling it sends nothing to Anthropic.",
+      "fields": [
+        {
+          "name": "url",
+          "doc": "Base URL of the CLIProxyAPI instance. Required.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "management_key",
+          "doc": "CLIProxyAPI management key. Use ${ENV_VAR}; never shown in the UI.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "poll_every",
+          "doc": "How often to read it (Go duration, default 60s, minimum 10s).",
+          "value": {
+            "kind": "string"
+          }
+        }
+      ]
+    },
+    "ClassifierConfig": {
+      "name": "ClassifierConfig",
+      "doc": "One classifier.",
+      "fields": [
+        {
+          "name": "name",
+          "doc": "Unique name; shown in the UI and used by another classifier's fallback.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "type",
+          "doc": "heuristic (keywords, text patterns, request structure), llm (a chat model picks a label), decisions (typed questions to a decisions backend), or the older capability_detector.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "axis",
+          "doc": "The label this classifier fills: domain (default for heuristic), difficulty, cost_class, capabilities or tags. Not used by decisions, whose questions each name their own.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "config",
+          "doc": "Settings for this classifier's type. The valid keys depend on type.",
+          "value": {
+            "kind": "map",
+            "elem": {
+              "kind": "any"
+            }
+          },
+          "variants": {
+            "discriminator": "type",
+            "options": {
+              "capability_detector": "HeuristicOptions",
+              "decisions": "DecisionsOptions",
+              "heuristic": "HeuristicOptions",
+              "llm": "LLMOptions"
+            }
+          }
+        },
+        {
+          "name": "only_if_unset",
+          "doc": "Skip this classifier (no call, no cost) unless the label it fills is still empty after the classifiers above it. llm and decisions only.",
+          "value": {
+            "kind": "bool"
+          }
+        }
+      ]
+    },
+    "Config": {
+      "name": "Config",
+      "doc": "Holds the entire Arbiter configuration.",
+      "fields": [
+        {
+          "name": "version",
+          "doc": "Config file format version. Informational: not checked.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "providers",
+          "doc": "The upstreams Arbiter can send requests to, by name. At least one is required.",
+          "value": {
+            "kind": "map",
+            "elem": {
+              "kind": "object",
+              "ref": "ProviderConfig"
+            }
+          }
+        },
+        {
+          "name": "classifiers",
+          "doc": "Label each request (domain, difficulty, capabilities, tags, request kind) so router rules can match on the labels. They run in the order listed.",
+          "value": {
+            "kind": "list",
+            "elem": {
+              "kind": "object",
+              "ref": "ClassifierConfig"
+            }
+          }
+        },
+        {
+          "name": "routers",
+          "doc": "Decide where a request goes. Tried in order; the first that picks a route wins. At least one is required.",
+          "value": {
+            "kind": "list",
+            "elem": {
+              "kind": "object",
+              "ref": "RouterConfig"
+            }
+          }
+        },
+        {
+          "name": "guardrails",
+          "doc": "Checks and rewrites applied to every request before routing (pre) and to every response (post).",
+          "value": {
+            "kind": "object",
+            "ref": "GuardrailsConfig"
+          }
+        },
+        {
+          "name": "routing",
+          "doc": "What happens when a routed provider fails.",
+          "value": {
+            "kind": "object",
+            "ref": "RoutingConfig"
+          }
+        },
+        {
+          "name": "logging",
+          "doc": "Log output settings.",
+          "value": {
+            "kind": "object",
+            "ref": "LoggingConfig"
+          }
+        },
+        {
+          "name": "aliases",
+          "doc": "Model names clients can ask for that are not real upstream models: a fixed target (pinned), a pick from several (group), or a set of forced classification labels that the routers then act on (force).",
+          "value": {
+            "kind": "map",
+            "elem": {
+              "kind": "object",
+              "ref": "AliasConfig"
+            }
+          }
+        },
+        {
+          "name": "session_affinity",
+          "doc": "Keeps a conversation on the provider/model that served its first turn, so the upstream's prompt cache stays warm.",
+          "value": {
+            "kind": "object",
+            "ref": "SessionAffinityConfig"
+          }
+        },
+        {
+          "name": "admin",
+          "doc": "Settings for the /admin pages and API.",
+          "value": {
+            "kind": "object",
+            "ref": "AdminConfig"
+          }
+        },
+        {
+          "name": "storage",
+          "doc": "Where requests (and optionally their content) are recorded for the admin UI.",
+          "value": {
+            "kind": "object",
+            "ref": "StorageConfig"
+          }
+        },
+        {
+          "name": "model_catalog",
+          "doc": "Per-model prices, latency, context window and accepted inputs. Used for cost reporting, cheapest/fastest group selection, context-window routing and the /models list. A model with no entry has unknown cost and ranks last.",
+          "value": {
+            "kind": "list",
+            "elem": {
+              "kind": "object",
+              "ref": "ModelCatalogEntry"
+            }
+          }
+        },
+        {
+          "name": "model_catalog_file",
+          "doc": "A file with more model_catalog rows, usually generated by catalog-convert; relative to this config file's directory. An inline model_catalog row replaces the file's row for the same provider/model.",
+          "value": {
+            "kind": "string"
+          }
+        }
+      ]
+    },
+    "DecisionQuestionOptions": {
+      "name": "DecisionQuestionOptions",
+      "doc": "One question of a decisions classifier.",
+      "fields": [
+        {
+          "name": "type",
+          "doc": "Question kind: choice (pick one label, the default), noul (yes/no; yes fills value) or score (a position on the ordered levels).",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "axis",
+          "doc": "The axis this question's answer fills: domain, difficulty, cost_class, capabilities or tags. Required.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "labels",
+          "doc": "choice only: the labels to choose from, as a list of names or a map of name -\u003e description.",
+          "value": {
+            "kind": "any"
+          }
+        },
+        {
+          "name": "escape",
+          "doc": "choice only: the label meaning \"none of these fit\".",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "value",
+          "doc": "noul only: the axis value applied on yes.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "levels",
+          "doc": "score only: the ordered levels, low to high (at least two), as names or {name, description} entries.",
+          "value": {
+            "kind": "any"
+          }
+        },
+        {
+          "name": "instructions",
+          "doc": "The question text shown to the model.",
+          "value": {
+            "kind": "string"
+          }
+        }
+      ]
+    },
+    "DecisionsOptions": {
+      "name": "DecisionsOptions",
+      "doc": "The config of a \"decisions\" classifier: several typed questions asked in one call to a decisions provider.",
+      "fields": [
+        {
+          "name": "alias",
+          "doc": "The decision call is sent through; it must resolve to a provider of type decisions. Set exactly one of alias or model.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "model",
+          "doc": "The decision call is sent to, declared by a provider of type decisions. Set exactly one of alias or model.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "questions",
+          "doc": "The questions, by name. All are asked in one call; each fills the axis it names.",
+          "value": {
+            "kind": "map",
+            "elem": {
+              "kind": "object",
+              "ref": "DecisionQuestionOptions"
+            }
+          }
+        },
+        {
+          "name": "fallback",
+          "doc": "Classifier to use when the call fails or times out. Required; must not itself be a decisions classifier.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "timeout",
+          "doc": "How long to wait for the decision call (Go duration, for example \"5s\").",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "max_input_chars",
+          "doc": "Cap on the characters of request text sent to the classifier. Omit for the built-in default; a negative value means unlimited.",
+          "value": {
+            "kind": "int"
+          }
+        }
+      ]
+    },
+    "GuardrailConfig": {
+      "name": "GuardrailConfig",
+      "doc": "One guardrail.",
+      "fields": [
+        {
+          "name": "name",
+          "doc": "Unique name; shown in logs and the UI.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "type",
+          "doc": "system_prompt, rate_limit, prompt_rewrite or unpin.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "config",
+          "doc": "Settings for this guardrail's type. The valid keys depend on type.",
+          "value": {
+            "kind": "map",
+            "elem": {
+              "kind": "any"
+            }
+          },
+          "variants": {
+            "discriminator": "type",
+            "options": {
+              "prompt_rewrite": "PromptRewriteOptions",
+              "rate_limit": "RateLimitOptions",
+              "system_prompt": "SystemPromptOptions",
+              "unpin": "UnpinOptions"
+            }
+          }
+        }
+      ]
+    },
+    "GuardrailsConfig": {
+      "name": "GuardrailsConfig",
+      "doc": "Defines pre/post guardrails.",
+      "fields": [
+        {
+          "name": "pre",
+          "doc": "Applied to each request before it is classified and routed, in order.",
+          "value": {
+            "kind": "list",
+            "elem": {
+              "kind": "object",
+              "ref": "GuardrailConfig"
+            }
+          }
+        },
+        {
+          "name": "post",
+          "doc": "Applied to each response before it is returned, in order.",
+          "value": {
+            "kind": "list",
+            "elem": {
+              "kind": "object",
+              "ref": "GuardrailConfig"
+            }
+          }
+        }
+      ]
+    },
+    "HeuristicOptions": {
+      "name": "HeuristicOptions",
+      "doc": "The config of a \"heuristic\" classifier (and of the legacy \"capability_detector\" type, which takes the same keys and always fills the capabilities axis).",
+      "fields": [
+        {
+          "name": "keywords",
+          "doc": "Keyword groups: group name -\u003e words. A request whose first user text contains a word from a group gets that group's name as the axis value.",
+          "value": {
+            "kind": "map",
+            "elem": {
+              "kind": "list",
+              "elem": {
+                "kind": "string"
+              }
+            }
+          }
+        },
+        {
+          "name": "detectors",
+          "doc": "Older spelling of keywords, still accepted. Use keywords in new configs.",
+          "value": {
+            "kind": "map",
+            "elem": {
+              "kind": "list",
+              "elem": {
+                "kind": "string"
+              }
+            }
+          }
+        },
+        {
+          "name": "match",
+          "doc": "Text patterns that identify a request by its own wording (for example a client's title-generation prompt). A pattern string, a list of patterns, or {mode, pattern} entries; mode is one of exact, prefix (default), line_exact, line_prefix, paragraph_exact, paragraph_prefix, regex. Needs value and/or request_kind.",
+          "value": {
+            "kind": "any"
+          }
+        },
+        {
+          "name": "value",
+          "doc": "The axis value a match hit fills.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "request_kind",
+          "doc": "The request kind a match hit records (for example \"title\" or \"subagent\"); router rules and session_affinity.no_pin can use it.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "where",
+          "doc": "Match looks: system, messages or all.",
+          "value": {
+            "kind": "list",
+            "elem": {
+              "kind": "string"
+            }
+          }
+        },
+        {
+          "name": "decisive",
+          "doc": "When true, a match hit ends classification: no classifier after this one runs.",
+          "value": {
+            "kind": "bool"
+          }
+        },
+        {
+          "name": "detect",
+          "doc": "Capabilities proven from the request's structure rather than its words: vision, tool_use, long_context. Capabilities axis only.",
+          "value": {
+            "kind": "list",
+            "elem": {
+              "kind": "string"
+            }
+          }
+        },
+        {
+          "name": "long_context_tokens",
+          "doc": "Token threshold for detect: long_context. Required when long_context is detected.",
+          "value": {
+            "kind": "int"
+          }
+        }
+      ]
+    },
+    "LLMOptions": {
+      "name": "LLMOptions",
+      "doc": "The config of an \"llm\" classifier: a chat model asked to pick one label.",
+      "fields": [
+        {
+          "name": "alias",
+          "doc": "The classification call is sent through (a pinned or group alias). Set exactly one of alias or model.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "model",
+          "doc": "The classification call is sent to, as a declared provider model. Set exactly one of alias or model.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "labels",
+          "doc": "The labels the model may answer with: a list of names, or a map of name -\u003e description telling the model where each label's boundary is.",
+          "value": {
+            "kind": "any"
+          }
+        },
+        {
+          "name": "escape",
+          "doc": "The label meaning \"none of these fit\". Must be one of labels; an escape answer fills the axis with \"unmatched\".",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "instructions",
+          "doc": "Replaces the default framing sentence of the classification prompt.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "fallback",
+          "doc": "Classifier to use when the call fails or times out. Required; must not itself be an llm or decisions classifier.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "timeout",
+          "doc": "How long to wait for the model (Go duration, for example \"5s\").",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "max_input_chars",
+          "doc": "Cap on the characters of request text sent to the classifier. Omit for the built-in default; a negative value means unlimited.",
+          "value": {
+            "kind": "int"
+          }
+        }
+      ]
+    },
+    "LoggingConfig": {
+      "name": "LoggingConfig",
+      "doc": "Defines logging behavior.",
+      "fields": [
+        {
+          "name": "level",
+          "doc": "debug, info (default), warn or error.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "format",
+          "doc": "Accepted but not used yet: logs are always JSON on stdout.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "output",
+          "doc": "Accepted but not used yet: logs are always JSON on stdout.",
+          "value": {
+            "kind": "string"
+          }
+        }
+      ]
+    },
+    "ModelCatalogEntry": {
+      "name": "ModelCatalogEntry",
+      "doc": "One model's prices and limits. Costs are US dollars per million tokens.",
+      "fields": [
+        {
+          "name": "provider",
+          "doc": "The provider this row is for (a key of providers).",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "model",
+          "doc": "The model this row is for, as declared on the provider.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "input_cost_per_mtok",
+          "doc": "Price of input tokens, US dollars per million.",
+          "value": {
+            "kind": "float"
+          }
+        },
+        {
+          "name": "output_cost_per_mtok",
+          "doc": "Price of output tokens, US dollars per million.",
+          "value": {
+            "kind": "float"
+          }
+        },
+        {
+          "name": "latency_ms_p50",
+          "doc": "Typical (median) latency in milliseconds; used by group select: fastest.",
+          "value": {
+            "kind": "int"
+          }
+        },
+        {
+          "name": "cache_read_cost_per_mtok",
+          "doc": "Price of prompt-cache reads, US dollars per million tokens. Omitted means cache reads are priced at 0.",
+          "value": {
+            "kind": "float"
+          }
+        },
+        {
+          "name": "cache_write_cost_per_mtok",
+          "doc": "Price of prompt-cache writes, US dollars per million tokens. Omitted means cache writes are priced at 0.",
+          "value": {
+            "kind": "float"
+          }
+        },
+        {
+          "name": "input_modalities",
+          "doc": "What the model accepts: text, image, file. Omitted means unknown, not text-only.",
+          "value": {
+            "kind": "list",
+            "elem": {
+              "kind": "string"
+            }
+          }
+        },
+        {
+          "name": "max_input_tokens",
+          "doc": "The model's context window in tokens. Routing skips models whose window is too small for a request; omitted means unknown.",
+          "value": {
+            "kind": "int"
+          }
+        },
+        {
+          "name": "max_output_tokens",
+          "doc": "The most tokens the model can generate in one reply. Shown on /models; omitted means unknown.",
+          "value": {
+            "kind": "int"
+          }
+        },
+        {
+          "name": "metadata",
+          "doc": "Free-form extra data, passed through to the /models list. Arbiter itself does not use it.",
+          "value": {
+            "kind": "map",
+            "elem": {
+              "kind": "any"
+            }
+          }
+        }
+      ]
+    },
+    "OpenRouterQuota": {
+      "name": "OpenRouterQuota",
+      "doc": "Reads OpenRouter's key limit, daily usage and account balance with the provider's own key. These are account lookups; no model is called.",
+      "fields": [
+        {
+          "name": "poll_every",
+          "doc": "How often to read it (Go duration, default 60s, minimum 10s).",
+          "value": {
+            "kind": "string"
+          }
+        }
+      ]
+    },
+    "PolicyRouterOptions": {
+      "name": "PolicyRouterOptions",
+      "doc": "The config of a \"policy\" router: an ordered list of rules; the first rule that matches routes the request.",
+      "fields": [
+        {
+          "name": "rules",
+          "doc": "The rules, tried top to bottom.",
+          "value": {
+            "kind": "list",
+            "elem": {
+              "kind": "object",
+              "ref": "PolicyRuleOptions"
+            }
+          }
+        }
+      ]
+    },
+    "PolicyRuleOptions": {
+      "name": "PolicyRuleOptions",
+      "doc": "One rule of a policy router.",
+      "fields": [
+        {
+          "name": "when",
+          "doc": "Conditions on the request's classification. Every condition set must hold; an absent when (or when: {}) matches every request.",
+          "value": {
+            "kind": "object",
+            "ref": "PolicyWhenOptions"
+          }
+        },
+        {
+          "name": "target",
+          "doc": "Where a matching request goes: an alias name, or {stop: {error, message}} to refuse it with that HTTP status and message. Use target or provider, not both.",
+          "value": {
+            "kind": "any"
+          }
+        },
+        {
+          "name": "provider",
+          "doc": "Send a matching request to this provider (with model). Use target or provider, not both.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "model",
+          "doc": "The model on provider.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "set",
+          "doc": "Change the request's reasoning settings. A rule with only set shapes the request and lets matching continue to the next rule.",
+          "value": {
+            "kind": "object",
+            "ref": "PolicySetOptions"
+          }
+        }
+      ]
+    },
+    "PolicySetOptions": {
+      "name": "PolicySetOptions",
+      "doc": "A rule's set: block.",
+      "fields": [
+        {
+          "name": "effort",
+          "doc": "Reasoning effort to send, verbatim (for example \"low\", \"high\"), or \"clear\" to send none.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "thinking",
+          "doc": "Mode to send: disabled, adaptive, between_tools, or \"clear\" to send none.",
+          "value": {
+            "kind": "string"
+          }
+        }
+      ]
+    },
+    "PolicyWhenOptions": {
+      "name": "PolicyWhenOptions",
+      "doc": "The conditions of a policy rule. An unset field matches anything.",
+      "fields": [
+        {
+          "name": "domain",
+          "doc": "Matches the domain axis exactly.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "intent",
+          "doc": "Older spelling of domain, still accepted.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "difficulty",
+          "doc": "Matches the difficulty axis exactly.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "effort",
+          "doc": "Matches the reasoning effort the client asked for, verbatim.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "capabilities",
+          "doc": "Every listed capability must be required by the request (vision, tool_use, long_context).",
+          "value": {
+            "kind": "list",
+            "elem": {
+              "kind": "string"
+            }
+          }
+        },
+        {
+          "name": "tags",
+          "doc": "Every listed tag must be on the request.",
+          "value": {
+            "kind": "list",
+            "elem": {
+              "kind": "string"
+            }
+          }
+        },
+        {
+          "name": "cost_class",
+          "doc": "Matches the cost_class axis exactly.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "cost_sensitivity",
+          "doc": "Older spelling of cost_class, still accepted.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "request_kind",
+          "doc": "Matches the request kind exactly (for example \"title\").",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "requires_input_modalities",
+          "doc": "The rule's target must accept every listed input (text, image, file); if it cannot, the rule is skipped and matching continues.",
+          "value": {
+            "kind": "list",
+            "elem": {
+              "kind": "string"
+            }
+          }
+        }
+      ]
+    },
+    "PromptRewriteOptions": {
+      "name": "PromptRewriteOptions",
+      "doc": "The config of a \"prompt_rewrite\" guardrail: find text a client injected and strip, replace or block it.",
+      "fields": [
+        {
+          "name": "match",
+          "doc": "The text to look for. Required.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "mode",
+          "doc": "How match is compared: exact, prefix (default), line_exact, line_prefix, paragraph_exact, paragraph_prefix or regex.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "action",
+          "doc": "What to do with a match: strip, replace, block or strip_paragraph.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "replacement",
+          "doc": "The text a replace action puts in place of the match.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "paragraph_boundary",
+          "doc": "The paragraph separator strip_paragraph uses (default a blank line).",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "block_status",
+          "doc": "HTTP status a block action refuses with (default 403).",
+          "value": {
+            "kind": "int"
+          }
+        },
+        {
+          "name": "where",
+          "doc": "To look: system, messages or all.",
+          "value": {
+            "kind": "list",
+            "elem": {
+              "kind": "string"
+            }
+          }
+        }
+      ]
+    },
+    "ProviderConfig": {
+      "name": "ProviderConfig",
+      "doc": "Defines an upstream provider.",
+      "fields": [
+        {
+          "name": "type",
+          "doc": "The upstream's API: anthropic, openai (any OpenAI-compatible server), ollama, or decisions (a decisions classifier backend).",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "endpoint",
+          "doc": "Base URL of the upstream API, for example https://api.anthropic.com or http://localhost:4000/v1. A trailing slash is removed.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "key",
+          "doc": "API key sent to the upstream. Use ${ENV_VAR} to keep it out of the file; never shown in the UI.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "models",
+          "doc": "The models this provider serves, by their upstream names. Only these can be routed to.",
+          "value": {
+            "kind": "list",
+            "elem": {
+              "kind": "string"
+            }
+          }
+        },
+        {
+          "name": "headers",
+          "doc": "Extra HTTP headers sent with every request to this provider. They override Arbiter's own, but never a client's anthropic-beta.",
+          "value": {
+            "kind": "map",
+            "elem": {
+              "kind": "string"
+            }
+          }
+        },
+        {
+          "name": "timeout",
+          "doc": "Request timeout (Go duration, default 60s). On streams it is an idle timeout, reset by every event; \"0\" disables it.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "retry_max",
+          "doc": "How many times to retry a 5xx from this provider before moving on to the fallbacks (default 0: no retries).",
+          "value": {
+            "kind": "int"
+          }
+        },
+        {
+          "name": "cache_ttl",
+          "doc": "How long a conversation pin to this provider lasts, overriding session_affinity.default_ttl (for example to match its prompt-cache lifetime).",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "send_session_id",
+          "doc": "Send the conversation's session id to this provider as an X-Session-Id header, so services like OpenRouter keep it on one backend and its prompt cache stays warm.",
+          "value": {
+            "kind": "bool"
+          }
+        },
+        {
+          "name": "billing",
+          "doc": "How this provider is paid for: metered (default; each request costs its price) or subscription (a flat plan; requests show their price as virtual cost, real cost 0).",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "quota",
+          "doc": "Where to read this provider's remaining quota or credit, shown on the Overview. Omit to not track it.",
+          "value": {
+            "kind": "object",
+            "ref": "QuotaConfig"
+          }
+        }
+      ]
+    },
+    "QuotaConfig": {
+      "name": "QuotaConfig",
+      "doc": "Where a provider's quota is read from. Set exactly one source.",
+      "fields": [
+        {
+          "name": "cliproxyapi",
+          "doc": "Read subscription quota (5-hour and weekly windows) from a CLIProxyAPI instance.",
+          "value": {
+            "kind": "object",
+            "ref": "CLIProxyAPIQuota"
+          }
+        },
+        {
+          "name": "openrouter",
+          "doc": "Read OpenRouter key limit and account credit, using the provider's own key.",
+          "value": {
+            "kind": "object",
+            "ref": "OpenRouterQuota"
+          }
+        }
+      ]
+    },
+    "RateLimitOptions": {
+      "name": "RateLimitOptions",
+      "doc": "The config of a \"rate_limit\" guardrail.",
+      "fields": [
+        {
+          "name": "per_minute",
+          "doc": "Maximum requests per minute; 0 means no per-minute limit.",
+          "value": {
+            "kind": "int"
+          }
+        },
+        {
+          "name": "per_day",
+          "doc": "Maximum requests per day; 0 means no per-day limit.",
+          "value": {
+            "kind": "int"
+          }
+        }
+      ]
+    },
+    "RouterConfig": {
+      "name": "RouterConfig",
+      "doc": "One router.",
+      "fields": [
+        {
+          "name": "name",
+          "doc": "Unique name; shown in the UI.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "type",
+          "doc": "simple (one provider for everything) or policy (ordered rules on the classification labels).",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "config",
+          "doc": "Settings for this router's type. The valid keys depend on type.",
+          "value": {
+            "kind": "map",
+            "elem": {
+              "kind": "any"
+            }
+          },
+          "variants": {
+            "discriminator": "type",
+            "options": {
+              "policy": "PolicyRouterOptions",
+              "simple": "SimpleRouterOptions"
+            }
+          }
+        }
+      ]
+    },
+    "RoutingConfig": {
+      "name": "RoutingConfig",
+      "doc": "Holds cross-cutting routing behavior that isn't the job of any single router: what to do when a routed provider fails.",
+      "fields": [
+        {
+          "name": "fallback_providers",
+          "doc": "Providers to try, in order, when the routed provider fails with a retryable error (429/5xx). Each is tried once; providers cooling down after a 429 are skipped.",
+          "value": {
+            "kind": "list",
+            "elem": {
+              "kind": "string"
+            }
+          }
+        },
+        {
+          "name": "max_retry_wait",
+          "doc": "Longest wait for a provider's Retry-After before retrying a request that named an exact model (default 10s). A longer Retry-After returns the 429 to the client at once; \"0\" never waits.",
+          "value": {
+            "kind": "string"
+          }
+        }
+      ]
+    },
+    "SessionAffinityConfig": {
+      "name": "SessionAffinityConfig",
+      "doc": "Keeps each conversation on the provider/model that served it, so later turns reuse the upstream's prompt cache instead of being routed again.",
+      "fields": [
+        {
+          "name": "header",
+          "doc": "The request header that carries the client's session id (default X-Session-Id). Without one, Arbiter derives a session from the conversation itself.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "default_ttl",
+          "doc": "How long an unused pin is kept (Go duration, default 25h). Each request on the conversation resets the clock.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "no_pin",
+          "doc": "Request kinds that are never pinned (for example title): they are classified and routed fresh every time.",
+          "value": {
+            "kind": "list",
+            "elem": {
+              "kind": "string"
+            }
+          }
+        }
+      ]
+    },
+    "SimpleRouterOptions": {
+      "name": "SimpleRouterOptions",
+      "doc": "The config of a \"simple\" router: every request goes to one provider.",
+      "fields": [
+        {
+          "name": "default_provider",
+          "doc": "Provider every request is sent to. Required.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "fallback_provider",
+          "doc": "Provider used when default_provider is unavailable.",
+          "value": {
+            "kind": "string"
+          }
+        }
+      ]
+    },
+    "StorageConfig": {
+      "name": "StorageConfig",
+      "doc": "Controls the sqlite event store: the record of requests the admin UI shows. Without a path nothing is recorded.",
+      "fields": [
+        {
+          "name": "path",
+          "doc": "The sqlite database file. Empty means nothing is recorded (requests still run).",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "capture_content",
+          "doc": "Also store prompt and response text (deduplicated), not just request metadata. Off by default: this is the one setting that writes conversation text to disk.",
+          "value": {
+            "kind": "bool"
+          }
+        },
+        {
+          "name": "content_ttl",
+          "doc": "How long captured content is kept, as a Go duration (\"168h\"; \"7d\" is not valid). Empty or \"0\" keeps it forever. Request metadata is kept regardless.",
+          "value": {
+            "kind": "string"
+          }
+        }
+      ]
+    },
+    "SystemPromptOptions": {
+      "name": "SystemPromptOptions",
+      "doc": "The config of a \"system_prompt\" guardrail.",
+      "fields": [
+        {
+          "name": "prompt",
+          "doc": "Text added to every request's system prompt.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "override",
+          "doc": "When true, prompt replaces the client's system prompt instead of being added to it.",
+          "value": {
+            "kind": "bool"
+          }
+        }
+      ]
+    },
+    "UnpinOptions": {
+      "name": "UnpinOptions",
+      "doc": "The config of an \"unpin\" guardrail: a marker in the last message clears the conversation's model pin so it is classified again.",
+      "fields": [
+        {
+          "name": "match",
+          "doc": "The marker text. Required.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "mode",
+          "doc": "How match is compared (default prefix).",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "strip",
+          "doc": "When true, the marker is removed from the message before it is sent.",
+          "value": {
+            "kind": "bool"
+          }
+        }
+      ]
+    }
+  }
+}

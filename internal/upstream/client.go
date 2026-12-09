@@ -192,6 +192,7 @@ func upstreamErrorFrom(provider string, httpResp *http.Response, body []byte) *a
 		e.RetryAfter = wait
 	} else {
 		e.AffordableTokens = affordableTokens(httpResp.StatusCode, body)
+		e.ContextOverflow = e.AffordableTokens == 0 && contextOverflow(httpResp.StatusCode, body)
 	}
 	return e
 }

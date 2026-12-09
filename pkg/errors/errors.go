@@ -161,6 +161,12 @@ type UpstreamError struct {
 	// OpenRouter reserves credit for the maximum reply up front, so a request
 	// with a lower max_tokens can succeed where this one was refused.
 	AffordableTokens int
+	// ContextOverflow marks the upstream's own "the prompt is longer than my
+	// context window" refusal (#98). Arbiter's estimate thought the request
+	// fit; the upstream disagreed. A routed request moves on to a candidate
+	// that may take it, and the client never sees the upstream's wording,
+	// which quotes a limit a client may adopt as the alias's window.
+	ContextOverflow bool
 }
 
 // NewUpstreamError creates a new upstream error.

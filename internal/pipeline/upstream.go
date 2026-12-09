@@ -112,6 +112,10 @@ const (
 	// upstream would accept (#96). The loop retries once with max_tokens
 	// lowered to it; see shrinkOutputCap.
 	actionShrinkOutput
+	// actionTooLong is the upstream refusing the prompt as longer than its
+	// context window (#98). A routed request moves on, as if the window check
+	// had skipped this candidate; an explicit one gets the upstream's answer.
+	actionTooLong
 )
 
 // Bounds on the #96 "can only afford N" retry. The margin leaves room for the
@@ -244,6 +248,9 @@ candidates:
 						return nil, nil, nil, types.Route{}, lastErr
 					}
 					continue candidates
+				case actionTooLong:
+					windowMisses = append(windowMisses, tooLongMiss(cand))
+					continue candidates
 				}
 			}
 
@@ -280,19 +287,43 @@ candidates:
 					return nil, nil, nil, types.Route{}, lastErr
 				}
 				continue candidates
+			case actionTooLong:
+				windowMisses = append(windowMisses, tooLongMiss(cand))
+				continue candidates
 			}
 		}
 	}
 
-	if lastErr == nil && len(windowMisses) > 0 {
-		return nil, nil, nil, types.Route{}, arbitererrors.NewContextWindowError(
+	if len(windowMisses) > 0 && (lastErr == nil || isContextOverflow(lastErr)) {
+		// Arbiter's own wording, never the upstream's (#98): an upstream's
+		// overflow message quotes that model's limit, and a client that
+		// parses it (Hermes does) saves it as the window of the alias it
+		// asked for, shrinking every later session. The upstream's text is
+		// kept as the cause, for the record and the logs.
+		werr := arbitererrors.NewContextWindowError(
 			"no available model can take this request: " + strings.Join(windowMisses, "; "))
+		werr.Cause = lastErr
+		return nil, nil, nil, types.Route{}, werr
 	}
 	if lastErr == nil {
 		// Every candidate was skipped as cooling down; surface that as a 429.
 		lastErr = arbitererrors.NewUpstreamError(route.Provider, http.StatusTooManyRequests, "all candidate providers are in cooldown", nil)
 	}
 	return nil, nil, nil, types.Route{}, lastErr
+}
+
+// tooLongMiss is the window-miss entry for a candidate whose upstream refused
+// the request as too long (#98). It quotes no number on purpose: see the
+// ContextWindowError construction in tryUpstream.
+func tooLongMiss(cand types.Route) string {
+	return fmt.Sprintf("%s/%s: the upstream refused it as longer than its context window", cand.Provider, cand.Model)
+}
+
+// isContextOverflow reports whether err is an upstream's context-overflow
+// refusal (#98).
+func isContextOverflow(err error) bool {
+	var ue *arbitererrors.UpstreamError
+	return errors.As(err, &ue) && ue.ContextOverflow
 }
 
 // windowMiss says why route's model cannot take req (#91), or "" when it can.
@@ -426,6 +457,13 @@ func (p *Pipeline) classifyUpstreamError(ctx context.Context, cand types.Route, 
 		return actionRetrySame
 	case ue.AffordableTokens > 0:
 		return actionShrinkOutput
+	case ue.ContextOverflow:
+		if cand.ExplicitModel {
+			// The client named the model, so the window it reports is that
+			// model's own: the upstream's answer is the right one to pass on.
+			return actionFailFast
+		}
+		return actionTooLong
 	default:
 		return actionFailFast
 	}

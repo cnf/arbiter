@@ -534,6 +534,22 @@ The client never learns which model answered. It compacts against the
 advertised window, so every request it sends up to that size must have
 somewhere to go. Keeping that true is up to the rules.
 
+#### When the upstream disagrees with the estimate
+
+Request size is estimated, and an upstream can still refuse a request as
+longer than its context window. For a routed request (anything but an
+explicit model name), Arbiter treats that like a window miss it did not
+catch: the next candidate is tried. If nothing is left, the client gets
+Arbiter's own 400 (`CONTEXT_WINDOW`), naming the models that refused but
+**quoting no token limit**. The upstream's text is kept in the record.
+
+This matters because some clients adopt a limit quoted in an overflow error
+as the model's window and save it. Hermes saves it under the alias it asked
+for (`auto@<base_url>` in `~/.hermes/context_length_cache.yaml`), so one
+small model's "maximum context length is 262144" would cut the alias's 1M
+to 256k for every later session. A request naming a model explicitly gets
+the upstream's own error, since that limit really is its model's.
+
 ## Routing on what a model can do
 
 A rule may demand that its **target** accept certain input modalities:

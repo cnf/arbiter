@@ -137,3 +137,67 @@ func TestAliasWindowAppliesToFallbacks(t *testing.T) {
 		t.Fatalf("calls = %v err = %v: the 200k fallback must not serve a 1M alias", fu.calls, err)
 	}
 }
+
+// overflowErr is an upstream refusing a prompt as longer than its window,
+// quoting its limit the way OpenAI-compatible upstreams do (#98).
+func overflowErr(provider string) error {
+	e := arbitererrors.NewUpstreamError(provider, 400, `{"error":{"message":"This model's maximum context length is 262144 tokens.","code":"context_length_exceeded"}}`, nil)
+	e.ContextOverflow = true
+	return e
+}
+
+// An upstream that refuses a routed request as too long is treated like a
+// window miss the estimate did not catch (#98): the next candidate is tried.
+func TestUpstreamOverflowMovesToNextCandidate(t *testing.T) {
+	fu := &fakeUpstream{sendErr: map[string]error{"primary": overflowErr("primary")}, resp: &types.NormalizedResponse{}}
+	p := windowPipeline(&recordingRouter{}, fu, "auto", nil, []string{"fallback1"})
+	if _, _, _, _, err := p.tryUpstream(context.Background(), primaryRoute(), &types.NormalizedRequest{Model: "auto"}); err != nil {
+		t.Fatalf("tryUpstream: %v", err)
+	}
+	if got := strings.Join(fu.calls, ","); got != "primary,fallback1" {
+		t.Errorf("calls = %s, want primary,fallback1", got)
+	}
+}
+
+// When nothing else can take it, the client gets Arbiter's own 400, which
+// quotes no limit: Hermes saves a quoted limit as the alias's window, so the
+// upstream's "maximum context length is 262144" must not reach it. The
+// upstream's text survives as the cause, for the record.
+func TestUpstreamOverflowNeverReachesTheClient(t *testing.T) {
+	fu := &fakeUpstream{sendErr: map[string]error{"primary": overflowErr("primary"), "fallback1": overflowErr("fallback1")}}
+	p := windowPipeline(&recordingRouter{}, fu, "auto", nil, []string{"fallback1"})
+	_, _, _, _, err := p.tryUpstream(context.Background(), primaryRoute(), &types.NormalizedRequest{Model: "auto"})
+	var w *arbitererrors.ContextWindowError
+	if !errors.As(err, &w) || arbitererrors.StatusFor(err) != 400 {
+		t.Fatalf("err = %v, want a 400 ContextWindowError", err)
+	}
+	if strings.Contains(w.Message, "262144") {
+		t.Errorf("client-facing message quotes the upstream's limit: %q", w.Message)
+	}
+	if !strings.Contains(w.Message, "primary/m-primary") || !strings.Contains(w.Message, "fallback1/m-fallback1") {
+		t.Errorf("message should name both refusing models: %q", w.Message)
+	}
+	if !strings.Contains(err.Error(), "262144") {
+		t.Errorf("the upstream's own text should survive in the recorded error: %v", err)
+	}
+	if got := upstreamFailureStatus(err); got != 400 {
+		t.Errorf("recorded status = %d, want 400", got)
+	}
+}
+
+// An explicit model is the client's own choice: its upstream's answer,
+// limit included, is the right one to pass on, and nothing is substituted.
+func TestUpstreamOverflowOnExplicitModelIsPassedThrough(t *testing.T) {
+	fu := &fakeUpstream{sendErr: map[string]error{"primary": overflowErr("primary")}, resp: &types.NormalizedResponse{}}
+	p := windowPipeline(&recordingRouter{}, fu, "m-primary", nil, []string{"fallback1"})
+	route := primaryRoute()
+	route.ExplicitModel = true
+	_, _, _, _, err := p.tryUpstream(context.Background(), route, &types.NormalizedRequest{Model: "m-primary"})
+	var w *arbitererrors.ContextWindowError
+	if errors.As(err, &w) || !isContextOverflow(err) {
+		t.Fatalf("err = %v, want the upstream's own overflow error", err)
+	}
+	if got := strings.Join(fu.calls, ","); got != "primary" {
+		t.Errorf("calls = %s, want primary only", got)
+	}
+}

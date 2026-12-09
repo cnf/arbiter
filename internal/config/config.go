@@ -16,6 +16,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -793,7 +794,10 @@ func Load(path string) (*Config, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(expanded))
 	dec.KnownFields(true)
 	if err := dec.Decode(&cfg); err != nil {
-		return nil, arbitererrors.NewConfigError(fmt.Sprintf("parsing %s", path), err)
+		// An unknown field is usually a valid key at the wrong indentation;
+		// say where it would be valid (#109).
+		msg := withIndentHint(fmt.Sprintf("parsing %s (%v)", path, err), expanded)
+		return nil, arbitererrors.NewConfigError(msg, nil)
 	}
 
 	cfg.normalizeEndpoints()
@@ -805,6 +809,12 @@ func Load(path string) (*Config, error) {
 	}
 
 	if err := cfg.Validate(); err != nil {
+		var ce *arbitererrors.ConfigError
+		if errors.As(err, &ce) && ce.Cause == nil {
+			if hinted := withIndentHint(ce.Message, expanded); hinted != ce.Message {
+				return nil, arbitererrors.NewConfigError(hinted, nil)
+			}
+		}
 		return nil, err
 	}
 

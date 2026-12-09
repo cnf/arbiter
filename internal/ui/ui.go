@@ -171,6 +171,9 @@ type RejectedConfig struct {
 	At      time.Time
 	Path    string
 	Message string
+	// Hint is the loader's indentation hint (#109), split out of Message so
+	// it can be shown on its own line; empty when there is none.
+	Hint string
 	// Line is the 1-based line the error is about, 0 when unknown.
 	Line int
 	// Snippet is a few lines of the file around Line, numbered.
@@ -189,6 +192,9 @@ type SnippetLine struct {
 // if unknown). A few lines around line become the snippet.
 func NewRejectedConfig(path string, raw []byte, msg string, line int) *RejectedConfig {
 	rc := &RejectedConfig{At: time.Now().UTC(), Path: path, Message: msg, Line: line}
+	if i := strings.Index(msg, " — `"); i >= 0 {
+		rc.Message, rc.Hint = msg[:i], strings.TrimSpace(msg[i+len(" — "):])
+	}
 	if line <= 0 || raw == nil {
 		return rc
 	}

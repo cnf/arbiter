@@ -17,6 +17,7 @@ stays available below, and is the fallback when annotation fails. */}}
       <span class="hint">{{.At.Format "2006-01-02 15:04:05"}} UTC · the config below is the one still serving</span>
     </div>
     <p class="rejected-msg">{{.Message}}</p>
+    {{with .Hint}}<p class="rejected-hint">→ {{.}}</p>{{end}}
     {{if .Snippet}}<pre class="rejected-snippet">{{range .Snippet}}<span class="{{if .Hit}}rejected-hit{{end}}">{{printf "%4d" .N}}  {{.Text}}</span>{{end}}</pre><p class="hint">{{.Path}}, line {{.Line}}. The line is a best guess from the message; the message is what the loader decided.</p>{{end}}
   </div>
   {{end}}

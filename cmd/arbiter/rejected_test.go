@@ -73,3 +73,36 @@ func configPage(t *testing.T, adminUI *ui.Handler) string {
 	adminUI.ConfigHandler(rec, httptest.NewRequest("GET", "/admin/ui/config", nil))
 	return rec.Body.String()
 }
+
+// A wrong-indentation key is shown with its hint on its own line (#109).
+func TestRejectedConfigShowsIndentHint(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "arbiter.yaml")
+	if err := os.WriteFile(path, []byte(validConfigA), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	logger := logging.NewStdoutLogger("error")
+	cfg, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := buildPipeline(cfg, logger, store.NoopWriter{}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := arbiterhttp.NewHandler(arbiterhttp.NewRuntime(p, configuredModels(cfg), ""), logger)
+	adminUI := ui.New(nil, logger)
+	adminUI.SetConfig(cfg)
+
+	// default_provider written next to type: instead of under config:.
+	bad := strings.Replace(validConfigA, "    type: \"simple\"\n", "    type: \"simple\"\n    default_provider: \"a\"\n", 1)
+	if err := os.WriteFile(path, []byte(bad), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := reload(context.Background(), path, h, logger, store.NoopWriter{}, nil, nil, adminUI, nil); err == nil {
+		t.Fatal("bad config reloaded")
+	}
+	page := configPage(t, adminUI)
+	if !strings.Contains(page, `class="rejected-hint"`) || !strings.Contains(page, "routers[0].config (type simple), one level deeper") {
+		t.Errorf("indent hint missing from the rejected card")
+	}
+}

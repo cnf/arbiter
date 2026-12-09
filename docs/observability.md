@@ -540,7 +540,11 @@ Provider notes:
   to disable the idle watchdog entirely.
 - Per-provider `retry_max` bounds how many times a 5xx from that provider is
   retried before falling through to the fallback list. It defaults to `0`,
-  which means *no* retries — set it explicitly to enable them.
+  which means *no* retries — set it explicitly to enable them. It also
+  bounds retries of an explicitly named model after a 429 (or a transient
+  402): each retry first waits out the provider's `Retry-After`, but only up to
+  `routing.max_retry_wait` (default 10s). A longer wait returns the 429 with
+  `Retry-After` to the client at once rather than holding the request.
 - Optional per-provider `cache_ttl` overrides `session_affinity.default_ttl`
   for conversations pinned to that provider (e.g. to match its prompt-cache
   expiry).

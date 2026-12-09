@@ -229,6 +229,33 @@ logging:
 	}
 }
 
+func TestLoadRoutingMaxRetryWait(t *testing.T) {
+	for value, wantErr := range map[string]bool{`"30s"`: false, `"0"`: false, `"soon"`: true, `"-1s"`: true} {
+		path := t.TempDir() + "/arbiter.yaml"
+		contents := `
+version: "1.0"
+providers:
+  provider:
+    type: "openai"
+    endpoint: "http://localhost:1234/v1"
+    models: ["test-model"]
+routers:
+  - name: "primary"
+    type: "simple"
+    config:
+      default_provider: "provider"
+routing:
+  max_retry_wait: ` + value + `
+`
+		if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+			t.Fatalf("write config: %v", err)
+		}
+		if _, err := Load(path); (err != nil) != wantErr {
+			t.Errorf("max_retry_wait %s: err = %v, want error %v", value, err, wantErr)
+		}
+	}
+}
+
 // TestSessionAffinityNoPinAcceptsAnAliasDeclaredKind proves no_pin validates
 // against request_kind values an alias declares, not just ones a classifier
 // declares — either source makes a kind real.

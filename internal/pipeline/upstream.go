@@ -211,7 +211,7 @@ candidates:
 					// error. Falling out of the attempt loop instead would advance
 					// to the next candidate, which is the substitution this action
 					// exists to prevent.
-					if attempt < maxAttempts {
+					if attempt < maxAttempts && p.waitOutCooldown(ctx, cand.Provider) {
 						continue
 					}
 					return nil, nil, nil, types.Route{}, lastErr
@@ -234,7 +234,7 @@ candidates:
 			case actionRetryThisProvider:
 				// See the streaming branch: exhausting the attempts must surface
 				// the error, not fall through to another provider.
-				if attempt < maxAttempts {
+				if attempt < maxAttempts && p.waitOutCooldown(ctx, cand.Provider) {
 					continue
 				}
 				return nil, nil, nil, types.Route{}, lastErr
@@ -398,6 +398,31 @@ func (p *Pipeline) fallbackRoutes(failed types.Route, req *types.NormalizedReque
 // onCooldown reports whether provider is in its 429 cooldown window.
 func (p *Pipeline) onCooldown(provider string) (time.Time, bool) {
 	return p.cooldowns.onCooldown(provider)
+}
+
+// waitOutCooldown sleeps until provider's cooldown ends, so a retry of an
+// explicit model lands after the wait the upstream asked for rather than
+// straight back into the same refusal. It returns false without sleeping when
+// the wait is longer than routing.max_retry_wait: holding the client's request
+// that long is worse than handing it the 429 + Retry-After to act on itself.
+// It also returns false if the request is cancelled while waiting.
+func (p *Pipeline) waitOutCooldown(ctx context.Context, provider string) bool {
+	until, cooling := p.onCooldown(provider)
+	if !cooling {
+		return true
+	}
+	wait := time.Until(until)
+	if wait > p.maxRetryWait {
+		return false
+	}
+	t := time.NewTimer(wait)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return true
+	case <-ctx.Done():
+		return false
+	}
 }
 
 // markCooldown extends a provider's cooldown to `until` (never shortens an

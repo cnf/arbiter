@@ -187,6 +187,10 @@ type RoutingConfig struct {
 	// provider fails with a retriable error (429/5xx). Each is tried once;
 	// providers in cooldown (from a recent 429's Retry-After) are skipped.
 	FallbackProviders []string `yaml:"fallback_providers,omitempty"`
+	// MaxRetryWait caps how long a retry of an explicit model waits for the
+	// provider's Retry-After before trying again (default 10s). A longer wait
+	// returns the 429 to the client at once. "0" never waits.
+	MaxRetryWait string `yaml:"max_retry_wait,omitempty"`
 }
 
 // ProviderConfig defines an upstream provider.
@@ -423,6 +427,12 @@ func (c *Config) Validate() error {
 	}
 	if len(c.Routers) == 0 {
 		return arbitererrors.NewConfigError("no routers configured", nil)
+	}
+
+	if c.Routing.MaxRetryWait != "" {
+		if d, err := time.ParseDuration(c.Routing.MaxRetryWait); err != nil || d < 0 {
+			return arbitererrors.NewConfigError(fmt.Sprintf("routing: invalid max_retry_wait %q", c.Routing.MaxRetryWait), err)
+		}
 	}
 
 	seenFallback := make(map[string]bool, len(c.Routing.FallbackProviders))

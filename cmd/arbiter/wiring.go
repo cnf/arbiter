@@ -134,6 +134,10 @@ func buildPipeline(cfg *config.Config, logger logging.Logger, writer store.Write
 	// Every event this pipeline records is stamped with the hash of the config
 	// that built it, so spend can be compared across config changes.
 	p.SetConfigEpoch(cfg.Epoch())
+	// Validated at load; unset keeps the pipeline's default.
+	if d, err := time.ParseDuration(cfg.Routing.MaxRetryWait); err == nil {
+		p.SetMaxRetryWait(d)
+	}
 	// Body capture is wiring-time policy, so it rides the same path as the
 	// epoch rather than joining the constructor's positional arguments.
 	p.SetCaptureContent(cfg.Storage.CaptureContent)

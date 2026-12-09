@@ -241,6 +241,13 @@ func NewPolicyRouter(name string, rules []PolicyRule, providerConfig map[string]
 // doc for why that distinction matters.
 func (pr *PolicyRouter) Route(ctx context.Context, req *types.NormalizedRequest, signals types.Signals) (types.Route, error) {
 	var shaping *types.ReasoningShaping
+	// sizeMisses are rules that matched the signals but whose target was too
+	// small for the request (#98). If routing then ends on a stop rule or on
+	// no match, it is reported as a context-window error, not as the stop or
+	// the miss: the signals did match a rule, so a "no route" answer would
+	// send the operator after a classifier problem that is not there, and
+	// the client would not know to compact.
+	var sizeMisses []string
 	for i, rule := range pr.rules {
 		if !rule.When.Matches(signals) {
 			continue
@@ -252,6 +259,9 @@ func (pr *PolicyRouter) Route(ctx context.Context, req *types.NormalizedRequest,
 		}
 
 		if rule.Stop != nil {
+			if len(sizeMisses) > 0 {
+				return types.Route{}, sizeMissError(sizeMisses)
+			}
 			return types.Route{}, arbitererrors.NewStopError(rule.Stop.StatusCode, rule.Stop.Message)
 		}
 
@@ -270,7 +280,8 @@ func (pr *PolicyRouter) Route(ctx context.Context, req *types.NormalizedRequest,
 		// Same for size (#91): a target whose context window cannot take this
 		// request, or cannot back the window the client's alias promises, is
 		// skipped so the next rule can name a bigger model.
-		if pr.windowMiss(req, route) != "" {
+		if why := pr.windowMiss(req, route); why != "" {
+			sizeMisses = append(sizeMisses, fmt.Sprintf("rule %d (%s) -> %s/%s: %s", i, rule.When, route.Provider, route.Model, why))
 			continue
 		}
 
@@ -278,11 +289,23 @@ func (pr *PolicyRouter) Route(ctx context.Context, req *types.NormalizedRequest,
 		return route, nil
 	}
 
+	if len(sizeMisses) > 0 {
+		return types.Route{}, sizeMissError(sizeMisses)
+	}
 	miss := fmt.Errorf("router %q: no rule matched signals (%s)", pr.name, signalsDescription(signals))
 	if shaping != nil {
 		return types.Route{}, &ShapedMissError{Shaping: shaping, Err: miss}
 	}
 	return types.Route{}, miss
+}
+
+// sizeMissError reports rules that matched but were skipped for size (#98).
+// Its wording is Arbiter's own: Hermes's error parser does not read a window
+// out of it (see the ContextWindowError in the pipeline's tryUpstream).
+func sizeMissError(misses []string) *arbitererrors.ContextWindowError {
+	return arbitererrors.NewContextWindowError(
+		"a routing rule matched, but its model cannot take this request; compact the conversation, or route these requests to a bigger model: " +
+			strings.Join(misses, "; "))
 }
 
 // ruleName is how a rule is named in the record and the UI.

@@ -108,7 +108,8 @@ func (p *Pipeline) resolveRoute(ctx context.Context, req *types.NormalizedReques
 		// through unwrapped so writeArbiterError (internal/http) and the
 		// event-store status mapping below can both see the real type.
 		var stopErr *arbitererrors.StopError
-		if errors.As(err, &stopErr) {
+		var windowErr *arbitererrors.ContextWindowError
+		if errors.As(err, &stopErr) || errors.As(err, &windowErr) {
 			return types.Route{}, sig, err
 		}
 		return types.Route{}, sig, arbitererrors.NewRoutingError("route request", err)

@@ -2,9 +2,11 @@ package router
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
+	arbitererrors "github.com/cnf/arbiter/pkg/errors"
 	"github.com/cnf/arbiter/pkg/types"
 )
 
@@ -119,5 +121,69 @@ func TestWindowFit(t *testing.T) {
 		if got := types.WindowFit(tc.maxIn, tc.estimate, tc.declared) == ""; got != tc.fits {
 			t.Errorf("%s: fits = %v, want %v", tc.name, got, tc.fits)
 		}
+	}
+}
+
+// A rule that matched but was skipped for size, followed by a stop catch-all,
+// is a context-window error, not the stop (#98): the operator's "no route"
+// refusal is for requests no rule matches, and the client must learn to
+// compact, which a 406 does not tell it.
+func TestSizeMissBeforeStopIsAWindowError(t *testing.T) {
+	rules := []PolicyRule{
+		{When: PolicyCondition{Domain: "code"}, Provider: "small"},
+		{When: PolicyCondition{}, Stop: &StopTarget{StatusCode: 406, Message: "No route found"}},
+	}
+	cat := windowCatalog{"small/m": 1000}
+	pr := NewPolicyRouter("test", rules, windowProviders(), windowResolver(1_000_000), cat)
+
+	_, err := pr.Route(context.Background(), sizedReq("auto", 5000), types.Signals{Domain: "code"})
+	var w *arbitererrors.ContextWindowError
+	if !errors.As(err, &w) {
+		t.Fatalf("err = %v, want a ContextWindowError", err)
+	}
+	if !strings.Contains(w.Message, "small/m") || !strings.Contains(w.Message, `domain="code"`) {
+		t.Errorf("message should name the rule and model it skipped: %q", w.Message)
+	}
+
+	// No rule matched on signals: the stop still answers.
+	_, err = pr.Route(context.Background(), sizedReq("auto", 5000), types.Signals{Domain: "chat"})
+	var stop *arbitererrors.StopError
+	if !errors.As(err, &stop) || stop.StatusCode != 406 {
+		t.Errorf("unmatched domain: err = %v, want the 406 stop", err)
+	}
+
+	// The request fits: routed as usual.
+	if r, err := pr.Route(context.Background(), sizedReq("auto", 500), types.Signals{Domain: "code"}); err != nil || r.Provider != "small" {
+		t.Errorf("small request: route = %v err = %v, want small", r.Provider, err)
+	}
+}
+
+// Without a stop, a size miss replaces the plain "no rule matched".
+func TestSizeMissWithoutStopIsAWindowError(t *testing.T) {
+	rules := []PolicyRule{{When: PolicyCondition{}, Provider: "small"}}
+	pr := NewPolicyRouter("test", rules, windowProviders(), windowResolver(1_000_000), windowCatalog{"small/m": 1000})
+	_, err := pr.Route(context.Background(), sizedReq("auto", 5000), types.Signals{})
+	var w *arbitererrors.ContextWindowError
+	if !errors.As(err, &w) {
+		t.Fatalf("err = %v, want a ContextWindowError", err)
+	}
+}
+
+// A later router in a chain may still route a size miss; only when none
+// does is the window error the answer, over the last router's plain miss.
+func TestChainPrefersAWindowErrorOverAPlainMiss(t *testing.T) {
+	sized := NewPolicyRouter("sized", []PolicyRule{{When: PolicyCondition{}, Provider: "small"}}, windowProviders(), windowResolver(1_000_000), windowCatalog{"small/m": 1000})
+	none := NewPolicyRouter("none", []PolicyRule{{When: PolicyCondition{Domain: "never"}, Provider: "big"}}, windowProviders(), windowResolver(1_000_000), nil)
+
+	_, err := NewChainedRouter("chain", []Router{sized, none}).Route(context.Background(), sizedReq("auto", 5000), types.Signals{})
+	var w *arbitererrors.ContextWindowError
+	if !errors.As(err, &w) {
+		t.Fatalf("err = %v, want the first router's ContextWindowError", err)
+	}
+
+	fallback := NewSimpleRouter("simple", "big", "", windowProviders())
+	r, err := NewChainedRouter("chain", []Router{sized, fallback}).Route(context.Background(), sizedReq("auto", 5000), types.Signals{})
+	if err != nil || r.Provider != "big" {
+		t.Errorf("route = %v err = %v, want the later router's big", r.Provider, err)
 	}
 }

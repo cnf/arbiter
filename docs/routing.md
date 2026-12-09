@@ -534,6 +534,18 @@ The client never learns which model answered. It compacts against the
 advertised window, so every request it sends up to that size must have
 somewhere to go. Keeping that true is up to the rules.
 
+#### Too big for the rule that matched
+
+When a rule matches the request's signals but its model is too small, the
+rule is skipped and matching continues. If routing then ends on a `stop`
+rule (a `when: {}` refusal at the end, say) or on no match at all, the
+answer is a 400 `CONTEXT_WINDOW`, not the stop's refusal or "no rule
+matched". The message names each matching rule and the model that was too
+small. So a refusing catch-all still only answers requests no rule matches,
+and you can keep using it to spot missing domains. A client that hits the
+window error compacts. A later router in a chain may still route the
+request; the window error is the answer only when none does.
+
 #### When the upstream disagrees with the estimate
 
 Request size is estimated, and an upstream can still refuse a request as

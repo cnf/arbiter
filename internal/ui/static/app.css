@@ -1505,3 +1505,24 @@ footer.appfoot .viewconfig:hover { color: var(--text-dim); text-decoration: unde
 .cflow-warn { color: var(--warn); font-size: 12px; margin: 0 0 10px; }
 .cfg-line.cfg-flash { animation: cfgflash 1.2s ease-out; }
 @keyframes cfgflash { from { background: var(--primary); } to { background: transparent; } }
+
+/* ---- dry run (#106) ---- */
+.dryrun-card { margin-bottom: 18px; }
+.dryrun { font-size: 12px; color: var(--text-dim); }
+.dryrun-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; }
+.dryrun-wide { grid-column: 1 / -1; }
+.dryrun label { display: flex; flex-direction: column; gap: 4px; }
+.dryrun input:not([type=checkbox]), .dryrun textarea, .dryrun select {
+  background: var(--bg); color: var(--text); border: 1px solid var(--border);
+  border-radius: var(--radius-sm); padding: 5px 8px; font: 12px var(--mono); }
+.dryrun-checks { display: flex; gap: 18px; }
+.dryrun-checks label { flex-direction: row; align-items: center; }
+.dryrun-supplied { border: 1px solid var(--border-soft); border-radius: var(--radius-md);
+  margin: 12px 0; padding: 8px 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; }
+.dryrun-supplied legend { color: var(--text-faint); font-size: 11px; padding: 0 4px; }
+.dryrun button[type=submit] { margin-top: 12px; background: var(--primary); color: var(--on-primary);
+  border: 0; border-radius: var(--radius-sm); padding: 6px 16px; font: 600 12px var(--sans); cursor: pointer; }
+.dryrun-result { margin-top: 16px; }
+.dryrun-skip { opacity: 0.5; }
+.dryrun-route { font-size: 14px; color: var(--ok); margin: 0; }
+.dryrun-stop, .dryrun-err { color: var(--err); }

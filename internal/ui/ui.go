@@ -84,6 +84,10 @@ type Handler struct {
 	// quota feeds the Overview's quota card (#90); nil hides it.
 	quota QuotaSource
 
+	// tracer runs a dry run of a request against the live config (#106);
+	// nil hides the dry-run form.
+	tracer TraceFunc
+
 	// cfg is the live config, shown read-only by the config page (#77 phase
 	// 1). Same reasoning as captureContent: it is written once at wiring
 	// time and again on every reload, and read concurrently by request
@@ -153,6 +157,13 @@ type QuotaSource interface {
 // default) hides the quota card.
 func (h *Handler) SetQuota(q QuotaSource) {
 	h.quota = q
+}
+
+// SetTracer installs the dry-run function (#106). Called once at wiring
+// time; it builds from whatever config is live when it runs, so a reload
+// needs no second call. nil (the default) hides the dry-run form.
+func (h *Handler) SetTracer(t TraceFunc) {
+	h.tracer = t
 }
 
 // versionOf hashes the whole embedded tree. Hashing everything rather than per

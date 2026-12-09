@@ -34,6 +34,8 @@ type configView struct {
 	Nodes []cfgNode
 	// Flow is the configured pipeline as a request sees it (#104).
 	Flow flowView
+	// DryRun is the empty dry-run form (#106); nil when no tracer is wired.
+	DryRun *dryRunView
 }
 
 // ConfigHandler handles GET /admin/ui/config: a read-only rendition of the
@@ -64,6 +66,9 @@ func (h *Handler) ConfigHandler(w http.ResponseWriter, r *http.Request) {
 	view.YAML = string(raw)
 	view.Epoch = shortEpoch(cfg.Epoch())
 	view.Flow = buildFlow(cfg)
+	if h.tracer != nil {
+		view.DryRun = &dryRunView{Form: dryRunForm{Supplied: suppliedQuestions(cfg, nil)}, Models: modelChoices(cfg)}
+	}
 	if ref, err := configref.Load(); err == nil {
 		view.Nodes = annotateConfig(view.YAML, ref)
 	}

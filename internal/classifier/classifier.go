@@ -368,6 +368,29 @@ func estimateTokens(req *types.NormalizedRequest) int {
 type MergedClassifier struct {
 	name        string
 	classifiers []Classifier
+
+	// observe, when set, is told what each classifier did (see Observe).
+	observe func(MergeStep)
+}
+
+// MergeStep is what one classifier did during a merge: Index is its position
+// in declared order, Skipped is true when only_if_unset skipped it, and Signals
+// is its own output (zero when skipped). Classifiers after a decisive hit are
+// not reported at all: they never ran.
+type MergeStep struct {
+	Index   int
+	Skipped bool
+	Signals types.Signals
+	// Decisive is true when this classifier's decisive matcher hit and ended
+	// the merge.
+	Decisive bool
+}
+
+// Observe registers fn to be told what each classifier did. Used by the
+// dry-run (#106) to show the merge step by step; the request path never sets
+// it.
+func (mc *MergedClassifier) Observe(fn func(MergeStep)) {
+	mc.observe = fn
 }
 
 // NewMergedClassifier creates a classifier that merges multiple classifiers.
@@ -508,13 +531,16 @@ func (mc *MergedClassifier) Classify(ctx context.Context, req *types.NormalizedR
 	tagSeen := make(map[string]bool)
 	sawAxisConfidence := false
 
-	for _, c := range mc.classifiers {
+	for i, c := range mc.classifiers {
 		// A gated classifier (only_if_unset) is skipped entirely — no call,
 		// no cost — when every axis it fills is already set by an earlier
 		// classifier. Checked before Classify so a skip leaves no trace: no
 		// signal, no ClassifierCalls entry, no record that it almost ran.
 		if g, ok := c.(onlyIfUnsetClassifier); ok && g.gated() {
 			if axesAllSet(g.gateAxes(), &merged, axisConfidence) {
+				if mc.observe != nil {
+					mc.observe(MergeStep{Index: i, Skipped: true})
+				}
 				continue
 			}
 		}
@@ -576,7 +602,14 @@ func (mc *MergedClassifier) Classify(ctx context.Context, req *types.NormalizedR
 		// behind it exactly like any other miss, or one title-gen rule would
 		// switch off classification for every request that is not a title
 		// generation.
+		decisive := false
 		if d, ok := c.(decisiveMatcher); ok && d.DecisiveMatch(req) {
+			decisive = true
+		}
+		if mc.observe != nil {
+			mc.observe(MergeStep{Index: i, Signals: sig, Decisive: decisive})
+		}
+		if decisive {
 			break
 		}
 	}

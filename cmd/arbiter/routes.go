@@ -100,6 +100,9 @@ func newRouter(handler *arbiterhttp.Handler, admin *arbiterhttp.AdminHandler, st
 	// config. Does not depend on the event store, unlike every other page
 	// here, so it is reachable even with storage.path unset.
 	r.HandleFunc("/admin/ui/config", arbiterhttp.Gate(forwardAuthHeader, adminUI.ConfigHandler)).Methods("GET")
+	// The config page's dry-run form (#106): POST traces a request against the
+	// live config without sending it anywhere.
+	r.HandleFunc("/admin/ui/config/dryrun", arbiterhttp.Gate(forwardAuthHeader, adminUI.DryRunHandler)).Methods("GET", "POST")
 
 	// Discovery: the blocks that recur across requests, and the drill-down from
 	// one block to the requests containing it. The block page takes ?hash= rather

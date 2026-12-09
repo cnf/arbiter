@@ -555,5 +555,8 @@ func (p *Pipeline) classify(ctx context.Context, req *types.NormalizedRequest) (
 		return types.Signals{}, nil
 	}
 	merged := classifier.NewMergedClassifier("pipeline", p.classifiers)
+	if p.classifyObserver != nil {
+		merged.Observe(p.classifyObserver)
+	}
 	return merged.Classify(ctx, req)
 }

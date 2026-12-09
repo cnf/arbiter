@@ -11,6 +11,7 @@ stays available below, and is the fallback when annotation fails. */}}
   <p class="empty">no config loaded yet</p>
   {{else}}
   {{template "config-flow" .Flow}}
+  {{with .DryRun}}{{template "dryrun-card" .}}{{end}}
   <div class="card config-card">
     <div class="flow-head">
       <h2>live config</h2>
@@ -127,4 +128,74 @@ below to it. */}}
     {{end}}
   </ol>
 </div>
+{{end}}
+
+{{/* dryrun-card (#106): try a request against the live config. The form
+posts with htmx and swaps #dryrun-body; nothing is sent upstream. */}}
+{{define "dryrun-card"}}
+<div class="card config-card dryrun-card">
+  <div class="flow-head">
+    <h2>try a request</h2>
+    <span class="hint">runs the live config's real routing code · nothing is sent upstream or recorded</span>
+  </div>
+  {{template "dryrun-body" .}}
+</div>
+{{end}}
+
+{{define "dryrun-body"}}
+<form id="dryrun-body" class="dryrun" hx-post="/admin/ui/config/dryrun" hx-target="this" hx-swap="outerHTML">
+  <div class="dryrun-grid">
+    <label>model the client asks for
+      <input name="model" list="dryrunModels" value="{{.Form.Model}}" placeholder="an alias or model name; empty = none">
+      <datalist id="dryrunModels">{{range .Models}}<option value="{{.}}">{{end}}</datalist>
+    </label>
+    <label>reasoning effort the client sends
+      <input name="effort" value="{{.Form.Effort}}" placeholder="e.g. high; empty = none">
+    </label>
+    <label class="dryrun-wide">system prompt
+      <textarea name="system" rows="2" placeholder="the client's system prompt (classifiers can match on it)">{{.Form.System}}</textarea>
+    </label>
+    <label class="dryrun-wide">user message
+      <textarea name="user" rows="3" placeholder="what the user typed">{{.Form.User}}</textarea>
+    </label>
+    <div class="dryrun-wide dryrun-checks">
+      <label><input type="checkbox" name="tools" {{if .Form.Tools}}checked{{end}}> request offers tools</label>
+      <label><input type="checkbox" name="image" {{if .Form.Image}}checked{{end}}> request carries an image</label>
+    </div>
+  </div>
+  {{if .Form.Supplied}}
+  <fieldset class="dryrun-supplied">
+    <legend>model-backed classifiers: pick their answer (no model is called)</legend>
+    {{range .Form.Supplied}}
+    <label>{{.Classifier}} → <b>{{.Axis}}</b>
+      <select name="{{.Field}}">
+        <option value="">use its fallback (as when its call fails)</option>
+        {{$p := .Picked}}{{range .Options}}<option value="{{.}}"{{if eq . $p}} selected{{end}}>{{.}}</option>{{end}}
+        <option value="(none fits)"{{if eq $p "(none fits)"}} selected{{end}}>none fits (→ unmatched)</option>
+      </select>
+    </label>
+    {{end}}
+  </fieldset>
+  {{end}}
+  <button type="submit">trace</button>
+  {{with .Result}}
+  <div class="dryrun-result">
+    <ol class="cflow">
+      {{range .Steps}}<li class="cflow-step{{if .Skip}} dryrun-skip{{end}}"><div class="cflow-title">guardrail <b>{{.Name}}</b></div><p>{{.Result}}</p></li>{{end}}
+      <li class="cflow-step"><div class="cflow-title">classification</div>
+        {{if .Classified}}
+        <table class="cflow-names">{{range .Classifiers}}<tr class="{{if .Skipped}}dryrun-skip{{end}}"><td class="cflow-name">{{.Name}} <span class="cflow-type">{{.Type}}</span>{{if .Supplied}} <span class="cflow-kind">supplied</span>{{end}}</td><td>{{.Result}}{{if .Decisive}} <span class="cflow-sub">· decisive, classification stops here</span>{{end}}</td></tr>{{end}}</table>
+        {{else}}<p class="cflow-sub">not classified: the model name decides the route directly (a pinned or group alias).</p>{{end}}
+        {{if and .ByName .Classified}}<p class="cflow-sub">the model name decides the route directly; these labels are recorded with the request, but no rule is consulted.</p>{{end}}
+        {{if .Signals}}<p>labels: {{range $i, $s := .Signals}}{{if $i}} · {{end}}<code>{{$s}}</code>{{end}}</p>{{end}}
+      </li>
+      <li class="cflow-step"><div class="cflow-title">result</div>
+        {{if .Error}}<p class="{{if .Stop}}dryrun-stop{{else}}dryrun-err{{end}}">{{if .Stop}}refused by a rule: {{else}}fails: {{end}}{{.Error}}</p>
+        {{else}}<p class="dryrun-route">→ <b>{{.Route}}</b></p><p class="cflow-sub">{{.Rationale}}</p>
+        {{if .Fallbacks}}<p class="cflow-sub">if it fails: {{range $i, $f := .Fallbacks}}{{if $i}}, {{end}}{{$f}}{{end}}, then routing.fallback_providers</p>{{end}}{{end}}
+      </li>
+    </ol>
+  </div>
+  {{end}}
+</form>
 {{end}}

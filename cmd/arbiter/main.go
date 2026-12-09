@@ -113,6 +113,9 @@ func main() {
 	// See config.go's cfg field: the config page needs its own copy of the
 	// live config, same reasoning and same call sites as SetCaptureContent.
 	adminUI.SetConfig(cfg)
+	// The config page's dry-run form (#106) builds its own isolated pipeline
+	// from whatever config is live when it runs; see dryRun.
+	adminUI.SetTracer(dryRun)
 	// Quota windows (#90): polled from each provider's quota source (only
 	// ever a local proxy's memory, never the upstream itself).
 	quotas := newQuotaTracker(logger)

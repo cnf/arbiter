@@ -32,6 +32,8 @@ type configView struct {
 	NoConfig bool
 	// Nodes is the annotated rendering (#103); nil falls back to YAML only.
 	Nodes []cfgNode
+	// Flow is the configured pipeline as a request sees it (#104).
+	Flow flowView
 }
 
 // ConfigHandler handles GET /admin/ui/config: a read-only rendition of the
@@ -61,6 +63,7 @@ func (h *Handler) ConfigHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	view.YAML = string(raw)
 	view.Epoch = shortEpoch(cfg.Epoch())
+	view.Flow = buildFlow(cfg)
 	if ref, err := configref.Load(); err == nil {
 		view.Nodes = annotateConfig(view.YAML, ref)
 	}

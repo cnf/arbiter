@@ -10,6 +10,7 @@ stays available below, and is the fallback when annotation fails. */}}
   {{if .NoConfig}}
   <p class="empty">no config loaded yet</p>
   {{else}}
+  {{template "config-flow" .Flow}}
   <div class="card config-card">
     <div class="flow-head">
       <h2>live config</h2>
@@ -62,3 +63,68 @@ so template indentation would render as an extra blank line. */ -}}
 {{- if and .Doc .Key}}<div class="cfg-doc{{if .Unset}} cfg-unset{{end}}"><span class="cfg-ind">{{.Indent}}{{if .Dash}}  {{end}}</span><span class="cfg-doc-text"># {{.Doc}}</span></div>{{end -}}
 <div class="cfg-line{{if .Unset}} cfg-unset{{end}}{{if not .Known}} cfg-unknown{{end}}" data-path="{{.Path}}" data-type="{{.Type}}" data-doc="{{.Doc}}"><span class="cfg-ind">{{.Indent}}</span>{{if .Dash}}<span class="cfg-dash">- </span>{{end}}{{if .Key}}<span class="cfg-key">{{.Key}}</span><span class="cfg-colon">:</span>{{if .Value}} {{end}}{{end}}{{if .Value}}<span class="{{.ValueClass}}">{{.Value}}</span>{{end}}</div>
 {{- end}}
+
+{{/* config-flow (#104): the pipeline a request goes through, in the order the
+pipeline runs it, derived from the live config. Each step names the YAML
+section it comes from (data-jump), so a click scrolls the annotated view
+below to it. */}}
+{{define "config-flow"}}
+<div class="card config-card flow-card">
+  <div class="flow-head">
+    <h2>what this config does</h2>
+    <span class="hint">a request goes top to bottom · click a step to find it in the config below</span>
+  </div>
+  {{range .Warnings}}<p class="cflow-warn">⚠ {{.}}</p>{{end}}
+  <ol class="cflow">
+    {{if .Pre}}
+    <li class="cflow-step">
+      <div class="cflow-title" data-jump="guardrails">pre guardrails <span class="cflow-sub">every request, in order</span></div>
+      <ul>{{range .Pre}}<li><b>{{.Name}}</b> <span class="cflow-type">{{.Type}}</span> {{.Summary}}{{with .Pattern}} <code class="cflow-pat">{{.}}</code>{{end}}</li>{{end}}</ul>
+    </li>
+    {{end}}
+    <li class="cflow-step">
+      <div class="cflow-title" data-jump="aliases">the model the client asks for</div>
+      <table class="cflow-names">
+        {{range .Names}}<tr><td class="cflow-name">{{.Name}}</td><td><span class="cflow-kind cflow-kind-{{.Kind}}">{{.Kind}}</span></td><td>{{.Effect}}{{with .Kinds}} <span class="cflow-sub">· marks it {{.}}</span>{{end}}</td></tr>{{end}}
+      </table>
+      <p class="cflow-sub">A real model name or a pinned/group alias skips classification and rules. Any other name is routed by the steps below.</p>
+    </li>
+    <li class="cflow-step">
+      <div class="cflow-title" data-jump="session_affinity">conversation pin</div>
+      <p>Turn 2 onwards of a conversation (by <code>{{.Affinity.Header}}</code>, or derived from the conversation) goes where turn 1 went, unused pins expire after {{.Affinity.TTL}}.{{if .Affinity.NoPin}} Never pinned: {{range $i, $k := .Affinity.NoPin}}{{if $i}}, {{end}}<b>{{$k}}</b>{{end}}.{{end}}</p>
+    </li>
+    <li class="cflow-step">
+      <div class="cflow-title" data-jump="classifiers">classifiers <span class="cflow-sub">label the request, in order</span></div>
+      {{if .Classifiers}}
+      <table class="cflow-names">
+        <tr class="cflow-th"><td>name</td><td>fills</td><td>can produce</td><td></td></tr>
+        {{range .Classifiers}}<tr><td class="cflow-name">{{.Name}} <span class="cflow-type">{{.Type}}</span></td><td><b>{{.Axis}}</b></td><td>{{if eq .Axis "per question"}}{{range .Produces}}<div class="cflow-val">{{.}}</div>{{end}}{{else}}{{range $i, $p := .Produces}}{{if $i}}, {{end}}<span class="cflow-val">{{$p}}</span>{{end}}{{end}}</td><td class="cflow-sub cflow-notes">{{range $i, $n := .Notes}}{{if $i}} · {{end}}{{$n}}{{end}}</td></tr>{{end}}
+      </table>
+      {{else}}<p class="cflow-sub">none: every axis stays empty, so only rules without conditions can match.</p>{{end}}
+    </li>
+    <li class="cflow-step">
+      <div class="cflow-title" data-jump="routers">routers <span class="cflow-sub">first one to pick a route wins</span></div>
+      {{range .Routers}}
+      <div class="cflow-router"><b>{{.Name}}</b> <span class="cflow-type">{{.Type}}</span>
+        {{if .Default}}<span>→ everything goes to <b>{{.Default}}</b></span>{{end}}
+        {{if .Rules}}
+        <table class="cflow-rules">
+          {{range .Rules}}<tr class="{{if .Shadowed}}cflow-shadowed{{end}}{{if .Stop}} cflow-stop{{end}}"><td class="cflow-idx">{{.Index}}</td><td>if {{.When}}</td><td>→ {{.Target}}{{with .Set}} <span class="cflow-set">set {{.}}</span>{{end}}{{if .Shadowed}} <span class="cflow-sub">(never reached)</span>{{end}}</td></tr>{{end}}
+        </table>
+        {{end}}
+      </div>
+      {{end}}
+    </li>
+    <li class="cflow-step">
+      <div class="cflow-title" data-jump="routing">if the provider fails</div>
+      <p>Retryable errors (429/5xx) try {{if .Fallbacks}}{{range $i, $f := .Fallbacks}}{{if $i}}, then {{end}}<b>{{$f}}</b>{{end}}{{else}}no fallback providers{{end}}. A named model waits up to {{.MaxRetry}} for Retry-After.</p>
+    </li>
+    {{if .Post}}
+    <li class="cflow-step">
+      <div class="cflow-title" data-jump="guardrails">post guardrails <span class="cflow-sub">every response</span></div>
+      <ul>{{range .Post}}<li><b>{{.Name}}</b> <span class="cflow-type">{{.Type}}</span> {{.Summary}}{{with .Pattern}} <code class="cflow-pat">{{.}}</code>{{end}}</li>{{end}}</ul>
+    </li>
+    {{end}}
+  </ol>
+</div>
+{{end}}

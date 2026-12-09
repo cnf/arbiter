@@ -35,7 +35,12 @@
       line.classList.add("cfg-current");
     }
 
+    // After a jump the tree scrolls under a still pointer, which fires
+    // mouseover on whatever passes under it; ignore that briefly so the
+    // panel keeps showing the jump target.
+    var holdUntil = 0;
     tree.addEventListener("mouseover", function (e) {
+      if (Date.now() < holdUntil) { return; }
       var line = e.target.closest(".cfg-line");
       if (line) { show(line); }
     });
@@ -67,6 +72,28 @@
       box.addEventListener("change", apply);
       apply();
     }
+    // Flow steps (#104) jump to their section of the annotated config.
+    document.addEventListener("click", function (e) {
+      var step = e.target.closest("[data-jump]");
+      if (!step) { return; }
+      var line = tree.querySelector('.cfg-line[data-path="' + step.dataset.jump + '"]');
+      if (!line) { return; }
+      if (line.classList.contains("cfg-unset")) {
+        // The section is not in the config: show the unset options so the
+        // jump lands on its (empty) entry and its description.
+        var box = root.querySelector("#cfgUnset") || document.getElementById("cfgUnset");
+        if (box && !box.checked) { box.checked = true; box.dispatchEvent(new Event("change")); }
+      }
+      var block = line.closest("details");
+      if (block) { block.open = true; }
+      line.scrollIntoView({ block: "center", behavior: "smooth" });
+      line.classList.remove("cfg-flash");
+      void line.offsetWidth;
+      line.classList.add("cfg-flash");
+      holdUntil = Date.now() + 1500;
+      show(line);
+    });
+
     toggle("cfgExplain", "cfg-explain");
     toggle("cfgUnset", "cfg-show-unset");
   }

@@ -18,6 +18,7 @@ import (
 	"io/fs"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -96,6 +97,11 @@ type Handler struct {
 	// call) means the page has nothing to show yet.
 	cfg atomic.Pointer[config.Config]
 
+	// rejected is the last config load that failed (#107): shown as a banner
+	// on every page and in detail on the config page, until a load succeeds.
+	// Same concurrency as cfg: written by a reload, read by every render.
+	rejected atomic.Pointer[RejectedConfig]
+
 	// discoveryCache holds the Discovery ledger's expensive query result
 	// per parameter combination — see discovery.go's discoveryCache doc
 	// comment for why a TTL cache is the right shape here.
@@ -157,6 +163,48 @@ type QuotaSource interface {
 // default) hides the quota card.
 func (h *Handler) SetQuota(q QuotaSource) {
 	h.quota = q
+}
+
+// RejectedConfig is a config load that failed (#107): the previous config
+// keeps serving, and this says why the new one did not.
+type RejectedConfig struct {
+	At      time.Time
+	Path    string
+	Message string
+	// Line is the 1-based line the error is about, 0 when unknown.
+	Line int
+	// Snippet is a few lines of the file around Line, numbered.
+	Snippet []SnippetLine
+}
+
+// SnippetLine is one numbered line of a rejected config.
+type SnippetLine struct {
+	N    int
+	Text string
+	Hit  bool
+}
+
+// NewRejectedConfig describes a failed load of the config at path: raw is
+// the file as read (nil if it could not be read), line the located line (0
+// if unknown). A few lines around line become the snippet.
+func NewRejectedConfig(path string, raw []byte, msg string, line int) *RejectedConfig {
+	rc := &RejectedConfig{At: time.Now().UTC(), Path: path, Message: msg, Line: line}
+	if line <= 0 || raw == nil {
+		return rc
+	}
+	lines := strings.Split(string(raw), "\n")
+	for n := line - 3; n <= line+3; n++ {
+		if n < 1 || n > len(lines) {
+			continue
+		}
+		rc.Snippet = append(rc.Snippet, SnippetLine{N: n, Text: lines[n-1], Hit: n == line})
+	}
+	return rc
+}
+
+// SetRejected records (or, with nil, clears) a failed config load.
+func (h *Handler) SetRejected(r *RejectedConfig) {
+	h.rejected.Store(r)
 }
 
 // SetTracer installs the dry-run function (#106). Called once at wiring
@@ -361,7 +409,9 @@ type viewBase struct {
 	Version             string
 	StoreDisabled       bool
 	StoreDisabledReason string
-	Now                 time.Time
+	// Rejected is the last failed config load, if any (#107).
+	Rejected *RejectedConfig
+	Now      time.Time
 }
 
 // navItem is one entry in the header navigation.
@@ -420,6 +470,7 @@ func (h *Handler) base(ctx context.Context, active string) viewBase {
 			{Name: "Discovery", Href: "/admin/ui/content/repeated", Stat: discoveryStat, Unit: "new", ErrVal: discoveryErrVal},
 		},
 		Active:        active,
+		Rejected:      h.rejected.Load(),
 		AssetVersion:  h.assetVersion,
 		Version:       h.version,
 		Now:           time.Now().UTC(),

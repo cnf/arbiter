@@ -37,6 +37,7 @@
     </div>
   </header>
   {{if .StoreDisabled}}<p class="banner">{{.StoreDisabledReason}}</p>{{end}}
+  {{with .Rejected}}<p class="banner banner-err">the last config change was rejected{{if .Line}} (line {{.Line}}){{end}}; the previous config is still serving · <a href="/admin/ui/config#rejected">see why</a></p>{{end}}
   {{template "content" .}}
   <footer class="appfoot">
     <a class="viewconfig" href="/admin/ui/config">view config</a>

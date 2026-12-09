@@ -1526,3 +1526,14 @@ footer.appfoot .viewconfig:hover { color: var(--text-dim); text-decoration: unde
 .dryrun-skip { opacity: 0.5; }
 .dryrun-route { font-size: 14px; color: var(--ok); margin: 0; }
 .dryrun-stop, .dryrun-err { color: var(--err); }
+
+/* ---- rejected config (#107) ---- */
+.banner.banner-err { background: rgba(255, 138, 128, 0.15); color: var(--err); }
+.banner.banner-err a { color: inherit; }
+.rejected-card { border-color: var(--err); margin-bottom: 18px; }
+.rejected-card h2 { color: var(--err) !important; }
+.rejected-msg { font-family: var(--mono); font-size: 12px; color: var(--text); white-space: pre-wrap; margin: 0 0 10px; }
+.rejected-snippet { font-family: var(--mono); font-size: 12px; color: var(--text-dim); margin: 0;
+  background: var(--bg); border-radius: var(--radius-md); padding: 8px 0; overflow-x: auto; }
+.rejected-snippet span { display: block; padding: 0 12px; }
+.rejected-hit { background: rgba(255, 138, 128, 0.18); color: var(--text); }

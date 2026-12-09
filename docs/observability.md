@@ -137,6 +137,33 @@ windows (the limiting one underlined), when each resets, and "as of N min ago
 (last request)"; a window whose reset time has passed shows "no newer data"
 instead of its old percentage. A failed poll keeps the last values, flagged.
 
+### OpenRouter credit (#97)
+
+OpenRouter is metered, not a subscription, so its card is labelled **metered
+credit** and shows dollars:
+
+```yaml
+providers:
+  openrouter:
+    endpoint: "https://openrouter.ai/api/v1"
+    key: "${OPENROUTER_API_KEY}"
+    quota:
+      openrouter:
+        management_key: "${OPENROUTER_MANAGEMENT_KEY}"   # optional
+        poll_every: 60s          # default 60s, minimum 10s
+```
+
+- `GET /key`, with the provider's own `key`: the key's spending limit, shown
+  as "$X of $Y left" with its reset period (daily/weekly/monthly, on UTC
+  boundaries; a week starts Monday) and today's spend. A key with no limit
+  shows today's spend only.
+- `GET /credits`, only when `management_key` is set (OpenRouter documents it as
+  management-key only): the account balance. If it fails, the key limit is
+  still shown and the failure is flagged.
+
+Both are account lookups: no inference is sent. Unlike the CLIProxyAPI card,
+these are live readings ("read N min ago"), not the residue of the last request.
+
 Every upstream response that carries rate-limit headers (`anthropic-ratelimit-*`,
 `x-ratelimit-*`, `retry-after`) is also logged as `upstream_ratelimit_headers`,
 so a 429 and what it said are visible in the log.

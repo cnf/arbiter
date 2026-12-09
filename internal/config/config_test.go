@@ -398,4 +398,27 @@ logging:
 	if cfg.Providers["provider"].Quota.CLIProxyAPI.ManagementKey != "secret-value" {
 		t.Error("Redacted mutated the live config's management key")
 	}
+
+	// #97: the OpenRouter source.
+	for name, bad := range map[string]string{
+		"two sources":   "      cliproxyapi: {url: \"http://cpa\"}\n      openrouter: {}",
+		"poll too fast": "      openrouter: {poll_every: 1s}",
+	} {
+		if _, err := load(bad); err == nil {
+			t.Errorf("openrouter %s: want a config error", name)
+		}
+	}
+	if _, err := load("      openrouter: {}"); err != nil {
+		t.Errorf("bare openrouter source rejected: %v", err)
+	}
+	cfg, err = load("      openrouter: {management_key: mgmt-secret}")
+	if err != nil {
+		t.Fatalf("openrouter source with management key rejected: %v", err)
+	}
+	if got := cfg.Redacted().Providers["provider"].Quota.OpenRouter; got == nil || got.ManagementKey != "" {
+		t.Errorf("redacted openrouter quota = %+v, want key blanked", got)
+	}
+	if cfg.Providers["provider"].Quota.OpenRouter.ManagementKey != "mgmt-secret" {
+		t.Error("Redacted mutated the live openrouter management key")
+	}
 }

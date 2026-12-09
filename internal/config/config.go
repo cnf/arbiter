@@ -224,6 +224,17 @@ type ProviderConfig struct {
 // QuotaConfig is a provider's quota source. Exactly one source is set.
 type QuotaConfig struct {
 	CLIProxyAPI *CLIProxyAPIQuota `yaml:"cliproxyapi,omitempty"`
+	OpenRouter  *OpenRouterQuota  `yaml:"openrouter,omitempty"`
+}
+
+// OpenRouterQuota reads OpenRouter's credit state (#97): the provider's own
+// key's limit and daily usage (GET /key, with the provider's key), and, when
+// ManagementKey is set, the account balance (GET /credits, which OpenRouter
+// documents as management-key only). Both are account lookups — no inference.
+type OpenRouterQuota struct {
+	ManagementKey string `yaml:"management_key,omitempty"`
+	// PollEvery is how often to read (default 60s).
+	PollEvery string `yaml:"poll_every,omitempty"`
 }
 
 // CLIProxyAPIQuota reads the quota snapshot CLIProxyAPI keeps from the
@@ -360,9 +371,18 @@ func (c *Config) Validate() error {
 				return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: invalid cache_ttl %q", name, p.CacheTTL), err)
 			}
 		}
-		if q := p.Quota; q != nil {
+		if q := p.Quota; q != nil && q.OpenRouter != nil {
+			if q.CLIProxyAPI != nil {
+				return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: quota takes exactly one source (cliproxyapi or openrouter)", name), nil)
+			}
+			if pe := q.OpenRouter.PollEvery; pe != "" {
+				if d, err := time.ParseDuration(pe); err != nil || d < 10*time.Second {
+					return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: quota.openrouter.poll_every %q must be a duration of at least 10s", name, pe), err)
+				}
+			}
+		} else if q != nil {
 			if q.CLIProxyAPI == nil {
-				return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: quota needs a source (cliproxyapi)", name), nil)
+				return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: quota needs a source (cliproxyapi or openrouter)", name), nil)
 			}
 			if q.CLIProxyAPI.URL == "" {
 				return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: quota.cliproxyapi.url is required", name), nil)
@@ -784,10 +804,19 @@ func (c *Config) Redacted() *Config {
 	redacted.Providers = make(map[string]ProviderConfig, len(c.Providers))
 	for name, p := range c.Providers {
 		p.Key = ""
-		if p.Quota != nil && p.Quota.CLIProxyAPI != nil {
-			cpa := *p.Quota.CLIProxyAPI
-			cpa.ManagementKey = ""
-			p.Quota = &QuotaConfig{CLIProxyAPI: &cpa}
+		if p.Quota != nil {
+			q := QuotaConfig{}
+			if p.Quota.CLIProxyAPI != nil {
+				cpa := *p.Quota.CLIProxyAPI
+				cpa.ManagementKey = ""
+				q.CLIProxyAPI = &cpa
+			}
+			if p.Quota.OpenRouter != nil {
+				or := *p.Quota.OpenRouter
+				or.ManagementKey = ""
+				q.OpenRouter = &or
+			}
+			p.Quota = &q
 		}
 		redacted.Providers[name] = p
 	}

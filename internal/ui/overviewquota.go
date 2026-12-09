@@ -20,6 +20,11 @@ type quotaRow struct {
 	AsOf  string
 	Stale bool // no real traffic for over an hour
 	Err   string
+	// Metered marks pay-per-use credit (OpenRouter, #97): labelled as such,
+	// with dollar figures rather than a subscription window.
+	Metered bool
+	Balance string // "$12.34 balance", "" when not read
+	Today   string // "$1.20 today", "" when not reported
 }
 
 type quotaWindow struct {
@@ -33,8 +38,20 @@ type quotaWindow struct {
 func quotaRows(snaps []quota.Snapshot, now time.Time) []quotaRow {
 	rows := make([]quotaRow, 0, len(snaps))
 	for _, s := range snaps {
-		row := quotaRow{Provider: s.Provider, Upstream: upstreamName(s.Upstream), Credential: s.Credential, Err: s.Err}
-		if !s.ObservedAt.IsZero() {
+		row := quotaRow{Provider: s.Provider, Upstream: upstreamName(s.Upstream), Credential: s.Credential, Err: s.Err, Metered: s.Metered}
+		if s.Metered {
+			// A live reading, not the residue of the last request: say when it
+			// was read, and never mark it stale for lack of traffic.
+			if s.Balance != nil {
+				row.Balance = fmtDollars(*s.Balance) + " balance"
+			}
+			if s.UsageToday != nil {
+				row.Today = fmtDollars(*s.UsageToday) + " today"
+			}
+			if !s.PolledAt.IsZero() {
+				row.AsOf = "read " + fmtAge(now.Sub(s.PolledAt))
+			}
+		} else if !s.ObservedAt.IsZero() {
 			age := now.Sub(s.ObservedAt)
 			row.AsOf = "as of " + fmtAge(age) + " (last request)"
 			row.Stale = age > time.Hour
@@ -49,6 +66,9 @@ func quotaRows(snaps []quota.Snapshot, now time.Time) []quotaRow {
 					left = 0
 				}
 				qw.Pct = fmt.Sprintf("%.0f%% left", left*100)
+				if w.Limit > 0 {
+					qw.Pct = fmtDollars(w.Remaining) + " of " + fmtDollars(w.Limit) + " left"
+				}
 				qw.Level = quotaLevel(w)
 				if !w.ResetAt.IsZero() {
 					qw.Reset = "resets " + fmtResetTime(w.ResetAt, now)
@@ -75,6 +95,8 @@ func upstreamName(id string) string {
 		return "Qwen"
 	case "iflow":
 		return "iFlow"
+	case "openrouter":
+		return "OpenRouter"
 	}
 	return id
 }
@@ -106,6 +128,12 @@ func fmtResetTime(t, now time.Time) string {
 		return t.Format("15:04")
 	}
 	return t.Format("Mon 15:04")
+}
+
+// fmtDollars is an account-level amount: cents are enough, unlike fmtUSD's
+// per-request precision.
+func fmtDollars(v float64) string {
+	return fmt.Sprintf("$%.2f", v)
 }
 
 func fmtAge(d time.Duration) string {

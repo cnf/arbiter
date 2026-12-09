@@ -20,26 +20,41 @@ func newQuotaTracker(logger logging.Logger) *quota.Tracker {
 	})
 }
 
+// pollEvery parses a validated poll_every, defaulting when unset.
+func pollEvery(s string) time.Duration {
+	if d, err := time.ParseDuration(s); err == nil && s != "" {
+		return d
+	}
+	return quota.DefaultPollEvery
+}
+
 // configureQuota (re)starts polling for every provider with a quota source.
 // nil tracker is a no-op (tests that do not exercise quota pass nil).
 func configureQuota(t *quota.Tracker, cfg *config.Config) {
 	if t == nil {
 		return
 	}
+	t.Configure(quotaSources(cfg))
+}
+
+// quotaSources is the polled source per provider with a quota block, sorted.
+func quotaSources(cfg *config.Config) []quota.Source {
 	var sources []quota.Source
 	for name, p := range cfg.Providers {
-		if p.Quota == nil || p.Quota.CLIProxyAPI == nil {
+		if p.Quota == nil {
 			continue
 		}
-		cpa := p.Quota.CLIProxyAPI
-		every := quota.DefaultPollEvery
-		if cpa.PollEvery != "" {
-			if d, err := time.ParseDuration(cpa.PollEvery); err == nil {
-				every = d
-			}
+		switch {
+		case p.Quota.CLIProxyAPI != nil:
+			cpa := p.Quota.CLIProxyAPI
+			sources = append(sources, quota.Source{Provider: name, Kind: quota.SourceCLIProxyAPI, URL: cpa.URL, ManagementKey: cpa.ManagementKey, PollEvery: pollEvery(cpa.PollEvery)})
+		case p.Quota.OpenRouter != nil:
+			or := p.Quota.OpenRouter
+			// The provider's own endpoint and key: GET /key describes the key
+			// the traffic actually goes out with.
+			sources = append(sources, quota.Source{Provider: name, Kind: quota.SourceOpenRouter, URL: p.Endpoint, APIKey: p.Key, ManagementKey: or.ManagementKey, PollEvery: pollEvery(or.PollEvery)})
 		}
-		sources = append(sources, quota.Source{Provider: name, URL: cpa.URL, ManagementKey: cpa.ManagementKey, PollEvery: every})
 	}
 	sort.Slice(sources, func(i, j int) bool { return sources[i].Provider < sources[j].Provider })
-	t.Configure(sources)
+	return sources
 }

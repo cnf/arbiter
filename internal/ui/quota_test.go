@@ -46,6 +46,36 @@ func TestOverviewShowsQuotaWindows(t *testing.T) {
 	}
 }
 
+// #97: OpenRouter credit shows as metered credit in dollars, with the key
+// limit as a window and the account balance and today's spend beside it.
+func TestOverviewShowsOpenRouterCredit(t *testing.T) {
+	now := time.Now()
+	bal, today := 18.5, 15.0
+	h, _ := newSeededHandler(t)
+	h.SetQuota(fixedQuota{{
+		Provider: "openrouter", Credential: "sk-or-v1-abc", Upstream: "openrouter",
+		Metered: true, PolledAt: now.Add(-2 * time.Minute), ObservedAt: now.Add(-2 * time.Minute),
+		Balance: &bal, UsageToday: &today,
+		Windows: []quota.Window{{Name: "daily", Utilization: 0.75, Limit: 20, Remaining: 5, ResetAt: now.Add(3 * time.Hour)}},
+	}})
+	body := serve(t, h, "GET", "/admin/ui/overview?since="+testWindow, false).Body.String()
+	for _, want := range []string{
+		`<span class="q-cred">OpenRouter</span>`,
+		">metered credit<",
+		"$18.50 balance",
+		"$15.00 today",
+		`<span class="q-pct">$5.00 of $20.00 left</span>`,
+		"read 2 min ago",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("openrouter card missing %q", want)
+		}
+	}
+	if strings.Contains(body, "no quota data yet") {
+		t.Error("metered row without windows text shown")
+	}
+}
+
 func TestOverviewHidesQuotaWithoutSource(t *testing.T) {
 	h, _ := newSeededHandler(t)
 	body := serve(t, h, "GET", "/admin/ui/overview?since="+testWindow, false).Body.String()

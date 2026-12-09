@@ -1265,6 +1265,8 @@ footer.appfoot .spacer {
 .quota-row .q-win.err .q-pct { color: var(--err); }
 .quota-row .q-win.limiting b { text-decoration: underline; }
 .quota-row .q-err { color: var(--err); }
+.quota-row .q-kind { color: var(--text-faint); font-style: italic; }
+.quota-row .q-money { font-family: var(--mono); font-weight: 700; }
 
 /* ---- KPI strip ---- */
 .kpi-strip {

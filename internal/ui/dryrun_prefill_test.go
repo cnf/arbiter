@@ -81,3 +81,110 @@ func TestDryRunPrefillFromRecordedRequest(t *testing.T) {
 		}
 	}
 }
+
+// The llm/decisions pickers are set to what those classifiers answered on the
+// recorded request, matched to their classifier by call target.
+func TestDryRunPrefillClassifierAnswers(t *testing.T) {
+	cfg := loadFlowConfig(t, `
+version: "1.0"
+providers:
+  claude:
+    type: anthropic
+    endpoint: https://api.anthropic.com
+    models: ["opus", "haiku"]
+  dec:
+    type: decisions
+    endpoint: http://localhost:9000
+    models: ["judge"]
+aliases:
+  cls: { type: pinned, provider: claude, model: haiku }
+classifiers:
+  - name: kw
+    type: heuristic
+    config: { keywords: { code: ["write"] } }
+  - name: domain-llm
+    type: llm
+    axis: domain
+    config: { alias: cls, labels: [code, chat], escape: chat, fallback: kw }
+  - name: decide
+    type: decisions
+    config:
+      model: judge
+      fallback: kw
+      questions:
+        level: { type: score, axis: difficulty, levels: [low, high] }
+        cost: { axis: cost_class, labels: [free, paid] }
+routers:
+  - name: r
+    type: simple
+    config: { default_provider: claude }
+`)
+	path := filepath.Join(t.TempDir(), "test.db")
+	logger := logging.NewStdoutLogger("error")
+	w, err := store.NewSQLiteWriter(path, logger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	rec := func(e store.Event) { e.Ts, e.ArrivalTs, e.LatencyMs = now, now, 1; w.Record(e) }
+	// Request 1: both classifiers answered. The llm row's axis columns hold
+	// the MERGED domain (debug), which must not be mistaken for its answer.
+	rec(store.Event{TraceID: "a", Kind: "client", Provider: "claude", Model: "opus", StatusCode: 200})
+	rec(store.Event{TraceID: "a", Kind: "classifier", Provider: "claude", Model: "haiku", StatusCode: 200,
+		Domain: "debug", RoutingRationale: `LLM classifier replied "Code" — input "write it"`})
+	rec(store.Event{TraceID: "a", Kind: "classifier", Provider: "dec", Model: "judge", StatusCode: 200,
+		Difficulty: "high", CostClass: "free", RoutingRationale: "decisions classifier answered ..."})
+	// Request 2: the llm call failed, so its fallback answered then.
+	rec(store.Event{TraceID: "b", Kind: "client", Provider: "claude", Model: "opus", StatusCode: 200})
+	rec(store.Event{TraceID: "b", Kind: "classifier", Provider: "claude", Model: "haiku", StatusCode: 502,
+		Error: "upstream 502", RoutingRationale: "LLM classifier failed (upstream 502), fell back to heuristic"})
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	r, err := store.OpenReader(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Close() })
+	h := New(r, logger)
+	h.SetConfig(cfg)
+
+	picked := func(f dryRunForm) map[string]string {
+		out := map[string]string{}
+		for _, q := range f.Supplied {
+			out[q.Classifier+"/"+q.Axis] = q.Picked
+		}
+		return out
+	}
+
+	f, note := h.prefillFrom(t.Context(), 1)
+	got := picked(f)
+	if got["domain-llm/domain"] != "code" || got["decide/difficulty"] != "high" || got["decide/cost_class"] != "free" {
+		t.Errorf("picks = %v (note %q)", got, note)
+	}
+	if !strings.Contains(note, "classifier answers as recorded") {
+		t.Errorf("note = %q", note)
+	}
+
+	f, note = h.prefillFrom(t.Context(), 4)
+	if got := picked(f); got["domain-llm/domain"] != "" {
+		t.Errorf("a failed call must leave its pickers on fallback: %v", got)
+	}
+	if !strings.Contains(note, "failed then, so left on fallback: domain-llm") {
+		t.Errorf("note = %q", note)
+	}
+}
+
+func TestLLMReply(t *testing.T) {
+	for in, want := range map[string]string{
+		`LLM classifier replied "code" — input "x"`: "code",
+		`LLM classifier replied "a \"b\""`:          `a "b"`,
+	} {
+		if got, ok := llmReply(in); !ok || got != want {
+			t.Errorf("llmReply(%q) = %q, %v", in, got, ok)
+		}
+	}
+	if _, ok := llmReply("LLM classifier failed (x), fell back to heuristic"); ok {
+		t.Error("a failure rationale has no reply")
+	}
+}

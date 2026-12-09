@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/cnf/arbiter/internal/config"
@@ -321,6 +322,12 @@ func (h *Handler) prefillFrom(ctx context.Context, id int64) (dryRunForm, string
 	}
 	f.Effort = row.ClientEffort
 	note := fmt.Sprintf("filled from request %d", id)
+	if cfg := h.cfg.Load(); cfg != nil {
+		f.Supplied = suppliedQuestions(cfg, nil)
+		if picks := h.prefillSupplied(ctx, cfg, row.TraceID, f.Supplied); picks != "" {
+			note += "; " + picks
+		}
+	}
 
 	blocks, _, err := h.reader.ContentForRequest(ctx, id, true)
 	if err != nil || len(blocks) == 0 {
@@ -351,4 +358,178 @@ func (h *Handler) prefillFrom(ctx context.Context, id int64) (dryRunForm, string
 		note += "; it has no user text"
 	}
 	return f, note + " (system prompt and first user message, as the client sent them)"
+}
+
+// prefillSupplied sets the llm/decisions pickers to what those classifiers
+// answered on recorded request row, so the trace replays the original
+// classification. Each classifier call is stored as its own row under the
+// request's trace id, with the axes it filled, but not with the classifier's
+// name: a row is matched to a classifier by its call target (the classifier's
+// model, or the provider/model its alias can resolve to). A row that matches
+// more than one classifier, or none, is left alone, so its pickers stay on
+// "use its fallback". A failed call leaves them there too, because on that
+// request the fallback really did answer.
+//
+// Returns a note fragment describing what was filled.
+func (h *Handler) prefillSupplied(ctx context.Context, cfg *config.Config, traceID string, qs []suppliedQuestion) string {
+	if traceID == "" || len(qs) == 0 {
+		return ""
+	}
+	rows, err := h.reader.SessionChildren(ctx, []string{traceID})
+	if err != nil {
+		return ""
+	}
+	targets := classifierTargets(cfg)
+	var filled, fellBack, unmatched []string
+	for _, row := range rows {
+		if row.Kind != "classifier" {
+			continue
+		}
+		var match []string
+		for name, ts := range targets {
+			if ts[row.Provider+"\x00"+row.Model] || ts["\x00"+row.Model] {
+				match = append(match, name)
+			}
+		}
+		if len(match) != 1 {
+			unmatched = append(unmatched, target(row.Provider, row.Model))
+			continue
+		}
+		name := match[0]
+		if row.StatusCode != 200 || row.Error != "" {
+			fellBack = append(fellBack, name)
+			continue
+		}
+		axes := map[string]string{"domain": row.Domain, "difficulty": row.Difficulty, "cost_class": row.CostClass}
+		if cc := classifierNamed(cfg, name); cc != nil && cc.Type == "llm" {
+			// An llm call records no axes of its own: its row's axis columns
+			// hold the request's MERGED labels, which another classifier may
+			// have won. Its own answer is the reply in the rationale.
+			reply, ok := llmReply(row.RoutingRationale)
+			if !ok {
+				unmatched = append(unmatched, name+" (no recorded reply)")
+				continue
+			}
+			axes = map[string]string{orDefault(cc.Axis, "domain"): reply}
+			if esc, _ := cc.Config["escape"].(string); esc != "" && strings.EqualFold(reply, esc) {
+				axes[orDefault(cc.Axis, "domain")] = types.UnmatchedValue
+			}
+		}
+		any := false
+		for i := range qs {
+			if qs[i].Classifier != name {
+				continue
+			}
+			v := axes[qs[i].Axis]
+			switch {
+			case v == "":
+				continue
+			case v == types.UnmatchedValue:
+				qs[i].Picked = "(none fits)"
+			case containsFold(qs[i].Options, v) != "":
+				qs[i].Picked = containsFold(qs[i].Options, v)
+			default:
+				continue
+			}
+			any = true
+		}
+		if any {
+			filled = append(filled, name)
+		}
+	}
+	var parts []string
+	if len(filled) > 0 {
+		parts = append(parts, "classifier answers as recorded: "+strings.Join(filled, ", "))
+	}
+	if len(fellBack) > 0 {
+		parts = append(parts, "failed then, so left on fallback: "+strings.Join(fellBack, ", "))
+	}
+	if len(unmatched) > 0 {
+		parts = append(parts, "could not tell which classifier made the call to "+strings.Join(unmatched, ", "))
+	}
+	return strings.Join(parts, "; ")
+}
+
+// classifierTargets maps each llm/decisions classifier to the call targets
+// it can use, as "provider\x00model" keys ("\x00model" for a bare model:,
+// whose provider is whichever declares it).
+func classifierTargets(cfg *config.Config) map[string]map[string]bool {
+	out := map[string]map[string]bool{}
+	for _, cc := range cfg.Classifiers {
+		if cc.Type != "llm" && cc.Type != "decisions" {
+			continue
+		}
+		ts := map[string]bool{}
+		if m, _ := cc.Config["model"].(string); m != "" {
+			ts["\x00"+m] = true
+		}
+		if a, _ := cc.Config["alias"].(string); a != "" {
+			aliasTargets(cfg, a, ts, map[string]bool{})
+		}
+		out[cc.Name] = ts
+	}
+	return out
+}
+
+// aliasTargets adds every provider/model alias name can resolve to.
+func aliasTargets(cfg *config.Config, name string, ts, seen map[string]bool) {
+	if seen[name] {
+		return
+	}
+	seen[name] = true
+	a, ok := cfg.Aliases[name]
+	if !ok {
+		return
+	}
+	add := func(provider, model string) {
+		if _, isAlias := cfg.Aliases[provider]; isAlias {
+			aliasTargets(cfg, provider, ts, seen)
+			return
+		}
+		ts[provider+"\x00"+model] = true
+	}
+	if a.Type == "pinned" {
+		add(a.Provider, a.Model)
+	}
+	for _, m := range a.Members {
+		add(m.Provider, m.Model)
+	}
+}
+
+func classifierNamed(cfg *config.Config, name string) *config.ClassifierConfig {
+	for i := range cfg.Classifiers {
+		if cfg.Classifiers[i].Name == name {
+			return &cfg.Classifiers[i]
+		}
+	}
+	return nil
+}
+
+// llmReply reads an llm classifier's reply out of its recorded rationale
+// (`LLM classifier replied "code" — input "..."`, pipeline.classifierRationale).
+func llmReply(rationale string) (string, bool) {
+	const prefix = "LLM classifier replied "
+	if !strings.HasPrefix(rationale, prefix) {
+		return "", false
+	}
+	rest := rationale[len(prefix):]
+	if i := strings.Index(rest, " — input "); i >= 0 {
+		rest = rest[:i]
+	}
+	reply, err := strconv.Unquote(rest)
+	if err != nil {
+		return "", false
+	}
+	return reply, true
+}
+
+// containsFold returns the option matching v case-insensitively (the
+// configured spelling), or "".
+func containsFold(xs []string, v string) string {
+	for _, x := range xs {
+		if strings.EqualFold(x, v) {
+			return x
+		}
+	}
+	return ""
 }

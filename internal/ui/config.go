@@ -72,7 +72,9 @@ func (h *Handler) ConfigHandler(w http.ResponseWriter, r *http.Request) {
 		// ?from=<request id>: start the form from a recorded request (#110).
 		if id, err := strconv.ParseInt(r.URL.Query().Get("from"), 10, 64); err == nil && id > 0 {
 			form, note := h.prefillFrom(r.Context(), id)
-			form.Supplied = view.DryRun.Form.Supplied
+			if form.Supplied == nil {
+				form.Supplied = view.DryRun.Form.Supplied
+			}
 			view.DryRun.Form, view.DryRun.Note = form, note
 		}
 	}

@@ -64,6 +64,12 @@ type NormalizedRequest struct {
 	// Set by the pipeline; the upstream client sends it as-is.
 	UpstreamSessionID string
 
+	// KnownInputTokens is the pipeline's size estimate when the conversation
+	// has a real one (#98): the input size the upstream reported for the
+	// thread's previous turn, plus the char estimate of what was added since.
+	// 0 when unknown; EstimateInputTokens then falls back to chars/4.
+	KnownInputTokens int
+
 	// Thinking and OutputEffort are the client's extended-reasoning request,
 	// carried through to an Anthropic-speaking upstream. They are pointers so
 	// "the client asked for adaptive thinking" is distinguishable from "the

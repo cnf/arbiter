@@ -98,6 +98,7 @@ type Pipeline struct {
 	cooldowns *CooldownStore
 
 	affinity        *affinityStore
+	sizes           *sizeMemory
 	defaultCacheTTL time.Duration // used when a served provider sets no cache_ttl override
 
 	// pinner persists affinity pins so they outlive this Pipeline. A reload
@@ -218,6 +219,7 @@ func NewPipeline(
 		maxRetryWait:    DefaultMaxRetryWait,
 		cooldowns:       cooldowns,
 		affinity:        newAffinityStore(pinner),
+		sizes:           newSizeMemory(),
 		pinner:          pinner,
 		defaultCacheTTL: cacheTTL,
 		preGuardrails:   preG,

@@ -6,7 +6,9 @@ import (
 	"time"
 
 	"github.com/cnf/arbiter/internal/store"
+	"github.com/cnf/arbiter/internal/translator"
 	arbitererrors "github.com/cnf/arbiter/pkg/errors"
+	"github.com/cnf/arbiter/pkg/types"
 )
 
 // caller's already-known wire format ("anthropic" or "openai") — the HTTP
@@ -120,6 +122,14 @@ func (p *Pipeline) Execute(ctx context.Context, payload []byte, format string, t
 		content.RequestGuardrailed = store.CaptureRequest(req)
 	}
 
+	// The size every window check and the long_context classifier see (#98):
+	// the thread's last real input count when there is one. Taken after the
+	// pre-guardrails, because what they leave is what goes upstream, and the
+	// char estimate recorded with the real count below is of the same form.
+	sizeAt := sizeKey(sessionKey, promptHash, hasKey)
+	charEstimate := types.CharEstimateTokens(req)
+	req.KnownInputTokens = p.sizes.estimate(sizeAt, req)
+
 	route, sig, err := p.resolveRoute(ctx, req, hasKey, promptHash, start, clientEffort)
 	if err != nil {
 		// The classifier ran before route selection, so retain its merged
@@ -135,7 +145,7 @@ func (p *Pipeline) Execute(ctx context.Context, payload []byte, format string, t
 
 	// Streaming vs. non-streaming: different code paths
 	if req.Stream {
-		return p.executeStream(ctx, traceID, route, req, sessionKey, promptHash, hasKey, sig, start, content)
+		return p.executeStream(ctx, traceID, route, req, sessionKey, promptHash, hasKey, sig, start, content, charEstimate)
 	}
 
 	resp, _, _, served, err := p.tryUpstream(ctx, route, req)
@@ -201,6 +211,7 @@ func (p *Pipeline) Execute(ctx context.Context, payload []byte, format string, t
 	}
 
 	usage := resp.Usage
+	p.sizes.record(sizeAt, charEstimate, translator.WireOf(served.Config.Type), usage)
 	usage.CostUSD = p.computeCost(served.Provider, served.Model, usage)
 	// The response is captured here, after post-guardrails and denormalization,
 	// because this is the content that actually goes back to the client — a

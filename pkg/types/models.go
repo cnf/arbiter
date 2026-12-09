@@ -276,11 +276,23 @@ func IsAdditiveAxis(name string) bool {
 // an unfilled capabilities axis is just an empty slice, same as before.
 const UnmatchedValue = "unmatched"
 
-// EstimateInputTokens is a rough char/4 heuristic over the system prompt and
-// all message text, good enough for routing decisions ("does this need long
-// context", "does this fit the model's window") without pulling in a real
-// tokenizer. It is an estimate and is never shown as a fact.
+// EstimateInputTokens is the request's estimated input size, used for routing
+// decisions ("does this need long context", "does this fit the model's
+// window"). It is req.KnownInputTokens when the pipeline set one from the
+// conversation's last real usage (#98), else CharEstimateTokens. It is an
+// estimate and is never shown as a fact.
 func EstimateInputTokens(req *NormalizedRequest) int {
+	if req.KnownInputTokens > 0 {
+		return req.KnownInputTokens
+	}
+	return CharEstimateTokens(req)
+}
+
+// CharEstimateTokens is a rough char/4 heuristic over the system prompt and
+// all message text, without a real tokenizer. It misses tool definitions,
+// images and tokenizer differences; the pipeline corrects for those once a
+// conversation has a real count (see KnownInputTokens).
+func CharEstimateTokens(req *NormalizedRequest) int {
 	chars := len(req.SystemPrompt)
 	for _, m := range req.Messages {
 		chars += len(ExtractText(m))

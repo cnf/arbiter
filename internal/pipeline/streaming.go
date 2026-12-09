@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/cnf/arbiter/internal/store"
+	"github.com/cnf/arbiter/internal/translator"
 	"github.com/cnf/arbiter/internal/upstream"
 	"github.com/cnf/arbiter/pkg/types"
 )
@@ -194,7 +195,7 @@ func ttftMs(sentAt, arrival, first time.Time) int64 {
 
 // executeStream handles streaming requests. It returns a channel of normalized
 // stream events that the HTTP handler will translate and send to the client.
-func (p *Pipeline) executeStream(ctx context.Context, traceID string, route types.Route, req *types.NormalizedRequest, sessionKey, promptHash string, hasKey bool, sig types.Signals, start time.Time, content store.CapturedContent) (interface{}, error) {
+func (p *Pipeline) executeStream(ctx context.Context, traceID string, route types.Route, req *types.NormalizedRequest, sessionKey, promptHash string, hasKey bool, sig types.Signals, start time.Time, content store.CapturedContent, charEstimate int) (interface{}, error) {
 	headers := headersFromContext(ctx)
 	// Send the request upstream (with fallback/retry handling) and get the
 	// event channel. A 429/5xx fails SendStream synchronously — the HTTP
@@ -357,6 +358,9 @@ func (p *Pipeline) executeStream(ctx context.Context, traceID string, route type
 			errMsg = streamErr.Error()
 		}
 		p.logger.LogUpstream(ctx, served.Provider, status, time.Since(streamStart), usage)
+		if streamErr == nil {
+			p.sizes.record(sizeKey(sessionKey, promptHash, hasKey), charEstimate, translator.WireOf(served.Config.Type), usage)
+		}
 
 		usage.CostUSD = p.computeCost(served.Provider, served.Model, usage)
 		// Content capture on the streaming path. The response half is rebuilt

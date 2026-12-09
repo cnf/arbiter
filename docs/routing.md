@@ -534,6 +534,23 @@ The client never learns which model answered. It compacts against the
 advertised window, so every request it sends up to that size must have
 somewhere to go. Keeping that true is up to the rules.
 
+#### How request size is estimated
+
+Every window check (and the `long_context` capability) uses one size
+estimate. The first turn of a conversation is estimated at characters ÷ 4
+over the system prompt and messages. That misses tool definitions, images
+and the model's tokenizer, which for an agent with many tools can be tens of
+thousands of tokens.
+
+From the second turn on, Arbiter uses the input size the upstream reported
+for the conversation's previous turn (cached input included), plus
+characters ÷ 4 of whatever was added since. The count is kept per
+conversation thread (the same session + system prompt slot an affinity pin
+uses), in memory only: after a restart or config reload, one turn is
+estimated from characters again. A turn smaller than the one counted
+(compacted, say) also falls back to characters ÷ 4 until the next reply.
+Requests without a session key always use characters ÷ 4.
+
 #### Too big for the rule that matched
 
 When a rule matches the request's signals but its model is too small, the

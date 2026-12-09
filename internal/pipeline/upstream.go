@@ -108,6 +108,18 @@ const (
 	// the 429 goes back to the client rather than becoming a different model's
 	// answer.
 	actionRetryThisProvider
+	// actionShrinkOutput is a credit 402 that states the output budget the
+	// upstream would accept (#96). The loop retries once with max_tokens
+	// lowered to it; see shrinkOutputCap.
+	actionShrinkOutput
+)
+
+// Bounds on the #96 "can only afford N" retry. The margin leaves room for the
+// budget moving between the refusal and the retry; the floor stops a retry
+// whose reply would be too short to be any use.
+const (
+	affordMarginPercent = 5
+	affordMinTokens     = 1024
 )
 
 // tryUpstream sends the request to the routed provider — retrying it on 5xx
@@ -193,6 +205,9 @@ candidates:
 		// puts the caller's own value back on every return path.
 		req.MaxTokens = p.outputCapFor(cand, originalMaxTokens)
 		p.logReasoningMapped(ctx, cand, req)
+		// One shrink-and-retry per candidate (#96); it does not use up a
+		// retry_max attempt, since it is a different request, not a repeat.
+		shrunk := false
 
 		for attempt := 1; attempt <= maxAttempts; attempt++ {
 			start := time.Now()
@@ -219,6 +234,16 @@ candidates:
 					continue candidates
 				case actionFailFast:
 					return nil, nil, nil, types.Route{}, lastErr
+				case actionShrinkOutput:
+					if !shrunk && p.shrinkOutputCap(ctx, cand, req, err) {
+						shrunk = true
+						attempt--
+						continue
+					}
+					if cand.ExplicitModel {
+						return nil, nil, nil, types.Route{}, lastErr
+					}
+					continue candidates
 				}
 			}
 
@@ -242,6 +267,19 @@ candidates:
 				continue candidates
 			case actionFailFast:
 				return nil, nil, nil, types.Route{}, lastErr
+			case actionShrinkOutput:
+				// See the streaming branch. Once the shrink is spent (or not
+				// possible), a routed request tries another provider — its
+				// credit is separate — and an explicit one gets the 402.
+				if !shrunk && p.shrinkOutputCap(ctx, cand, req, err) {
+					shrunk = true
+					attempt--
+					continue
+				}
+				if cand.ExplicitModel {
+					return nil, nil, nil, types.Route{}, lastErr
+				}
+				continue candidates
 			}
 		}
 	}
@@ -320,6 +358,35 @@ func (p *Pipeline) cooldownError(route types.Route, until time.Time) error {
 	return err
 }
 
+// shrinkOutputCap lowers req.MaxTokens to what the upstream said it can afford
+// (#96), less a margin, and reports whether a retry is worth sending. It never
+// raises the cap, and it refuses when the result would fall below
+// affordMinTokens. OpenRouter reserves credit for the maximum reply up front,
+// so a smaller cap can succeed where the original was refused even though the
+// actual reply would have fitted either way.
+func (p *Pipeline) shrinkOutputCap(ctx context.Context, cand types.Route, req *types.NormalizedRequest, err error) bool {
+	var ue *arbitererrors.UpstreamError
+	if !errors.As(err, &ue) || ue.AffordableTokens <= 0 {
+		return false
+	}
+	capped := ue.AffordableTokens * (100 - affordMarginPercent) / 100
+	if req.MaxTokens > 0 && capped >= req.MaxTokens {
+		return false
+	}
+	if capped < affordMinTokens {
+		return false
+	}
+	p.logger.LogError(ctx, "warn", err, map[string]interface{}{
+		"stage":          "max_tokens_shrunk",
+		"provider":       cand.Provider,
+		"model":          cand.Model,
+		"max_tokens_was": req.MaxTokens,
+		"max_tokens_now": capped,
+	})
+	req.MaxTokens = capped
+	return true
+}
+
 // classifyUpstreamError decides what to do after a failed attempt. cand is
 // needed because the decision depends on whether the route was explicit — an
 // explicit model must never be substituted, so a 429 fails fast for it while
@@ -357,6 +424,8 @@ func (p *Pipeline) classifyUpstreamError(ctx context.Context, cand types.Route, 
 		return actionNextCandidate
 	case ue.StatusCode >= 500:
 		return actionRetrySame
+	case ue.AffordableTokens > 0:
+		return actionShrinkOutput
 	default:
 		return actionFailFast
 	}

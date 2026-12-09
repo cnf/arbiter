@@ -3,9 +3,32 @@ package upstream
 import (
 	"encoding/json"
 	"net/http"
+	"regexp"
 	"strconv"
 	"time"
 )
+
+// affordRe finds OpenRouter's stated output budget in a credit 402 (#96):
+// "You requested up to 200000 tokens, but can only afford 127802."
+var affordRe = regexp.MustCompile(`can only afford (\d+)`)
+
+// affordableTokens returns the output budget a 402 states, or 0. It reads the
+// message rather than a structured field because OpenRouter states the number
+// only in prose; the same wording covers account credits and a key's limit.
+func affordableTokens(status int, body []byte) int {
+	if status != http.StatusPaymentRequired {
+		return 0
+	}
+	m := affordRe.FindSubmatch(body)
+	if m == nil {
+		return 0
+	}
+	n, err := strconv.Atoi(string(m[1]))
+	if err != nil || n <= 0 {
+		return 0
+	}
+	return n
+}
 
 // inFlightBudgetExhausted is OpenRouter's 402 reason for "the cost of your
 // in-flight requests has not settled yet" (#96). The credits are not gone: the

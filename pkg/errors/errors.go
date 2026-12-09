@@ -156,6 +156,11 @@ type UpstreamError struct {
 	// serve the request the client gets a 429, because a client reads a 402
 	// as "billing exhausted" and stops.
 	Transient bool
+	// AffordableTokens is the output budget the upstream says it would accept
+	// (OpenRouter's 402 "... but can only afford N", #96); 0 = not stated.
+	// OpenRouter reserves credit for the maximum reply up front, so a request
+	// with a lower max_tokens can succeed where this one was refused.
+	AffordableTokens int
 }
 
 // NewUpstreamError creates a new upstream error.

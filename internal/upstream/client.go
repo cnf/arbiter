@@ -190,6 +190,8 @@ func upstreamErrorFrom(provider string, httpResp *http.Response, body []byte) *a
 	} else if transient, wait := transientRefusal(httpResp.StatusCode, httpResp.Header, body); transient {
 		e.Transient = true
 		e.RetryAfter = wait
+	} else {
+		e.AffordableTokens = affordableTokens(httpResp.StatusCode, body)
 	}
 	return e
 }

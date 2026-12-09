@@ -78,3 +78,24 @@ func TestInFlightReasonOnOtherStatusIgnored(t *testing.T) {
 		t.Error("a 400 was marked transient")
 	}
 }
+
+func TestCanOnlyAfford402StatesBudget(t *testing.T) {
+	e := upstreamErrorFrom("openrouter", resp402(nil), []byte(affordBody))
+	if e.AffordableTokens != 127802 {
+		t.Errorf("AffordableTokens = %d, want 127802", e.AffordableTokens)
+	}
+	if e.Transient {
+		t.Error("a credit 402 must not be marked transient")
+	}
+}
+
+func TestAffordableTokensOnlyOn402(t *testing.T) {
+	e := upstreamErrorFrom("openrouter", &http.Response{StatusCode: 400, Header: http.Header{}}, []byte(affordBody))
+	if e.AffordableTokens != 0 {
+		t.Errorf("AffordableTokens = %d on a 400, want 0", e.AffordableTokens)
+	}
+	e = upstreamErrorFrom("openrouter", resp402(nil), []byte(inFlightBody))
+	if e.AffordableTokens != 0 {
+		t.Errorf("AffordableTokens = %d on an in-flight 402, want 0", e.AffordableTokens)
+	}
+}

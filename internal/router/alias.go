@@ -57,6 +57,9 @@ type Alias struct {
 
 	// ContextWindow is the input window a force alias promises (#91); 0 none.
 	ContextWindow int
+	// ContextWindowFit: the window is advertised but not required of every
+	// model (#98) — routing only checks that the request fits.
+	ContextWindowFit bool
 }
 
 // AliasMember is one candidate within a group alias. Provider may itself be
@@ -110,13 +113,18 @@ func (r *AliasResolver) Force(name string) (map[string][]string, bool) {
 	return a.Force, true
 }
 
-// ContextWindow returns the input window (tokens) the alias promises its
-// clients, 0 when name is not an alias or promises none (#91).
-func (r *AliasResolver) ContextWindow(name string) int {
+// RequiredContextWindow returns the input window (tokens) every model
+// serving the alias must have, 0 when name is not an alias, promises none
+// (#91), or only advertises its window (context_window_mode: fit, #98).
+func (r *AliasResolver) RequiredContextWindow(name string) int {
 	if r == nil {
 		return 0
 	}
-	return r.aliases[name].ContextWindow
+	a := r.aliases[name]
+	if a.ContextWindowFit {
+		return 0
+	}
+	return a.ContextWindow
 }
 
 // RequestKind returns what an alias declares a request naming it to be, for

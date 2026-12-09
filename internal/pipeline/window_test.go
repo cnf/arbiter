@@ -100,6 +100,27 @@ func TestExplicitModelIsNotWindowChecked(t *testing.T) {
 	}
 }
 
+// In fit mode (#98) a fallback only has to fit the request, not the
+// advertised window.
+func TestFitAliasFallbackOnlyHasToFitTheRequest(t *testing.T) {
+	fu := &fakeUpstream{sendErr: map[string]error{"primary": upstream429("primary", time.Minute)}, resp: &types.NormalizedResponse{}}
+	res := router.NewAliasResolver(map[string]router.Alias{
+		"big": {Name: "big", Force: map[string][]string{}, ContextWindow: 1_000_000, ContextWindowFit: true},
+	}, testProviders(), nil, nil)
+	p := NewPipeline(nil, fakeNormalizer{model: "big"}, fakeDenormalizer{}, nil, &recordingRouter{}, fu,
+		testProviders(), []string{"fallback1", "fallback2"}, nil, nil, fakeLogger{}, time.Minute, res, nil,
+		windowCat{"primary/m-primary": 1_000_000, "fallback1/m-fallback1": 200, "fallback2/m-fallback2": 200_000}, nil, nil)
+
+	// ~1000 estimated tokens: too big for fallback1 (200), fits fallback2.
+	req := &types.NormalizedRequest{Model: "big", SystemPrompt: strings.Repeat("x", 4000)}
+	if _, _, _, _, err := p.tryUpstream(context.Background(), primaryRoute(), req); err != nil {
+		t.Fatalf("tryUpstream: %v", err)
+	}
+	if got := strings.Join(fu.calls, ","); got != "primary,fallback2" {
+		t.Errorf("calls = %s, want primary,fallback2 (fallback1 cannot fit the request; fallback2 need not be 1M)", got)
+	}
+}
+
 // A force alias's context_window applies to fallbacks too: a model that
 // cannot back the promise is never served under it.
 func TestAliasWindowAppliesToFallbacks(t *testing.T) {

@@ -339,7 +339,7 @@ func (pr *PolicyRouter) windowMiss(req *types.NormalizedRequest, route types.Rou
 			maxIn = c.MaxInputTokens
 		}
 	}
-	return types.WindowFit(maxIn, types.EstimateInputTokens(req), pr.resolver.ContextWindow(req.Model))
+	return types.WindowFit(maxIn, types.EstimateInputTokens(req), pr.resolver.RequiredContextWindow(req.Model))
 }
 
 // routeFor turns a matched rule into a concrete Route, resolving a Target

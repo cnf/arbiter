@@ -506,6 +506,34 @@ If no candidate qualifies, the request gets a 400.
 window is its models' own). It also needs a `model_catalog`; without one,
 config loading rejects it.
 
+#### Advertising without requiring it: `context_window_mode: fit`
+
+The requirement above is wrong for one alias that serves everything. A 2k chat
+turn then cannot use a 256k model just because coding traffic wants 1M. With
+`fit`, the alias advertises its window but a model only has to fit **the
+request in hand**:
+
+```yaml
+aliases:
+  auto:
+    force: {}
+    context_window: 1000000
+    context_window_mode: fit    # default: strict
+```
+
+- `/models` still says `max_input_tokens: 1000000`, so the client plans for 1M.
+- The rules route as usual. A rule whose target is too small for this
+  request (estimated size against the catalog's `max_input_tokens`) is
+  skipped, and matching moves on. A model with an unknown window is not
+  assumed too small.
+- Once a conversation outgrows the small models, it only lands on big ones.
+  Make sure some rule (a catch-all at the end, say) reaches a model with the
+  full window, or such a request gets a 400.
+
+The client never learns which model answered. It compacts against the
+advertised window, so every request it sends up to that size must have
+somewhere to go. Keeping that true is up to the rules.
+
 ## Routing on what a model can do
 
 A rule may demand that its **target** accept certain input modalities:

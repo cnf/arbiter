@@ -50,6 +50,7 @@ func windowResolver(window int) *AliasResolver {
 	return NewAliasResolver(map[string]Alias{
 		"auto":     {Name: "auto", Force: map[string][]string{}},
 		"auto-big": {Name: "auto-big", Force: map[string][]string{}, ContextWindow: window},
+		"auto-fit": {Name: "auto-fit", Force: map[string][]string{}, ContextWindow: window, ContextWindowFit: true},
 	}, windowProviders(), nil, nil)
 }
 
@@ -83,6 +84,18 @@ func TestPolicySkipsRuleWhoseTargetIsTooSmall(t *testing.T) {
 func TestPolicyHonoursAliasContextWindow(t *testing.T) {
 	if got := routeProvider(t, sizedReq("auto-big", 10)); got != "big" {
 		t.Errorf("provider = %q, want big (only a known >= 1M window backs the alias's promise)", got)
+	}
+}
+
+// context_window_mode: fit (#98): the alias advertises 1M, but a model only
+// has to fit the request in hand. A small request keeps the first rule's
+// small model; one that outgrows it falls through as without an alias window.
+func TestPolicyFitModeOnlyRequiresTheRequestToFit(t *testing.T) {
+	if got := routeProvider(t, sizedReq("auto-fit", 10)); got != "small" {
+		t.Errorf("small request: provider = %q, want small (fit mode does not require a 1M model)", got)
+	}
+	if got := routeProvider(t, sizedReq("auto-fit", 5000)); got != "mystery" {
+		t.Errorf("large request: provider = %q, want mystery (small skipped: the request does not fit it)", got)
 	}
 }
 

@@ -401,7 +401,8 @@ func buildAliasResolver(aliasesCfg map[string]config.AliasConfig, providers map[
 			Model:       a.Model,
 			Select:      a.Select,
 
-			ContextWindow: a.ContextWindow,
+			ContextWindow:    a.ContextWindow,
+			ContextWindowFit: a.ContextWindowMode == config.ContextWindowFit,
 		}
 		for _, m := range a.Members {
 			alias.Members = append(alias.Members, router.AliasMember{Provider: m.Provider, Model: m.Model})

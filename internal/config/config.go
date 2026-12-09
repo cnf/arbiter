@@ -301,6 +301,12 @@ type AliasConfig struct {
 	// this. A requirement, not a choice — the rules still pick the model.
 	// Force aliases only; 0 means the alias promises nothing.
 	ContextWindow int `yaml:"context_window,omitempty"`
+	// ContextWindowMode is how routing holds the alias to ContextWindow
+	// (#98). "strict" (the default): every model serving the alias must have
+	// at least that window. "fit": the window is advertised, but a model only
+	// has to fit the request in hand — small requests may use small models,
+	// and a request that outgrows them falls through to a bigger one.
+	ContextWindowMode string `yaml:"context_window_mode,omitempty"`
 }
 
 // AliasMemberConfig is one candidate within a group alias. Provider may

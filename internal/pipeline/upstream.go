@@ -305,7 +305,7 @@ func (p *Pipeline) windowMiss(req *types.NormalizedRequest, route types.Route) s
 			maxIn = mc.MaxInputTokens
 		}
 	}
-	return types.WindowFit(maxIn, types.EstimateInputTokens(req), p.aliasResolver.ContextWindow(req.Model))
+	return types.WindowFit(maxIn, types.EstimateInputTokens(req), p.aliasResolver.RequiredContextWindow(req.Model))
 }
 
 // outputCapFor is the output-token cap to send upstream for a candidate route.

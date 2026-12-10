@@ -73,27 +73,13 @@ something already settled.
 Real gaps, tracked on the issue board rather than silently dropped. Listed so a
 reader does not discover them as surprises.
 
-- **`/v1/responses`** (the OpenAI Responses API). Codex CLI v0.116+ uses it
-  _exclusively_ and no longer calls `/chat/completions`, so Codex cannot use
-  Arbiter as a backend today. HTTP/SSE is sufficient — no WebSocket server is
-  needed — but it is a real protocol adapter (its own `input` request shape, its
-  own typed event stream, `previous_response_id` continuity), not an alias.
-- **Anthropic client-facing parsing of attachments.** Images and documents
-  arriving on the Anthropic endpoint are dropped by the translator today. The
-  Anthropic _upstream_ direction works; this is the inbound client direction.
-- **Cache counters on the wire.** The store records cache-read and cache-write
-  tokens, but neither outbound usage object carries a cache breakdown back to
-  the client, and the inbound Anthropic _streaming_ parser does not read the
-  cache counters (the non-streaming one does). So a streamed Claude reply is
-  recorded with zero cache tokens, and a client cannot see caching working.
-- **Empirical cost and latency.** Provider-_reported_ cost is captured; latency
-  is recorded per request. The interface for an empirical cost/latency lookup
-  exists and is the seam a measured implementation would fill.
-- **Sub-agent attribution.** Linking a child request to the parent that spawned
-  it needs a schema column whose shape isn't known until a multi-agent client is
-  instrumented. Deferred rather than half-designed.
-- **`score` and `min_confidence`** on the decision-model classifier: the
-  scoring primitive and the confidence gate.
+- **`/v1/audio/*`** (multipart file uploads — a different ingress shape from
+  this pipeline's JSON-in → JSON/SSE-out). Not called by the clients in use
+  today; not now rather than never — it would be a new ingress shape, not a
+  variation on an existing one.
+- **`/v1/embeddings`.** Not called by the clients in use today. Not now rather
+  than never — it would be a new ingress shape, not a variation on an existing
+  one.
 
 ## Where to start
 
@@ -159,7 +145,7 @@ The full endpoint surface, the streaming contract, attachments, session
 affinity and prompt caching are documented in
 **[docs/clients.md](docs/clients.md)**.
 
-The short version: `POST /v1/messages` (Anthropic) and `POST /chat/completions` (OpenAI), `GET /v1/models`, `GET /health`. Both chat
+The short version: `POST /v1/messages` (Anthropic) and `POST /chat/completions` (OpenAI), `GET /v1/models`, `GET /v1/responses`, `GET /health`. Both chat
 endpoints stream in the wire format of the request.
 
 ## Project Structure
@@ -175,6 +161,7 @@ arbiter/
 │   ├── router/           # routing: policy rules, simple default/fallback, alias resolution
 │   ├── classifier/       # per-axis routing signals (domain, difficulty, cost class, capabilities)
 │   ├── guardrail/        # composable pre/post hooks (system prompt, rate limit, prompt rewrite)
+│   ├── quota/            # upstream quota/credit lookups (displayed on the Overview)
 │   ├── translator/       # Anthropic <-> OpenAI <-> Normalized conversions (incl. SSE events)
 │   ├── upstream/         # provider HTTP calls, SSE reading, response parsing
 │   ├── logging/          # single structured logging path (JSON, trace-correlated)

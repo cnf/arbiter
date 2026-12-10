@@ -238,7 +238,7 @@ classifiers:
 	if err == nil {
 		t.Fatal("the retired `kind:` spelling must be a load error, not silently dropped")
 	}
-	if !strings.Contains(err.Error(), `match requires "value"`) || !strings.Contains(err.Error(), "request_kind") || !strings.Contains(err.Error(), "kind") {
-		t.Fatalf("error must name both the required keys and the retired spelling, got %v", err)
+	if !strings.Contains(err.Error(), "`kind` was renamed to `request_kind`") {
+		t.Fatalf("error must name the retired spelling and its replacement, got %v", err)
 	}
 }

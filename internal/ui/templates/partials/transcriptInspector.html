@@ -30,6 +30,7 @@ trip (transcript.js moves the full text into the content modal). */}}
     {{/* Config epoch is context, not a headline: a dim mention pushed to the
     right of the header line keeps it available without the prominence it had
     as its own meta-grid tile. */}}
+    {{if eq .Kind "client"}}<a class="tryit-link" href="/admin/ui/config?from={{.ID}}#tryit" title="trace this request against the current config, without sending it">try in dry run</a>{{end}}
     <span class="f-epoch" title="the resolved config that served this request">{{if .ConfigEpoch}}{{.ConfigEpoch}}{{else}}no epoch{{end}}</span>
   </div>
   <div class="f-sub"><span title="{{ts .Ts}}">{{clock .Ts}} UTC</span> · trace <span title="{{.TraceID}}">{{trace8 .TraceID}}</span> · {{usd .CostUSD}} · {{dur .LatencyMs}}</div>

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"time"
 
@@ -102,6 +103,7 @@ func reload(ctx context.Context, path string, handler *arbiterhttp.Handler, logg
 	if err != nil {
 		logger.LogError(ctx, "error", err, map[string]interface{}{"phase": "config_reload"})
 		slog.Warn("config reload rejected; keeping previous configuration", "config", path)
+		reportRejected(adminUI, path, err)
 		return err
 	}
 
@@ -109,6 +111,7 @@ func reload(ctx context.Context, path string, handler *arbiterhttp.Handler, logg
 	if err != nil {
 		logger.LogError(ctx, "error", err, map[string]interface{}{"phase": "config_reload_build"})
 		slog.Warn("config reload rejected; keeping previous configuration", "config", path)
+		reportRejected(adminUI, path, err)
 		return err
 	}
 
@@ -123,8 +126,26 @@ func reload(ctx context.Context, path string, handler *arbiterhttp.Handler, logg
 	if adminUI != nil {
 		adminUI.SetCaptureContent(cfg.Storage.CaptureContent)
 		adminUI.SetConfig(cfg)
+		adminUI.SetRejected(nil)
 	}
 	configureQuota(quotas, cfg)
 	slog.Info("config reloaded", "config", path, "providers", len(cfg.Providers), "models", len(models))
 	return nil
+}
+
+// reportRejected shows a failed reload in the admin UI (#107): the message,
+// and where in the file it points when that can be told. The file is
+// re-read here rather than threaded out of config.Load, which keeps the
+// loader's API unchanged; a file that changed again in between only costs
+// the snippet's accuracy, never the message.
+func reportRejected(adminUI *ui.Handler, path string, err error) {
+	if adminUI == nil {
+		return
+	}
+	raw, _ := os.ReadFile(path)
+	line := 0
+	if raw != nil {
+		line = config.LocateError(raw, err.Error())
+	}
+	adminUI.SetRejected(ui.NewRejectedConfig(path, raw, err.Error(), line))
 }

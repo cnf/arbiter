@@ -6,19 +6,21 @@
 // env-expansion, post model-catalog-file merge, and post endpoint
 // normalization.
 //
-// Deliberately just a YAML dump for now, not a structured/sectioned
-// rendering: a sectioned template is a second place that must be kept in
-// sync with every new config field (the same drift class the Overview
-// KPI/drawer work went out of its way to avoid — see overview.go's
-// Measures embedding). A more legible, documented rendering, and
-// load-error localization (where + why a bad config was rejected), are
-// tracked as later work in #77 and need their own design pass.
+// #103 annotates that dump from the generated config reference
+// (configview.go) rather than with a hand-sectioned template: a sectioned
+// template would be a second place to keep in sync with every new config
+// field, while the reference is generated from the config structs
+// themselves. The plain dump stays on the page, and is the fallback if
+// annotation fails.
 package ui
 
 import (
 	"net/http"
+	"strconv"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/cnf/arbiter/internal/configref"
 )
 
 // configView is the page's data. YAML is the redacted config's marshaled
@@ -29,6 +31,12 @@ type configView struct {
 	YAML     string
 	Epoch    string
 	NoConfig bool
+	// Nodes is the annotated rendering (#103); nil falls back to YAML only.
+	Nodes []cfgNode
+	// Flow is the configured pipeline as a request sees it (#104).
+	Flow flowView
+	// DryRun is the empty dry-run form (#106); nil when no tracer is wired.
+	DryRun *dryRunView
 }
 
 // ConfigHandler handles GET /admin/ui/config: a read-only rendition of the
@@ -58,5 +66,20 @@ func (h *Handler) ConfigHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	view.YAML = string(raw)
 	view.Epoch = shortEpoch(cfg.Epoch())
+	view.Flow = buildFlow(cfg)
+	if h.tracer != nil {
+		view.DryRun = &dryRunView{Form: dryRunForm{Supplied: suppliedQuestions(cfg, nil)}, Models: modelChoices(cfg)}
+		// ?from=<request id>: start the form from a recorded request (#110).
+		if id, err := strconv.ParseInt(r.URL.Query().Get("from"), 10, 64); err == nil && id > 0 {
+			form, note := h.prefillFrom(r.Context(), id)
+			if form.Supplied == nil {
+				form.Supplied = view.DryRun.Form.Supplied
+			}
+			view.DryRun.Form, view.DryRun.Note = form, note
+		}
+	}
+	if ref, err := configref.Load(); err == nil {
+		view.Nodes = annotateConfig(view.YAML, ref)
+	}
 	h.render(w, r, "config", "config-body", view)
 }

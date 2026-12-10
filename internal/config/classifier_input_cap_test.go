@@ -10,15 +10,23 @@ import (
 // So a value the builder cannot read would silently become the default while the
 // operator believes they set a cap — the same class of silent-drop failure the
 // `match` validation above exists to prevent.
+//
+// The fixture is an llm classifier because only the model-backed types read
+// the cap; on a heuristic classifier the key is rejected as unknown (#108).
 
 func TestClassifierMaxInputCharsLoads(t *testing.T) {
 	if err := loadConfig(t, baseConfig+`
 classifiers:
-  - name: "caps"
+  - name: "kw"
     type: "heuristic"
-    axis: "capabilities"
     config:
-      detect: ["vision"]
+      keywords: { code: ["write"] }
+  - name: "caps"
+    type: "llm"
+    config:
+      model: "claude-3-haiku"
+      labels: ["code", "chat"]
+      fallback: "kw"
       max_input_chars: 2048
 `); err != nil {
 		t.Fatalf("Load: %v", err)
@@ -30,11 +38,16 @@ classifiers:
 func TestClassifierMaxInputCharsAcceptsNegativeForUnlimited(t *testing.T) {
 	if err := loadConfig(t, baseConfig+`
 classifiers:
-  - name: "caps"
+  - name: "kw"
     type: "heuristic"
-    axis: "capabilities"
     config:
-      detect: ["vision"]
+      keywords: { code: ["write"] }
+  - name: "caps"
+    type: "llm"
+    config:
+      model: "claude-3-haiku"
+      labels: ["code", "chat"]
+      fallback: "kw"
       max_input_chars: -1
 `); err != nil {
 		t.Fatalf("Load: %v", err)
@@ -47,11 +60,16 @@ classifiers:
 func TestClassifierMaxInputCharsRejectsZero(t *testing.T) {
 	err := loadConfig(t, baseConfig+`
 classifiers:
-  - name: "caps"
+  - name: "kw"
     type: "heuristic"
-    axis: "capabilities"
     config:
-      detect: ["vision"]
+      keywords: { code: ["write"] }
+  - name: "caps"
+    type: "llm"
+    config:
+      model: "claude-3-haiku"
+      labels: ["code", "chat"]
+      fallback: "kw"
       max_input_chars: 0
 `)
 	if err == nil {
@@ -67,11 +85,16 @@ classifiers:
 func TestClassifierMaxInputCharsRejectsNonInteger(t *testing.T) {
 	err := loadConfig(t, baseConfig+`
 classifiers:
-  - name: "caps"
+  - name: "kw"
     type: "heuristic"
-    axis: "capabilities"
     config:
-      detect: ["vision"]
+      keywords: { code: ["write"] }
+  - name: "caps"
+    type: "llm"
+    config:
+      model: "claude-3-haiku"
+      labels: ["code", "chat"]
+      fallback: "kw"
       max_input_chars: "8k"
 `)
 	if err == nil {

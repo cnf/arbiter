@@ -24,6 +24,12 @@ import (
 // work — the plumbing is shared — but it mixes the two concerns in one
 // block, and the operator's config should not do in two lines what the shape
 // split exists to keep apart.)
+// Context window modes for a force alias (#98). See AliasConfig.ContextWindowMode.
+const (
+	ContextWindowStrict = "strict"
+	ContextWindowFit    = "fit"
+)
+
 func (c *Config) validateAliases() error {
 	if len(c.Aliases) == 0 {
 		return nil
@@ -50,6 +56,24 @@ func (c *Config) validateAliases() error {
 		}
 		if strings.TrimSpace(a.RequestKind) == "" && a.RequestKind != "" {
 			return arbitererrors.NewConfigError(fmt.Sprintf("alias %q: request_kind must not be empty or whitespace — omit the field if the alias says nothing about the request's kind", name), nil)
+		}
+
+		if a.ContextWindow < 0 {
+			return arbitererrors.NewConfigError(fmt.Sprintf("alias %q: context_window must be a positive token count", name), nil)
+		}
+		if a.ContextWindow > 0 && a.Force == nil {
+			return arbitererrors.NewConfigError(fmt.Sprintf("alias %q: context_window belongs on a force alias; a pinned/group alias's window is its models' own", name), nil)
+		}
+		switch a.ContextWindowMode {
+		case "", ContextWindowStrict, ContextWindowFit:
+		default:
+			return arbitererrors.NewConfigError(fmt.Sprintf("alias %q: unknown context_window_mode %q (want %q or %q)", name, a.ContextWindowMode, ContextWindowStrict, ContextWindowFit), nil)
+		}
+		if a.ContextWindowMode != "" && a.ContextWindow == 0 {
+			return arbitererrors.NewConfigError(fmt.Sprintf("alias %q: context_window_mode needs a context_window", name), nil)
+		}
+		if a.ContextWindow > 0 && len(c.ModelCatalog) == 0 {
+			return arbitererrors.NewConfigError(fmt.Sprintf("alias %q: context_window needs a model_catalog stating max_input_tokens; without one no model can be shown to satisfy it", name), nil)
 		}
 
 		switch {

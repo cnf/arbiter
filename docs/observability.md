@@ -92,6 +92,84 @@ no cost (plain Anthropic/OpenAI — OpenRouter reports a real figure), cost is
 computed from the `model_catalog` rates; a model with no catalog row records 0
 rather than a fabricated number.
 
+`cost_usd` is always the list price. Whether it was actually paid depends on
+the provider's `billing` (#89): `metered` (the default) is paid per request;
+`subscription` (a flat plan, e.g. a Claude subscription behind a proxy) is not,
+so those requests' cost is *virtual* — what they would have cost metered. The
+billing is recorded on each request (`billing` column) when it is served, so
+changing a provider's `billing` later does not rewrite history; rows recorded
+before #89 have none and count as metered. The Overview's Cost cell is real
+cost, with any virtual cost beside it, never summed in; cost per 1M tokens
+uses list price for every request so routes stay comparable.
+
+```yaml
+providers:
+  claude:
+    type: "anthropic"
+    endpoint: "http://localhost:8317"
+    billing: subscription        # metered (default) | subscription
+    models: ["claude-sonnet-4-5"]
+```
+
+### Quota windows (#90)
+
+A subscription's real limit is its rolling quota windows (5-hour, weekly), not
+money. Anthropic reports them in `anthropic-ratelimit-unified-*` response
+headers; CLIProxyAPI keeps the latest values per credential but does not pass
+them on to its clients. Arbiter reads them from CLIProxyAPI's management API:
+
+```yaml
+providers:
+  claude:
+    billing: subscription
+    quota:
+      cliproxyapi:
+        url: "http://localhost:8317"
+        management_key: "${CPA_MANAGEMENT_KEY}"
+        poll_every: 60s          # default 60s, minimum 10s
+```
+
+`GET /v8/management/credentials` is answered from CLIProxyAPI's memory, so
+polling it sends nothing to Anthropic — Arbiter never makes an upstream request
+just to learn quota. The flip side: the numbers are only as fresh as the last
+real request through that credential. The Overview shows each credential's
+windows (the limiting one underlined), when each resets, and "as of N min ago
+(last request)"; a window whose reset time has passed shows "no newer data"
+instead of its old percentage. A failed poll keeps the last values, flagged.
+
+### OpenRouter credit (#97)
+
+OpenRouter is metered, not a subscription, so its card is labelled **metered
+credit** and shows dollars:
+
+```yaml
+providers:
+  openrouter:
+    endpoint: "https://openrouter.ai/api/v1"
+    key: "${OPENROUTER_API_KEY}"
+    quota:
+      openrouter:
+        poll_every: 60s          # default 60s, minimum 10s
+```
+
+- `GET /key`, with the provider's own `key`: the key's spending limit, shown
+  as "$X of $Y left" with its reset period (daily/weekly/monthly, on UTC
+  boundaries; a week starts Monday) and today's spend. A key with no limit
+  shows today's spend only.
+- `GET /credits`: the account balance, with the provider's own `key` too.
+  OpenRouter documents this endpoint as management-key only, but an inference
+  key is accepted in practice. If it fails, the key limit is still shown and
+  the failure is flagged.
+
+No separate key is needed: the source block holds no secret.
+
+Both are account lookups: no inference is sent. Unlike the CLIProxyAPI card,
+these are live readings ("read N min ago"), not the residue of the last request.
+
+Every upstream response that carries rate-limit headers (`anthropic-ratelimit-*`,
+`x-ratelimit-*`, `retry-after`) is also logged as `upstream_ratelimit_headers`,
+so a 429 and what it said are visible in the log.
+
 The schema is deliberately denormalized (tool names go in a JSON column rather
 than a child table) until real query needs are known. `id` is the rowid, not
 `trace_id`: the inbound `X-Trace-Id` is trusted verbatim, so duplicate values
@@ -491,7 +569,11 @@ Provider notes:
   to disable the idle watchdog entirely.
 - Per-provider `retry_max` bounds how many times a 5xx from that provider is
   retried before falling through to the fallback list. It defaults to `0`,
-  which means *no* retries — set it explicitly to enable them.
+  which means *no* retries — set it explicitly to enable them. It also
+  bounds retries of an explicitly named model after a 429 (or a transient
+  402): each retry first waits out the provider's `Retry-After`, but only up to
+  `routing.max_retry_wait` (default 10s). A longer wait returns the 429 with
+  `Retry-After` to the client at once rather than holding the request.
 - Optional per-provider `cache_ttl` overrides `session_affinity.default_ttl`
   for conversations pinned to that provider (e.g. to match its prompt-cache
   expiry).

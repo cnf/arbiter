@@ -1,0 +1,82 @@
+package router
+
+import (
+	"context"
+	"testing"
+
+	"github.com/cnf/arbiter/pkg/types"
+)
+
+// #88 phase 2: a router rule's `set:` shapes the reasoning request. A
+// shape-only rule applies and lets matching continue; a routing rule applies
+// its own set with its route; the earlier rule wins a knob both set; and a
+// policy router that only shaped hands the shaping to the next router in a
+// chain instead of losing it.
+
+func setEffort(v string) *types.ReasoningShaping {
+	return &types.ReasoningShaping{Effort: types.ShapeKnob{Set: true, Value: v}}
+}
+
+func TestShapeOnlyRuleAppliesAndMatchingContinues(t *testing.T) {
+	rules := []PolicyRule{
+		{When: PolicyCondition{RequestKind: "title"}, Set: &types.ReasoningShaping{
+			Effort:   types.ShapeKnob{Set: true, Value: "low"},
+			Thinking: types.ShapeKnob{Set: true}, // clear
+		}},
+		{When: PolicyCondition{RequestKind: "title"}, Provider: "gpt4", Set: setEffort("high")},
+	}
+	pr := NewPolicyRouter("p", rules, testProviders(), nil, nil)
+	route, err := pr.Route(context.Background(), &types.NormalizedRequest{}, types.Signals{RequestKind: "title"})
+	if err != nil {
+		t.Fatalf("Route: %v", err)
+	}
+	if route.Provider != "gpt4" {
+		t.Fatalf("provider = %q, want gpt4 (the shape-only rule must not stop matching)", route.Provider)
+	}
+	s := route.Shaping
+	if s == nil || s.Effort.Value != "low" || s.Effort.Rule != `router "p" rule 0` {
+		t.Fatalf("effort = %+v, want low from rule 0 (earlier rule wins)", s)
+	}
+	if !s.Thinking.Set || s.Thinking.Value != "" {
+		t.Errorf("thinking = %+v, want set to clear", s.Thinking)
+	}
+}
+
+func TestRoutingRuleWithoutSetCarriesNoShaping(t *testing.T) {
+	pr := NewPolicyRouter("p", []PolicyRule{{Provider: "gpt4"}}, testProviders(), nil, nil)
+	route, err := pr.Route(context.Background(), &types.NormalizedRequest{}, types.Signals{})
+	if err != nil {
+		t.Fatalf("Route: %v", err)
+	}
+	if route.Shaping != nil {
+		t.Errorf("shaping = %+v, want nil", route.Shaping)
+	}
+}
+
+func TestShapingSurvivesFallThroughToNextRouter(t *testing.T) {
+	policy := NewPolicyRouter("policy", []PolicyRule{
+		{When: PolicyCondition{RequestKind: "title"}, Set: setEffort("low")},
+	}, testProviders(), nil, nil)
+	simple := NewSimpleRouter("simple", "claude", "", testProviders())
+	chain := NewChainedRouter("chain", []Router{policy, simple})
+
+	route, err := chain.Route(context.Background(), &types.NormalizedRequest{}, types.Signals{RequestKind: "title"})
+	if err != nil {
+		t.Fatalf("Route: %v", err)
+	}
+	if route.Provider != "claude" {
+		t.Fatalf("provider = %q, want claude from the simple router", route.Provider)
+	}
+	if route.Shaping == nil || route.Shaping.Effort.Value != "low" {
+		t.Fatalf("shaping = %+v, want effort low carried from the policy router", route.Shaping)
+	}
+
+	// Unmatched: no shaping leaks onto other traffic.
+	route, err = chain.Route(context.Background(), &types.NormalizedRequest{}, types.Signals{})
+	if err != nil {
+		t.Fatalf("Route: %v", err)
+	}
+	if route.Shaping != nil {
+		t.Errorf("unmatched request shaped: %+v", route.Shaping)
+	}
+}

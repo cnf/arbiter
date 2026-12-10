@@ -61,6 +61,9 @@
       statGrid +
       "</div>" +
       (d.rationale ? '<div class="hint">' + esc(d.rationale) + "</div>" : "") +
+      // #88: Arbiter changed the reasoning sent upstream (a rule's set:, or a
+      // wire-format mapping) — marked as a change, never as the client's own.
+      (d.reasoning ? '<div class="hint changed">reasoning changed: ' + esc(d.reasoning) + "</div>" : "") +
       openLink +
       "</div>";
   }

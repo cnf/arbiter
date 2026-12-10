@@ -121,6 +121,7 @@ guardrails:
 
 routing:
   fallback_providers: ["gpt4"]         # tried in order on 429/5xx
+  max_retry_wait: "10s"                # explicit model: wait out Retry-After up to this before retrying; longer → 429 now
 
 session_affinity:
   header: "X-Session-Id"               # inbound header carrying a session id

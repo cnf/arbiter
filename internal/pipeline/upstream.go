@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/cnf/arbiter/internal/classifier"
@@ -25,6 +26,13 @@ import (
 // nothing counted them as errors. Rows already written with 0 stay as they are;
 // this is a go-forward fix, not a migration.
 func upstreamFailureStatus(err error) int {
+	// A transient refusal is reported as the 429 the client gets (see
+	// arbitererrors.StatusFor); the upstream's own body, kept in the error
+	// text, still says what it really answered.
+	var ue *arbitererrors.UpstreamError
+	if errors.As(err, &ue) && ue.Transient {
+		return http.StatusTooManyRequests
+	}
 	status, _ := upstreamFailure(err)
 	if status < 400 || status > 599 {
 		return badGatewayStatus
@@ -100,6 +108,22 @@ const (
 	// the 429 goes back to the client rather than becoming a different model's
 	// answer.
 	actionRetryThisProvider
+	// actionShrinkOutput is a credit 402 that states the output budget the
+	// upstream would accept (#96). The loop retries once with max_tokens
+	// lowered to it; see shrinkOutputCap.
+	actionShrinkOutput
+	// actionTooLong is the upstream refusing the prompt as longer than its
+	// context window (#98). A routed request moves on, as if the window check
+	// had skipped this candidate; an explicit one gets the upstream's answer.
+	actionTooLong
+)
+
+// Bounds on the #96 "can only afford N" retry. The margin leaves room for the
+// budget moving between the refusal and the retry; the floor stops a retry
+// whose reply would be too short to be any use.
+const (
+	affordMarginPercent = 5
+	affordMinTokens     = 1024
 )
 
 // tryUpstream sends the request to the routed provider — retrying it on 5xx
@@ -127,6 +151,9 @@ func (p *Pipeline) tryUpstream(ctx context.Context, route types.Route, req *type
 	candidates = append(candidates, p.fallbackRoutes(route, req)...)
 
 	var lastErr error
+	// Candidates skipped because the request does not fit them (#91), for the
+	// error when nothing else is left.
+	var windowMisses []string
 
 	// The output cap the upstream should honour, resolved per candidate. The
 	// translator cannot answer this: it is a pure wire-format converter with no
@@ -159,6 +186,18 @@ candidates:
 			continue
 		}
 
+		// A candidate that cannot take the request (#91) is not tried: the
+		// upstream would reject it, or — for a window the alias promised — it
+		// would serve a model smaller than the client was told. An explicit
+		// model is the client's own choice and goes as asked; the upstream
+		// gives its own answer.
+		if !cand.ExplicitModel {
+			if why := p.windowMiss(req, cand); why != "" {
+				windowMisses = append(windowMisses, fmt.Sprintf("%s/%s: %s", cand.Provider, cand.Model, why))
+				continue
+			}
+		}
+
 		maxAttempts := 1
 		if cand.Config.RetryMax > 0 {
 			maxAttempts = cand.Config.RetryMax + 1
@@ -169,12 +208,17 @@ candidates:
 		// is the cap that was actually sent upstream. The deferred restore
 		// puts the caller's own value back on every return path.
 		req.MaxTokens = p.outputCapFor(cand, originalMaxTokens)
+		p.logReasoningMapped(ctx, cand, req)
+		// One shrink-and-retry per candidate (#96); it does not use up a
+		// retry_max attempt, since it is a different request, not a repeat.
+		shrunk := false
 
 		for attempt := 1; attempt <= maxAttempts; attempt++ {
 			start := time.Now()
 			if req.Stream {
 				eventChan, errChan, err := p.upstream.SendStream(ctx, cand, req)
 				if err == nil {
+					cand.SentAt = start
 					return nil, eventChan, errChan, cand, nil
 				}
 				lastErr = err
@@ -186,7 +230,7 @@ candidates:
 					// error. Falling out of the attempt loop instead would advance
 					// to the next candidate, which is the substitution this action
 					// exists to prevent.
-					if attempt < maxAttempts {
+					if attempt < maxAttempts && p.waitOutCooldown(ctx, cand.Provider) {
 						continue
 					}
 					return nil, nil, nil, types.Route{}, lastErr
@@ -194,6 +238,19 @@ candidates:
 					continue candidates
 				case actionFailFast:
 					return nil, nil, nil, types.Route{}, lastErr
+				case actionShrinkOutput:
+					if !shrunk && p.shrinkOutputCap(ctx, cand, req, err) {
+						shrunk = true
+						attempt--
+						continue
+					}
+					if cand.ExplicitModel {
+						return nil, nil, nil, types.Route{}, lastErr
+					}
+					continue candidates
+				case actionTooLong:
+					windowMisses = append(windowMisses, tooLongMiss(cand))
+					continue candidates
 				}
 			}
 
@@ -209,7 +266,7 @@ candidates:
 			case actionRetryThisProvider:
 				// See the streaming branch: exhausting the attempts must surface
 				// the error, not fall through to another provider.
-				if attempt < maxAttempts {
+				if attempt < maxAttempts && p.waitOutCooldown(ctx, cand.Provider) {
 					continue
 				}
 				return nil, nil, nil, types.Route{}, lastErr
@@ -217,15 +274,69 @@ candidates:
 				continue candidates
 			case actionFailFast:
 				return nil, nil, nil, types.Route{}, lastErr
+			case actionShrinkOutput:
+				// See the streaming branch. Once the shrink is spent (or not
+				// possible), a routed request tries another provider — its
+				// credit is separate — and an explicit one gets the 402.
+				if !shrunk && p.shrinkOutputCap(ctx, cand, req, err) {
+					shrunk = true
+					attempt--
+					continue
+				}
+				if cand.ExplicitModel {
+					return nil, nil, nil, types.Route{}, lastErr
+				}
+				continue candidates
+			case actionTooLong:
+				windowMisses = append(windowMisses, tooLongMiss(cand))
+				continue candidates
 			}
 		}
 	}
 
+	if len(windowMisses) > 0 && (lastErr == nil || isContextOverflow(lastErr)) {
+		// Arbiter's own wording, never the upstream's (#98): an upstream's
+		// overflow message quotes that model's limit, and a client that
+		// parses it (Hermes does) saves it as the window of the alias it
+		// asked for, shrinking every later session. The upstream's text is
+		// kept as the cause, for the record and the logs.
+		werr := arbitererrors.NewContextWindowError(
+			"no available model can take this request: " + strings.Join(windowMisses, "; "))
+		werr.Cause = lastErr
+		return nil, nil, nil, types.Route{}, werr
+	}
 	if lastErr == nil {
 		// Every candidate was skipped as cooling down; surface that as a 429.
 		lastErr = arbitererrors.NewUpstreamError(route.Provider, http.StatusTooManyRequests, "all candidate providers are in cooldown", nil)
 	}
 	return nil, nil, nil, types.Route{}, lastErr
+}
+
+// tooLongMiss is the window-miss entry for a candidate whose upstream refused
+// the request as too long (#98). It quotes no number on purpose: see the
+// ContextWindowError construction in tryUpstream.
+func tooLongMiss(cand types.Route) string {
+	return fmt.Sprintf("%s/%s: the upstream refused it as longer than its context window", cand.Provider, cand.Model)
+}
+
+// isContextOverflow reports whether err is an upstream's context-overflow
+// refusal (#98).
+func isContextOverflow(err error) bool {
+	var ue *arbitererrors.UpstreamError
+	return errors.As(err, &ue) && ue.ContextOverflow
+}
+
+// windowMiss says why route's model cannot take req (#91), or "" when it can.
+// The catalog's max_input_tokens is the model's window; the client's alias may
+// also promise one (context_window). See types.WindowFit.
+func (p *Pipeline) windowMiss(req *types.NormalizedRequest, route types.Route) string {
+	var maxIn *int
+	if p.costCatalog != nil {
+		if mc, ok := p.costCatalog.Lookup(route.Provider, route.Model); ok {
+			maxIn = mc.MaxInputTokens
+		}
+	}
+	return types.WindowFit(maxIn, types.EstimateInputTokens(req), p.aliasResolver.RequiredContextWindow(req.Model))
 }
 
 // outputCapFor is the output-token cap to send upstream for a candidate route.
@@ -278,6 +389,35 @@ func (p *Pipeline) cooldownError(route types.Route, until time.Time) error {
 	return err
 }
 
+// shrinkOutputCap lowers req.MaxTokens to what the upstream said it can afford
+// (#96), less a margin, and reports whether a retry is worth sending. It never
+// raises the cap, and it refuses when the result would fall below
+// affordMinTokens. OpenRouter reserves credit for the maximum reply up front,
+// so a smaller cap can succeed where the original was refused even though the
+// actual reply would have fitted either way.
+func (p *Pipeline) shrinkOutputCap(ctx context.Context, cand types.Route, req *types.NormalizedRequest, err error) bool {
+	var ue *arbitererrors.UpstreamError
+	if !errors.As(err, &ue) || ue.AffordableTokens <= 0 {
+		return false
+	}
+	capped := ue.AffordableTokens * (100 - affordMarginPercent) / 100
+	if req.MaxTokens > 0 && capped >= req.MaxTokens {
+		return false
+	}
+	if capped < affordMinTokens {
+		return false
+	}
+	p.logger.LogError(ctx, "warn", err, map[string]interface{}{
+		"stage":          "max_tokens_shrunk",
+		"provider":       cand.Provider,
+		"model":          cand.Model,
+		"max_tokens_was": req.MaxTokens,
+		"max_tokens_now": capped,
+	})
+	req.MaxTokens = capped
+	return true
+}
+
 // classifyUpstreamError decides what to do after a failed attempt. cand is
 // needed because the decision depends on whether the route was explicit — an
 // explicit model must never be substituted, so a 429 fails fast for it while
@@ -291,7 +431,9 @@ func (p *Pipeline) classifyUpstreamError(ctx context.Context, cand types.Route, 
 	p.logger.LogUpstream(ctx, ue.Provider, ue.StatusCode, latency, types.Usage{})
 
 	switch {
-	case ue.StatusCode == http.StatusTooManyRequests:
+	// A transient refusal (#96: OpenRouter's 402 in_flight_budget_exhausted)
+	// is a 429 in all but status code: wait it out, route around meanwhile.
+	case ue.StatusCode == http.StatusTooManyRequests || ue.Transient:
 		cooldown := ue.RetryAfter
 		if cooldown <= 0 {
 			cooldown = defaultCooldown
@@ -313,6 +455,15 @@ func (p *Pipeline) classifyUpstreamError(ctx context.Context, cand types.Route, 
 		return actionNextCandidate
 	case ue.StatusCode >= 500:
 		return actionRetrySame
+	case ue.AffordableTokens > 0:
+		return actionShrinkOutput
+	case ue.ContextOverflow:
+		if cand.ExplicitModel {
+			// The client named the model, so the window it reports is that
+			// model's own: the upstream's answer is the right one to pass on.
+			return actionFailFast
+		}
+		return actionTooLong
 	default:
 		return actionFailFast
 	}
@@ -354,6 +505,31 @@ func (p *Pipeline) fallbackRoutes(failed types.Route, req *types.NormalizedReque
 // onCooldown reports whether provider is in its 429 cooldown window.
 func (p *Pipeline) onCooldown(provider string) (time.Time, bool) {
 	return p.cooldowns.onCooldown(provider)
+}
+
+// waitOutCooldown sleeps until provider's cooldown ends, so a retry of an
+// explicit model lands after the wait the upstream asked for rather than
+// straight back into the same refusal. It returns false without sleeping when
+// the wait is longer than routing.max_retry_wait: holding the client's request
+// that long is worse than handing it the 429 + Retry-After to act on itself.
+// It also returns false if the request is cancelled while waiting.
+func (p *Pipeline) waitOutCooldown(ctx context.Context, provider string) bool {
+	until, cooling := p.onCooldown(provider)
+	if !cooling {
+		return true
+	}
+	wait := time.Until(until)
+	if wait > p.maxRetryWait {
+		return false
+	}
+	t := time.NewTimer(wait)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return true
+	case <-ctx.Done():
+		return false
+	}
 }
 
 // markCooldown extends a provider's cooldown to `until` (never shortens an

@@ -265,6 +265,7 @@ type sessionsView struct {
 	InViewRequests int64
 	InViewErrors   int64
 	InViewCostUSD  float64
+	InViewRealUSD  float64
 }
 
 // sessionsHandler handles GET /admin/ui/sessions: one lane per conversation,
@@ -358,6 +359,7 @@ func (h *Handler) SessionsHandler(w http.ResponseWriter, r *http.Request) {
 			view.InViewRequests += s.Turns
 			view.InViewErrors += s.Errors
 			view.InViewCostUSD += s.CostUSD
+			view.InViewRealUSD += s.RealCostUSD
 			view.Rows = append(view.Rows, lane)
 		}
 

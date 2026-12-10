@@ -6,7 +6,9 @@ import (
 	"time"
 
 	"github.com/cnf/arbiter/internal/store"
+	"github.com/cnf/arbiter/internal/translator"
 	arbitererrors "github.com/cnf/arbiter/pkg/errors"
+	"github.com/cnf/arbiter/pkg/types"
 )
 
 // caller's already-known wire format ("anthropic" or "openai") — the HTTP
@@ -120,6 +122,14 @@ func (p *Pipeline) Execute(ctx context.Context, payload []byte, format string, t
 		content.RequestGuardrailed = store.CaptureRequest(req)
 	}
 
+	// The size every window check and the long_context classifier see (#98):
+	// the thread's last real input count when there is one. Taken after the
+	// pre-guardrails, because what they leave is what goes upstream, and the
+	// char estimate recorded with the real count below is of the same form.
+	sizeAt := sizeKey(sessionKey, promptHash, hasKey)
+	charEstimate := types.CharEstimateTokens(req)
+	req.KnownInputTokens = p.sizes.estimate(sizeAt, req)
+
 	route, sig, err := p.resolveRoute(ctx, req, hasKey, promptHash, start, clientEffort)
 	if err != nil {
 		// The classifier ran before route selection, so retain its merged
@@ -128,10 +138,14 @@ func (p *Pipeline) Execute(ctx context.Context, payload []byte, format string, t
 		return nil, err
 	}
 	p.stampThread(req, sig.RequestKind)
+	// The matched rules' reasoning shaping (#88) rides on the request so the
+	// outbound body builder applies it for every candidate, fallbacks
+	// included; the client's own Thinking/OutputEffort stay untouched.
+	req.Shaping = route.Shaping
 
 	// Streaming vs. non-streaming: different code paths
 	if req.Stream {
-		return p.executeStream(ctx, traceID, route, req, sessionKey, promptHash, hasKey, sig, start, content)
+		return p.executeStream(ctx, traceID, route, req, sessionKey, promptHash, hasKey, sig, start, content, charEstimate)
 	}
 
 	resp, _, _, served, err := p.tryUpstream(ctx, route, req)
@@ -141,7 +155,7 @@ func (p *Pipeline) Execute(ctx context.Context, payload []byte, format string, t
 		if provider == "" {
 			provider = route.Provider
 		}
-		p.record(store.Event{
+		p.recordClient(req, provider, store.Event{
 			TraceID:              traceID,
 			SessionKey:           sessionKey,
 			ThreadKey:            req.ThreadKey,
@@ -168,7 +182,7 @@ func (p *Pipeline) Execute(ctx context.Context, payload []byte, format string, t
 		return nil, err
 	}
 	if hasKey && p.pins(sig.RequestKind) {
-		p.affinity.pin(ctx, sessionKey, promptHash, req.Model, sig.RequestKind, served.Provider, served.Model, p.cacheTTLFor(served.Provider))
+		p.affinity.pinShaped(ctx, sessionKey, promptHash, req.Model, sig.RequestKind, req.Shaping, served.Provider, served.Model, p.cacheTTLFor(served.Provider))
 	}
 	// Captured before any post-guardrail can touch resp: this is what the
 	// upstream itself reported, which is what a meta-router alias (e.g.
@@ -197,6 +211,7 @@ func (p *Pipeline) Execute(ctx context.Context, payload []byte, format string, t
 	}
 
 	usage := resp.Usage
+	p.sizes.record(sizeAt, charEstimate, translator.WireOf(served.Config.Type), usage)
 	usage.CostUSD = p.computeCost(served.Provider, served.Model, usage)
 	// The response is captured here, after post-guardrails and denormalization,
 	// because this is the content that actually goes back to the client — a
@@ -205,7 +220,7 @@ func (p *Pipeline) Execute(ctx context.Context, payload []byte, format string, t
 	if p.captureContent {
 		content.Response = store.CaptureResponse(resp, "assistant")
 	}
-	p.record(store.Event{
+	p.recordClient(req, served.Provider, store.Event{
 		TraceID:              traceID,
 		SessionKey:           sessionKey,
 		ThreadKey:            req.ThreadKey,

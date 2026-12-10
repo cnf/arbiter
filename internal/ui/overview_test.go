@@ -94,10 +94,27 @@ func TestOverviewKPIStripShowsTheAgreedMetrics(t *testing.T) {
 	if strings.Contains(body, "Cost / request") || strings.Contains(body, "cost per request") {
 		t.Error("the page shows a cost-per-request metric, which #54 rejects")
 	}
-	// The estimate/metered distinction must be visible, not buried: claude
-	// figures are API-equivalent estimates against a flat-rate plan.
-	if !strings.Contains(body, "est.") {
-		t.Error("the cost cell does not mark that some figures are estimates")
+}
+
+// #89: Cost is what was actually paid. A subscription-served request's list
+// price shows beside it as virtual cost and is never summed into it; a
+// metered request (and a pre-#89 row with no billing recorded) counts as real.
+func TestOverviewCostSplitsRealFromVirtual(t *testing.T) {
+	base := timeAt()
+	sub := flowEventFor(base, "coding", "claude", "sonnet-5", 100, 10, 0, 2.5, 200)
+	sub.Billing = "subscription"
+	metered := flowEventFor(base, "coding", "openrouter", "glm", 100, 10, 0, 0.25, 200)
+	metered.Billing = "metered"
+	legacy := flowEventFor(base, "coding", "openrouter", "glm", 100, 10, 0, 0.5, 200)
+	h, _ := newSeededHandler(t, sub, metered, legacy)
+	body := serve(t, h, "GET", "/admin/ui/overview?since="+testWindow, false).Body.String()
+
+	// html/template escapes the "+" as &#43;.
+	if !strings.Contains(body, `<span class="qual">(&#43;$2.5000 virtual)</span>`) {
+		t.Error("the cost cell does not show the subscription list price as virtual")
+	}
+	if !strings.Contains(body, `<div class="v">$0.7500`) {
+		t.Error("the cost cell does not show real cost $0.75 (metered + legacy, subscription excluded)")
 	}
 }
 

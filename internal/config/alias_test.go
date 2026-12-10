@@ -965,3 +965,74 @@ func TestOrderedIsARegisteredSelectStrategy(t *testing.T) {
 		t.Errorf("selectStrategies does not contain \"ordered\": %v", selectStrategies)
 	}
 }
+
+// #91: context_window is a force-alias promise and needs a catalog to check.
+func TestAliasContextWindow(t *testing.T) {
+	catalog := `
+model_catalog:
+  - provider: "claude"
+    model: "claude-3-opus"
+    input_cost_per_mtok: 15
+    output_cost_per_mtok: 75
+    max_input_tokens: 1000000
+`
+	cfg := loadConfigOK(t, baseConfig+catalog+`
+aliases:
+  auto-1m:
+    force: {}
+    context_window: 1000000
+`)
+	if got := cfg.Aliases["auto-1m"].ContextWindow; got != 1000000 {
+		t.Fatalf("context_window = %d, want 1000000", got)
+	}
+	fit := loadConfigOK(t, baseConfig+catalog+`
+aliases:
+  auto-1m:
+    force: {}
+    context_window: 1000000
+    context_window_mode: fit
+`)
+	if got := fit.Aliases["auto-1m"].ContextWindowMode; got != ContextWindowFit {
+		t.Fatalf("context_window_mode = %q, want fit", got)
+	}
+	for name, tc := range map[string]struct{ cfg, want string }{
+		"on pinned": {catalog + `
+aliases:
+  p:
+    type: "pinned"
+    provider: "claude"
+    model: "claude-3-opus"
+    context_window: 1000000
+`, "belongs on a force alias"},
+		"unknown mode": {catalog + `
+aliases:
+  a:
+    force: {}
+    context_window: 1000000
+    context_window_mode: loose
+`, "unknown context_window_mode"},
+		"mode without window": {catalog + `
+aliases:
+  a:
+    force: {}
+    context_window_mode: fit
+`, "needs a context_window"},
+		"negative": {catalog + `
+aliases:
+  a:
+    force: {}
+    context_window: -1
+`, "positive token count"},
+		"no catalog": {`
+aliases:
+  a:
+    force: {}
+    context_window: 1000000
+`, "needs a model_catalog"},
+	} {
+		err := loadConfig(t, baseConfig+tc.cfg)
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: err = %v, want %q", name, err, tc.want)
+		}
+	}
+}

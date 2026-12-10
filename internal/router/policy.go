@@ -164,7 +164,32 @@ type PolicyRule struct {
 	// short-circuits ChainedRouter instead of falling through it like an
 	// ordinary "no rule matched" miss.
 	Stop *StopTarget
+
+	// Set is the rule's reasoning shaping (`set: {effort, thinking}`, #88).
+	// A rule may route, shape, or both. A shape-only rule (Set with no
+	// target) applies its values and matching continues to later rules; a
+	// routing rule applies its own Set with its route. Where two matched
+	// rules set the same knob the earlier wins, like first-match routing.
+	Set *types.ReasoningShaping
 }
+
+// ShapesOnly reports whether the rule shapes without choosing a route.
+func (r PolicyRule) ShapesOnly() bool {
+	return r.Set != nil && r.Stop == nil && r.Target == "" && r.Provider == ""
+}
+
+// ShapedMissError is a policy router's "no rule matched" when a shape-only
+// rule DID match on the way: the route falls to the next router in a chain,
+// but the shaping must not be lost with it — a `when: {request_kind: title}
+// set: {...}` rule in front of a simple router would otherwise silently do
+// nothing. ChainedRouter merges Shaping into whatever route it finds next.
+type ShapedMissError struct {
+	Shaping *types.ReasoningShaping
+	Err     error
+}
+
+func (e *ShapedMissError) Error() string { return e.Err.Error() }
+func (e *ShapedMissError) Unwrap() error { return e.Err }
 
 // StopTarget is a rule's terminal-refusal target: `target: {stop: {error,
 // message}}`. StatusCode is the HTTP status returned to the client (any
@@ -215,12 +240,28 @@ func NewPolicyRouter(name string, rules []PolicyRule, providerConfig map[string]
 // (ChainedRouter, the pipeline) can tell the two apart. See StopError's own
 // doc for why that distinction matters.
 func (pr *PolicyRouter) Route(ctx context.Context, req *types.NormalizedRequest, signals types.Signals) (types.Route, error) {
+	var shaping *types.ReasoningShaping
+	// sizeMisses are rules that matched the signals but whose target was too
+	// small for the request (#98). If routing then ends on a stop rule or on
+	// no match, it is reported as a context-window error, not as the stop or
+	// the miss: the signals did match a rule, so a "no route" answer would
+	// send the operator after a classifier problem that is not there, and
+	// the client would not know to compact.
+	var sizeMisses []string
 	for i, rule := range pr.rules {
 		if !rule.When.Matches(signals) {
 			continue
 		}
 
+		if rule.ShapesOnly() {
+			shaping = types.MergeShaping(shaping, rule.Set.WithRule(pr.ruleName(i)))
+			continue
+		}
+
 		if rule.Stop != nil {
+			if len(sizeMisses) > 0 {
+				return types.Route{}, sizeMissError(sizeMisses)
+			}
 			return types.Route{}, arbitererrors.NewStopError(rule.Stop.StatusCode, rule.Stop.Message)
 		}
 
@@ -236,11 +277,40 @@ func (pr *PolicyRouter) Route(ctx context.Context, req *types.NormalizedRequest,
 		if unmet := pr.unmetModalities(rule.When, route); len(unmet) > 0 {
 			continue
 		}
+		// Same for size (#91): a target whose context window cannot take this
+		// request, or cannot back the window the client's alias promises, is
+		// skipped so the next rule can name a bigger model.
+		if why := pr.windowMiss(req, route); why != "" {
+			sizeMisses = append(sizeMisses, fmt.Sprintf("rule %d (%s) -> %s/%s: %s", i, rule.When, route.Provider, route.Model, why))
+			continue
+		}
 
+		route.Shaping = types.MergeShaping(shaping, rule.Set.WithRule(pr.ruleName(i)))
 		return route, nil
 	}
 
-	return types.Route{}, fmt.Errorf("router %q: no rule matched signals (%s)", pr.name, signalsDescription(signals))
+	if len(sizeMisses) > 0 {
+		return types.Route{}, sizeMissError(sizeMisses)
+	}
+	miss := fmt.Errorf("router %q: no rule matched signals (%s)", pr.name, signalsDescription(signals))
+	if shaping != nil {
+		return types.Route{}, &ShapedMissError{Shaping: shaping, Err: miss}
+	}
+	return types.Route{}, miss
+}
+
+// sizeMissError reports rules that matched but were skipped for size (#98).
+// Its wording is Arbiter's own: Hermes's error parser does not read a window
+// out of it (see the ContextWindowError in the pipeline's tryUpstream).
+func sizeMissError(misses []string) *arbitererrors.ContextWindowError {
+	return arbitererrors.NewContextWindowError(
+		"a routing rule matched, but its model cannot take this request; compact the conversation, or route these requests to a bigger model: " +
+			strings.Join(misses, "; "))
+}
+
+// ruleName is how a rule is named in the record and the UI.
+func (pr *PolicyRouter) ruleName(i int) string {
+	return fmt.Sprintf("router %q rule %d", pr.name, i)
 }
 
 // unmetModalities returns the required modalities the route's target model does
@@ -281,6 +351,18 @@ func (pr *PolicyRouter) unmetModalities(when PolicyCondition, route types.Route)
 		}
 	}
 	return unmet
+}
+
+// windowMiss says why route's model cannot take req, or "" when it can. See
+// types.WindowFit for how an unstated window is treated.
+func (pr *PolicyRouter) windowMiss(req *types.NormalizedRequest, route types.Route) string {
+	var maxIn *int
+	if pr.catalog != nil {
+		if c, ok := pr.catalog.Lookup(route.Provider, route.Model); ok {
+			maxIn = c.MaxInputTokens
+		}
+	}
+	return types.WindowFit(maxIn, types.EstimateInputTokens(req), pr.resolver.RequiredContextWindow(req.Model))
 }
 
 // routeFor turns a matched rule into a concrete Route, resolving a Target

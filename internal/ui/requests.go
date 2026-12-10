@@ -105,6 +105,8 @@ type requestLineView struct {
 	// it and was off by however many turns the run held (the point of
 	// folding is to hide N-1 rows, not their spend).
 	TotalCostUSD float64
+	// TotalRealUSD is the paid part of TotalCostUSD (#89).
+	TotalRealUSD float64
 
 	// Rows is every constituent, newest first, for the expanded view. It is
 	// only rendered in Flat mode; the line itself renders Head.
@@ -338,6 +340,7 @@ func foldRequestLines(rows []requestRowView) []requestLineView {
 		lines[i].Run = lines[i].Count > 1 && allStreamed(lines[i].Rows)
 		for _, row := range lines[i].Rows {
 			lines[i].TotalCostUSD += row.CostUSD
+			lines[i].TotalRealUSD += row.RealCostUSD()
 		}
 	}
 
@@ -365,6 +368,7 @@ func foldRequestLines(rows []requestRowView) []requestLineView {
 				// Count stays 1 and Run stays false: one line, one request.
 				Count:        1,
 				TotalCostUSD: row.CostUSD,
+				TotalRealUSD: row.RealCostUSD(),
 			})
 		}
 	}

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -228,6 +229,33 @@ logging:
 	}
 }
 
+func TestLoadRoutingMaxRetryWait(t *testing.T) {
+	for value, wantErr := range map[string]bool{`"30s"`: false, `"0"`: false, `"soon"`: true, `"-1s"`: true} {
+		path := t.TempDir() + "/arbiter.yaml"
+		contents := `
+version: "1.0"
+providers:
+  provider:
+    type: "openai"
+    endpoint: "http://localhost:1234/v1"
+    models: ["test-model"]
+routers:
+  - name: "primary"
+    type: "simple"
+    config:
+      default_provider: "provider"
+routing:
+  max_retry_wait: ` + value + `
+`
+		if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+			t.Fatalf("write config: %v", err)
+		}
+		if _, err := Load(path); (err != nil) != wantErr {
+			t.Errorf("max_retry_wait %s: err = %v, want error %v", value, err, wantErr)
+		}
+	}
+}
+
 // TestSessionAffinityNoPinAcceptsAnAliasDeclaredKind proves no_pin validates
 // against request_kind values an alias declares, not just ones a classifier
 // declares — either source makes a kind real.
@@ -299,5 +327,98 @@ func TestSessionAffinityNoPinDefaultsEmpty(t *testing.T) {
 	cfg := loadConfigOK(t, baseConfig)
 	if len(cfg.SessionAffinity.NoPin) != 0 {
 		t.Fatalf("no_pin default = %v, want empty", cfg.SessionAffinity.NoPin)
+	}
+}
+
+func TestLoadRejectsUnknownBilling(t *testing.T) {
+	path := t.TempDir() + "/arbiter.yaml"
+	contents := `
+providers:
+  provider:
+    type: "openai"
+    endpoint: "http://localhost:1234/v1"
+    models: ["test-model"]
+    billing: "flatrate"
+routers:
+  - name: "primary"
+    type: "simple"
+    config:
+      default_provider: "provider"
+logging:
+  level: "info"
+`
+	if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "unknown billing") {
+		t.Fatalf("Load: want unknown billing error, got %v", err)
+	}
+}
+
+func TestQuotaConfigValidatesAndRedacts(t *testing.T) {
+	base := `
+providers:
+  provider:
+    type: "anthropic"
+    endpoint: "http://localhost:8317"
+    models: ["test-model"]
+    quota:
+%s
+routers:
+  - name: "primary"
+    type: "simple"
+    config:
+      default_provider: "provider"
+logging:
+  level: "info"
+`
+	load := func(quota string) (*Config, error) {
+		path := t.TempDir() + "/arbiter.yaml"
+		if err := os.WriteFile(path, []byte(fmt.Sprintf(base, quota)), 0o600); err != nil {
+			t.Fatalf("write config: %v", err)
+		}
+		return Load(path)
+	}
+	for name, bad := range map[string]string{
+		"no source":     "      {}",
+		"no url":        "      cliproxyapi: {management_key: k}",
+		"poll too fast": "      cliproxyapi: {url: \"http://cpa\", poll_every: 1s}",
+	} {
+		if _, err := load(bad); err == nil {
+			t.Errorf("%s: want a config error", name)
+		}
+	}
+	cfg, err := load("      cliproxyapi: {url: \"http://cpa\", management_key: secret-value, poll_every: 30s}")
+	if err != nil {
+		t.Fatalf("valid quota config rejected: %v", err)
+	}
+	if got := cfg.Redacted().Providers["provider"].Quota.CLIProxyAPI; got.ManagementKey != "" || got.URL != "http://cpa" {
+		t.Errorf("redacted quota = %+v, want key blanked and url kept", got)
+	}
+	if cfg.Providers["provider"].Quota.CLIProxyAPI.ManagementKey != "secret-value" {
+		t.Error("Redacted mutated the live config's management key")
+	}
+
+	// #97: the OpenRouter source.
+	for name, bad := range map[string]string{
+		"two sources":   "      cliproxyapi: {url: \"http://cpa\"}\n      openrouter: {}",
+		"poll too fast": "      openrouter: {poll_every: 1s}",
+	} {
+		if _, err := load(bad); err == nil {
+			t.Errorf("openrouter %s: want a config error", name)
+		}
+	}
+	if _, err := load("      openrouter: {}"); err != nil {
+		t.Errorf("bare openrouter source rejected: %v", err)
+	}
+	if _, err := load("      openrouter: {management_key: x}"); err == nil {
+		t.Error("openrouter source has no management_key; want an unknown-field error")
+	}
+	cfg, err = load("      openrouter: {poll_every: 30s}")
+	if err != nil {
+		t.Fatalf("openrouter source rejected: %v", err)
+	}
+	if got := cfg.Redacted().Providers["provider"].Quota.OpenRouter; got == nil || got.PollEvery != "30s" {
+		t.Errorf("redacted openrouter quota = %+v, want it kept", got)
 	}
 }

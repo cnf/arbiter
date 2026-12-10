@@ -10,7 +10,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -114,7 +116,13 @@ func (h *Handler) CompletionsHandler(w http.ResponseWriter, r *http.Request) {
 	h.handle(w, r, "openai")
 }
 
-// handle is the shared body for both endpoints: read, run the pipeline,
+// ResponsesHandler handles OpenAI Responses API /v1/responses requests
+// (#20), stateless: the client resends the conversation as input.
+func (h *Handler) ResponsesHandler(w http.ResponseWriter, r *http.Request) {
+	h.handle(w, r, "responses")
+}
+
+// handle is the shared body for all endpoints: read, run the pipeline,
 // write. The only difference between the two ingress points is which wire
 // format they declare up front, so Execute never has to sniff it.
 func (h *Handler) handle(w http.ResponseWriter, r *http.Request, format string) {
@@ -146,8 +154,15 @@ func (h *Handler) handle(w http.ResponseWriter, r *http.Request, format string) 
 
 	// Check if this is a streaming response
 	if streamResp, ok := out.(*upstream.StreamResponse); ok {
+		if format == "responses" {
+			h.handleResponsesStream(ctx, w, traceID, streamResp, responsesToolKinds(body))
+			return
+		}
 		h.handleStream(ctx, w, traceID, streamResp, format)
 		return
+	}
+	if resp, ok := out.(*types.NormalizedResponse); ok && format == "responses" {
+		out = translator.NormalizedToResponses(resp, traceID, time.Now().Unix(), responsesToolKinds(body))
 	}
 
 	// Non-streaming response
@@ -366,9 +381,12 @@ func writeArbiterError(w http.ResponseWriter, err error) {
 	var upstreamErr *arbitererrors.UpstreamError
 	var translationErr *arbitererrors.TranslationError
 	var unknownModelErr *arbitererrors.UnknownModelError
+	var windowErr *arbitererrors.ContextWindowError
 
 	status := arbitererrors.StatusFor(err)
 	switch {
+	case errors.As(err, &windowErr):
+		writeError(w, status, windowErr.Message)
 	case errors.As(err, &guardrailErr):
 		writeError(w, status, guardrailErr.Message)
 	case errors.As(err, &stopErr):
@@ -376,6 +394,11 @@ func writeArbiterError(w http.ResponseWriter, err error) {
 	case errors.As(err, &unknownModelErr):
 		writeError(w, status, unknownModelErr.Message)
 	case errors.As(err, &upstreamErr):
+		// The wait is what makes a 429 actionable: without it the client
+		// guesses when to retry.
+		if status == http.StatusTooManyRequests && upstreamErr.RetryAfter > 0 {
+			w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(upstreamErr.RetryAfter.Seconds()))))
+		}
 		writeError(w, status, upstreamErr.Message)
 	case errors.As(err, &translationErr):
 		writeError(w, status, translationErr.Message)

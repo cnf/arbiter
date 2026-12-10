@@ -61,6 +61,27 @@ func NewUnknownModelError(msg string) *UnknownModelError {
 	}
 }
 
+// ContextWindowError is raised when no model Arbiter may use can take the
+// request: it is larger than the model's context window, or the model cannot
+// back the window the client's alias promises (#91). A client-side condition
+// (the conversation outgrew what is available), so 400 — the status OpenAI and
+// Anthropic use for an over-long prompt.
+type ContextWindowError struct {
+	*ArbiterError
+	StatusCode int
+}
+
+// NewContextWindowError creates a new context-window error.
+func NewContextWindowError(msg string) *ContextWindowError {
+	return &ContextWindowError{
+		ArbiterError: &ArbiterError{
+			Code:    "CONTEXT_WINDOW",
+			Message: msg,
+		},
+		StatusCode: 400,
+	}
+}
+
 // ClassificationError is raised when classification fails.
 type ClassificationError struct {
 	*ArbiterError
@@ -128,6 +149,24 @@ type UpstreamError struct {
 	// header on a 429 (0 when absent or non-429). The pipeline records a
 	// cooldown of at least this long before trying the provider again.
 	RetryAfter time.Duration
+	// Transient marks a non-429 refusal that means "wait, then retry". The
+	// case so far is OpenRouter's 402 in_flight_budget_exhausted (#96): the
+	// credits are not gone, the upstream just has not settled the in-flight
+	// requests yet. The pipeline handles it as a 429, and if nothing else can
+	// serve the request the client gets a 429, because a client reads a 402
+	// as "billing exhausted" and stops.
+	Transient bool
+	// AffordableTokens is the output budget the upstream says it would accept
+	// (OpenRouter's 402 "... but can only afford N", #96); 0 = not stated.
+	// OpenRouter reserves credit for the maximum reply up front, so a request
+	// with a lower max_tokens can succeed where this one was refused.
+	AffordableTokens int
+	// ContextOverflow marks the upstream's own "the prompt is longer than my
+	// context window" refusal (#98). Arbiter's estimate thought the request
+	// fit; the upstream disagreed. A routed request moves on to a candidate
+	// that may take it, and the client never sees the upstream's wording,
+	// which quotes a limit a client may adopt as the alias's window.
+	ContextOverflow bool
 }
 
 // NewUpstreamError creates a new upstream error.
@@ -201,8 +240,11 @@ func StatusFor(err error) int {
 	var unknownModelErr *UnknownModelError
 	var upstreamErr *UpstreamError
 	var translationErr *TranslationError
+	var windowErr *ContextWindowError
 
 	switch {
+	case stderrors.As(err, &windowErr):
+		return windowErr.StatusCode
 	case stderrors.As(err, &guardrailErr):
 		return guardrailErr.StatusCode
 	case stderrors.As(err, &stopErr):
@@ -210,6 +252,11 @@ func StatusFor(err error) int {
 	case stderrors.As(err, &unknownModelErr):
 		return unknownModelErr.StatusCode
 	case stderrors.As(err, &upstreamErr):
+		// A transient refusal goes out as 429 so the client backs off and
+		// retries instead of giving up (#96).
+		if upstreamErr.Transient {
+			return 429
+		}
 		status := upstreamErr.StatusCode
 		if status < 400 || status > 599 {
 			return 502

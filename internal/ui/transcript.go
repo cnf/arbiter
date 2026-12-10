@@ -101,9 +101,10 @@ type transcriptTurnView struct {
 	// flag that could disagree with it.
 	RequestKind string
 
-	// Dot is the list row's status dot class: "err" for a failed turn, "user"
-	// when it introduced a user message, "ok" otherwise — the mockup's own
-	// three-way rule.
+	// Dot is the list row's dot class, on the Sessions page's scheme so the
+	// two views read alike: "err" for a 5xx, "warn" for a 4xx, the request
+	// kind ("title", "subagent") for an internal call, "user" when the turn
+	// introduced a user message, "ok" otherwise. See turnDot.
 	Dot string
 
 	// Badge/Summary are the list row's one-line description of the turn.
@@ -228,6 +229,10 @@ type transcriptInspector struct {
 	// tokens: Arbiter has no real tokenizer, only a char/4 routing estimate
 	// (internal/classifier.estimateTokens) never meant to be shown as fact.
 	ToolDefsBytes int
+
+	// ContextUsage is this request's whole input split by category (#51);
+	// nil when nothing was captured or no prompt size was reported.
+	ContextUsage *contextUsageView
 
 	// Headers is the inbound request's captured headers, nil when none were
 	// recorded (an internal call never has any).
@@ -626,6 +631,12 @@ func (h *Handler) buildTurns(r *http.Request, rows []store.RequestRow, offset in
 	} else {
 		page.extras = extras
 	}
+	if usage, err := h.reader.ContextUsage(ctx, ids); err != nil {
+		h.logger.LogError(ctx, "warn", err,
+			map[string]interface{}{"phase": "admin_ui_transcript_context_usage"})
+	} else {
+		page.usage = usage
+	}
 
 	// The parent's turn number is needed by each child's "back to parent"
 	// link, so numbering happens before the children are built.
@@ -654,7 +665,27 @@ type transcriptPageContent struct {
 	blocks         map[int64][]store.ContentBlock
 	hasGuardrailed map[int64]bool
 	extras         map[int64]store.RequestExtra
+	usage          map[int64][]store.ContextPart
 	contentLoaded  bool
+}
+
+// turnDot picks a transcript row's dot. Failure outranks everything (5xx red,
+// 4xx orange, as statusClass colours them on the Sessions page); then an
+// internal call's kind (title teal, subagent pink, as there); then a turn that
+// carries a user message gets the user colour so the user's own lines are easy
+// to find; anything else is a plain ok.
+func turnDot(status int64, requestKind string, hasUser bool) string {
+	switch {
+	case status >= 500:
+		return "err"
+	case status >= 400:
+		return "warn"
+	case requestKind == "title" || requestKind == "subagent":
+		return requestKind
+	case hasUser:
+		return "user"
+	}
+	return "ok"
 }
 
 // buildTurn derives one request's list row and inspector from data already
@@ -696,6 +727,8 @@ func (h *Handler) buildTurn(r *http.Request, row store.RequestRow, seq int, page
 	extra := page.extras[row.ID]
 	turn.Inspector.Confidence = extra.Confidence
 	turn.Inspector.Headers = extra.Headers
+	turn.Inspector.ContextUsage = buildContextUsage(page.usage[row.ID],
+		promptTokens(h.providerType(row.Provider), row.InputTokens, extra.CacheReadTokens, extra.CacheWriteTokens))
 	// Signals/ShowSignals replace what were three overlapping booleans
 	// (IsClassifier, HasClassification, HasVerdict). The section earns its
 	// place when there is an answer to show — a classifier's own call always
@@ -704,11 +737,8 @@ func (h *Handler) buildTurn(r *http.Request, row store.RequestRow, seq int, page
 	// reporting.
 	turn.Inspector.Signals = signalStateFor(row, extra.Confidence)
 	turn.Inspector.ShowSignals = turn.Inspector.IsClassifier || turn.Inspector.Signals != signalNone
-	if row.StatusCode >= 400 {
-		turn.Dot = "err"
-	}
-
 	h.summarizeTurn(&turn)
+	turn.Dot = turnDot(row.StatusCode, row.RequestKind, len(turn.Inspector.UserMessages) > 0)
 	return turn
 }
 
@@ -768,9 +798,6 @@ func (h *Handler) splitBlocks(turn *transcriptTurnView, blocks []store.ContentBl
 		case b.Direction == "response" && b.BlockType == "text":
 			turn.Inspector.Reasoning = append(turn.Inspector.Reasoning, bv)
 		}
-	}
-	if len(turn.Inspector.UserMessages) > 0 {
-		turn.Dot = "user"
 	}
 	turn.Inspector.Calls = calls
 }
@@ -981,4 +1008,14 @@ func systemText(blocks []store.ContentBlock) string {
 		}
 	}
 	return strings.Join(parts, "\n\n")
+}
+
+// providerType is the configured wire type of a provider, "" when there is no
+// live config or the provider has since been removed from it.
+func (h *Handler) providerType(name string) string {
+	cfg := h.cfg.Load()
+	if cfg == nil {
+		return ""
+	}
+	return cfg.Providers[name].Type
 }

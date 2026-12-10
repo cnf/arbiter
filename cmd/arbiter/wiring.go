@@ -47,6 +47,7 @@ func buildPipeline(cfg *config.Config, logger logging.Logger, writer store.Write
 			CacheTTL: cacheTTL,
 
 			SendSessionID: pc.SendSessionID,
+			Billing:       pc.Billing,
 		}
 	}
 
@@ -69,6 +70,7 @@ func buildPipeline(cfg *config.Config, logger logging.Logger, writer store.Write
 	// method on it, not a second client.
 	t := translator.NewDefaultTranslator()
 	u := upstream.NewHTTPClient(t)
+	u.SetRateLimitHeaderObserver(logger.LogRateLimitHeaders)
 
 	classifiers, err := buildClassifiers(cfg.Classifiers, resolver, providers, u, u)
 	if err != nil {
@@ -132,6 +134,10 @@ func buildPipeline(cfg *config.Config, logger logging.Logger, writer store.Write
 	// Every event this pipeline records is stamped with the hash of the config
 	// that built it, so spend can be compared across config changes.
 	p.SetConfigEpoch(cfg.Epoch())
+	// Validated at load; unset keeps the pipeline's default.
+	if d, err := time.ParseDuration(cfg.Routing.MaxRetryWait); err == nil {
+		p.SetMaxRetryWait(d)
+	}
 	// Body capture is wiring-time policy, so it rides the same path as the
 	// epoch rather than joining the constructor's positional arguments.
 	p.SetCaptureContent(cfg.Storage.CaptureContent)
@@ -162,6 +168,7 @@ func (a affinityPinner) SavePin(ctx context.Context, p pipeline.AffinityPinRecor
 		PromptHash:     p.PromptHash,
 		RequestedModel: p.RequestedModel,
 		RequestKind:    p.RequestKind,
+		ShapingJSON:    p.ShapingJSON,
 		Provider:       p.Provider,
 		Model:          p.Model,
 		ExpiresAt:      p.ExpiresAt,
@@ -178,6 +185,7 @@ func (a affinityPinner) LoadPin(ctx context.Context, sessionKey, promptHash stri
 		PromptHash:     rec.PromptHash,
 		RequestedModel: rec.RequestedModel,
 		RequestKind:    rec.RequestKind,
+		ShapingJSON:    rec.ShapingJSON,
 		Provider:       rec.Provider,
 		Model:          rec.Model,
 		ExpiresAt:      rec.ExpiresAt,

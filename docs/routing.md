@@ -66,6 +66,59 @@ for. Note the value is matched by equality against whatever vocabulary the
 client uses (Anthropic's `low`/`medium`/`high`, another client's longer scale)
 — there is no cross-vocabulary ordering, only an exact string match.
 
+**When the request crosses wire formats** (an OpenAI-format client served by an
+Anthropic-format provider, or the reverse), the reasoning request is mapped,
+because the two formats don't express it the same way:
+
+| client sent | upstream wire | sent upstream |
+|---|---|---|
+| `reasoning_effort: none` | Anthropic | `thinking: {type: disabled}`, no effort |
+| `reasoning_effort: <other>` | Anthropic | `output_config.effort: <other>` |
+| `thinking: disabled` (no effort) | OpenAI | `reasoning_effort: none` |
+| any other `thinking` block | OpenAI | dropped (no thinking field on this wire) |
+
+Effort *values* are never translated between vocabularies. Every mapping is
+logged (`reasoning_mapped`) and recorded on the request (`sent_effort`,
+`sent_thinking`, `reasoning_note`); the transcript inspector shows the sent
+values, marked as changed, next to the client's own. Same format in and out is
+passed through untouched.
+
+### Shaping reasoning with `set:`
+
+A rule can also **change** the reasoning request sent upstream, with `set:`
+beside (or instead of) its target:
+
+```yaml
+rules:
+  - when: { request_kind: "title" }
+    set: { effort: clear, thinking: disabled }   # shape only, keep matching
+  - when: { difficulty: "easy" }
+    target: "cheap"
+    set: { effort: low }                         # route and shape
+```
+
+- `effort`: any value, sent verbatim (no vocabulary translation), or `clear`
+  to send no effort field.
+- `thinking`: `disabled`, `adaptive`, `between_tools`, or `clear`. (`enabled`
+  needs a budget; budgets are pass-through only.)
+- Unset knobs pass the client's value through. Unknown keys or values fail at
+  load time.
+- A rule with only `set:` applies its values and matching **continues**; a rule
+  with a target applies its own `set:` with its route. Where two matched rules
+  set the same knob, the earlier wins. If a policy router only shaped and then
+  falls through to the next router in the chain, the shaping goes with it.
+- `set:` is not allowed on a `stop` rule.
+- Shaping is applied before the wire-format mapping above, so `thinking:
+  disabled` on an OpenAI-format upstream is sent as `reasoning_effort: none`.
+- Only requests that reach the rules are shaped: a concrete model name or a
+  pinned/group alias goes out as the client sent it.
+- The shaping is decided on a conversation's first turn and **frozen on its
+  session pin**: later turns skip routing and reuse it, so effort/thinking stay
+  stable for the whole conversation (no prompt-cache invalidation). A config
+  edit reaches new pins only.
+- Every change is recorded with the rule that made it (`router "policy" rule
+  0 set effort high → low`) and shown in the transcript inspector.
+
 A rule's target is exactly one of: a named alias (`target: "…"`), a literal
 provider/model (`provider:`/`model:`), or a **terminal refusal**. A refusal rule
 matches like any other and then stops the request outright instead of routing
@@ -279,7 +332,27 @@ paths (the kind is sniffed from the file's content) or as
 sources:
   - litellm-prices.json          # first wins
   - models-dev-api.json
+  - https://models.dev/models.json   # a URL is downloaded for the run
 ```
+
+A source can be an `http(s)://` URL as well as a file. URLs are downloaded to a
+temporary directory, converted exactly like a local file, and the directory is
+removed afterwards. Any download that does not answer 200 fails the whole run
+before anything is written, so the existing catalog stays in place.
+
+### Keeping the catalog fresh
+
+Arbiter never fetches the catalog itself. To refresh it on a schedule, run
+`catalog-convert` from a timer and then `POST /admin/reload`:
+
+- **home-manager:** `services.arbiter.catalog.enable = true;` adds an
+  `arbiter-catalog` oneshot service and a timer (`catalog.schedule`, default
+  `daily`) that regenerates `catalog.output` from `catalog.mapping` and reloads
+  Arbiter. Set `catalog.forwardAuthHeader` if `forward_auth_header` is
+  configured.
+- **Plain systemd:** the package ships `arbiter-catalog.service` and
+  `arbiter-catalog.timer` next to `arbiter.service` (in `lib/systemd/user`); link
+  them and `systemctl --user enable --now arbiter-catalog.timer`.
 
 Three kinds are supported:
 
@@ -332,7 +405,14 @@ reports a problem. Two mapping fields fix opposite mismatches:
 | `key_prefix` | strips from the LiteLLM key | the upstream key is longer than the declared name (`openrouter/anthropic/claude-3.5-sonnet`) |
 | `namespace` | adds to the emitted name | the upstream key is bare but the declared name is namespaced (`claude/claude-sonnet-5`) |
 
-Both may be set; `key_prefix` is applied first. This is the common case for a
+| `alias_prefix` | per declared model, drops it to find a row | forwarding names: OpenRouter's `~deepseek/deepseek-flash-latest` uses the row for `deepseek/deepseek-flash-latest` |
+
+`alias_prefix` is not a rename of the whole provider: it only touches declared
+models that start with it and got no row of their own, so it needs `-config`.
+A forwarding name follows one model across versions, and versions are priced
+alike, so the target's row stands in.
+
+`key_prefix` and `namespace` may both be set; `key_prefix` is applied first. This is the common case for a
 self-hosted or omniroute-style proxy that fronts another vendor's API under a
 prefix. Matching stays **exact** on both sides — there is no fuzzy fallback,
 deliberately, because a near-miss would silently attach one model's cost and
@@ -387,6 +467,124 @@ regeneration already has it.
 A rejected conversion is the safe failure: the generated catalog is inert on
 write, so nothing changes in the running config until you call
 `POST /admin/reload`.
+
+## Context windows
+
+Routing checks a request's size against each model's catalog
+`max_input_tokens`. The size is an **estimate** (characters ÷ 4 over the
+system prompt and messages, the same estimate the `long_context` capability
+uses), never a tokenizer count.
+
+- **Rules:** a rule whose target is too small for the request is **skipped**,
+  like a modality guard, so the next rule can name a bigger model.
+- **Fallbacks:** a group member or `fallback_providers` entry that is too small
+  is not tried.
+- **Unknown window:** a model with no `max_input_tokens` passes the size check.
+  It is not assumed too small.
+- **Explicit model:** a model the client named itself is not checked. It goes
+  as asked, and the upstream answers for its own window.
+- **Pinned conversation:** if a conversation outgrows the model its session is
+  pinned to, the request is **refused** with a 400 naming the model. It is not
+  moved to another model mid-conversation, because that change would go
+  unnoticed. Start a new conversation or compact this one.
+- **Nothing fits:** a 400 lists each model that was skipped and why.
+
+### Promising a window: `context_window`
+
+Clients size their context from `/models`. An alias has no window of its own,
+so without one a client falls back to its own default. A force alias can
+declare the window it promises:
+
+```yaml
+aliases:
+  auto-1m:
+    force: {}
+    context_window: 1000000
+```
+
+`/models` then advertises `max_input_tokens: 1000000` for `auto-1m`, and
+routing only uses models whose catalog states a window of at least that size.
+A model with an unknown window never serves it, because Arbiter cannot show
+that the model keeps the promise. This is a requirement, not a choice: the
+rules still pick the model, and a rule whose target is too small is skipped.
+If no candidate qualifies, the request gets a 400.
+
+`context_window` is only allowed on force aliases (a pinned or group alias's
+window is its models' own). It also needs a `model_catalog`; without one,
+config loading rejects it.
+
+#### Advertising without requiring it: `context_window_mode: fit`
+
+The requirement above is wrong for one alias that serves everything. A 2k chat
+turn then cannot use a 256k model just because coding traffic wants 1M. With
+`fit`, the alias advertises its window but a model only has to fit **the
+request in hand**:
+
+```yaml
+aliases:
+  auto:
+    force: {}
+    context_window: 1000000
+    context_window_mode: fit    # default: strict
+```
+
+- `/models` still says `max_input_tokens: 1000000`, so the client plans for 1M.
+- The rules route as usual. A rule whose target is too small for this
+  request (estimated size against the catalog's `max_input_tokens`) is
+  skipped, and matching moves on. A model with an unknown window is not
+  assumed too small.
+- Once a conversation outgrows the small models, it only lands on big ones.
+  Make sure some rule (a catch-all at the end, say) reaches a model with the
+  full window, or such a request gets a 400.
+
+The client never learns which model answered. It compacts against the
+advertised window, so every request it sends up to that size must have
+somewhere to go. Keeping that true is up to the rules.
+
+#### How request size is estimated
+
+Every window check (and the `long_context` capability) uses one size
+estimate. The first turn of a conversation is estimated at characters ÷ 4
+over the system prompt and messages. That misses tool definitions, images
+and the model's tokenizer, which for an agent with many tools can be tens of
+thousands of tokens.
+
+From the second turn on, Arbiter uses the input size the upstream reported
+for the conversation's previous turn (cached input included), plus
+characters ÷ 4 of whatever was added since. The count is kept per
+conversation thread (the same session + system prompt slot an affinity pin
+uses), in memory only: after a restart or config reload, one turn is
+estimated from characters again. A turn smaller than the one counted
+(compacted, say) also falls back to characters ÷ 4 until the next reply.
+Requests without a session key always use characters ÷ 4.
+
+#### Too big for the rule that matched
+
+When a rule matches the request's signals but its model is too small, the
+rule is skipped and matching continues. If routing then ends on a `stop`
+rule (a `when: {}` refusal at the end, say) or on no match at all, the
+answer is a 400 `CONTEXT_WINDOW`, not the stop's refusal or "no rule
+matched". The message names each matching rule and the model that was too
+small. So a refusing catch-all still only answers requests no rule matches,
+and you can keep using it to spot missing domains. A client that hits the
+window error compacts. A later router in a chain may still route the
+request; the window error is the answer only when none does.
+
+#### When the upstream disagrees with the estimate
+
+Request size is estimated, and an upstream can still refuse a request as
+longer than its context window. For a routed request (anything but an
+explicit model name), Arbiter treats that like a window miss it did not
+catch: the next candidate is tried. If nothing is left, the client gets
+Arbiter's own 400 (`CONTEXT_WINDOW`), naming the models that refused but
+**quoting no token limit**. The upstream's text is kept in the record.
+
+This matters because some clients adopt a limit quoted in an overflow error
+as the model's window and save it. Hermes saves it under the alias it asked
+for (`auto@<base_url>` in `~/.hermes/context_length_cache.yaml`), so one
+small model's "maximum context length is 262144" would cut the alias's 1M
+to 256k for every later session. A request naming a model explicitly gets
+the upstream's own error, since that limit really is its model's.
 
 ## Routing on what a model can do
 

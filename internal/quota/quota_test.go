@@ -1,0 +1,139 @@
+package quota
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+// cpaListing is the shape a real CLIProxyAPI v8 credentials listing returned
+// (keys and tokens left out; values from an observed response).
+const cpaListing = `{"observed_at":"2026-12-08T13:20:20Z","files":[
+ {"name":"claude-main.json","provider":"claude","status":"active",
+  "quota":{"observed_at":"2026-12-08T14:20:16.004500252+01:00","signals":{
+   "Anthropic-Ratelimit-Unified-5h-Reset":"1796737200",
+   "Anthropic-Ratelimit-Unified-5h-Status":"allowed_warning",
+   "Anthropic-Ratelimit-Unified-5h-Surpassed-Threshold":"0.9",
+   "Anthropic-Ratelimit-Unified-5h-Utilization":"0.95",
+   "Anthropic-Ratelimit-Unified-7d-Reset":"1797224400",
+   "Anthropic-Ratelimit-Unified-7d-Status":"allowed",
+   "Anthropic-Ratelimit-Unified-7d-Utilization":"0.15",
+   "Anthropic-Ratelimit-Unified-Representative-Claim":"five_hour",
+   "Anthropic-Ratelimit-Unified-Status":"allowed_warning"}}},
+ {"name":"codex.json","provider":"codex","quota":{"signals":{"X-Codex-Primary-Used-Percent":"2"}}},
+ {"name":"claude-idle.json","provider":"claude","quota":{"signals":{}}}
+]}`
+
+func fakeCPA(t *testing.T, key string, hits *atomic.Int32) *httptest.Server {
+	t.Helper()
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hits != nil {
+			hits.Add(1)
+		}
+		if r.Method != http.MethodGet || r.URL.Path != "/v8/management/credentials" {
+			http.NotFound(w, r)
+			return
+		}
+		if r.Header.Get("X-Management-Key") != key {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_, _ = w.Write([]byte(cpaListing))
+	}))
+}
+
+func TestFetchCLIProxyAPIReadsClaudeWindows(t *testing.T) {
+	srv := fakeCPA(t, "k", nil)
+	defer srv.Close()
+
+	snaps, err := FetchCLIProxyAPI(context.Background(), srv.Client(), srv.URL+"/", "k", "claude")
+	if err != nil {
+		t.Fatalf("fetch: %v", err)
+	}
+	if len(snaps) != 1 {
+		t.Fatalf("got %d snapshots, want 1 (codex and the credential without signals skipped)", len(snaps))
+	}
+	s := snaps[0]
+	if s.Provider != "claude" || s.Credential != "claude-main.json" || s.Upstream != "claude" || s.Limiting != "5h" {
+		t.Errorf("snapshot = provider %q credential %q limiting %q", s.Provider, s.Credential, s.Limiting)
+	}
+	if s.ObservedAt.IsZero() {
+		t.Error("observed_at not read")
+	}
+	if len(s.Windows) != 2 || s.Windows[0].Name != "5h" || s.Windows[1].Name != "7d" {
+		t.Fatalf("windows = %+v, want 5h then 7d", s.Windows)
+	}
+	w5 := s.Windows[0]
+	if w5.Utilization != 0.95 || w5.Status != "allowed_warning" || w5.ResetAt.Unix() != 1796737200 {
+		t.Errorf("5h window = %+v", w5)
+	}
+	if s.Windows[1].Utilization != 0.15 {
+		t.Errorf("7d utilization = %v, want 0.15", s.Windows[1].Utilization)
+	}
+}
+
+func TestFetchCLIProxyAPIRejectsBadKey(t *testing.T) {
+	srv := fakeCPA(t, "k", nil)
+	defer srv.Close()
+	if _, err := FetchCLIProxyAPI(context.Background(), srv.Client(), srv.URL, "wrong", "claude"); err == nil {
+		t.Fatal("want an error for HTTP 401")
+	}
+}
+
+// The tracker polls at once on Configure, keeps the last good values (marked)
+// when a poll fails, and drops a provider that is no longer configured.
+func TestTrackerPollsKeepsLastGoodAndReconfigures(t *testing.T) {
+	var hits atomic.Int32
+	srv := fakeCPA(t, "k", &hits)
+	defer srv.Close()
+
+	var failures atomic.Int32
+	tr := NewTracker(func(string, error) { failures.Add(1) })
+	defer tr.Stop()
+	tr.Configure([]Source{{Provider: "claude", URL: srv.URL, ManagementKey: "k", PollEvery: time.Hour}})
+	waitFor(t, func() bool { return len(tr.Snapshots()) == 1 && len(tr.Snapshots()[0].Windows) == 2 })
+	if got := tr.Snapshots()[0]; got.PolledAt.IsZero() || got.Err != "" {
+		t.Errorf("after a good poll: %+v", got)
+	}
+
+	// Same provider, now with a wrong key: the 5h/7d values survive, flagged.
+	tr.Configure([]Source{{Provider: "claude", URL: srv.URL, ManagementKey: "wrong", PollEvery: time.Hour}})
+	waitFor(t, func() bool { s := tr.Snapshots(); return len(s) == 1 && s[0].Err != "" })
+	if s := tr.Snapshots()[0]; len(s.Windows) != 2 {
+		t.Errorf("a failed poll discarded the last good windows: %+v", s)
+	}
+	if failures.Load() == 0 {
+		t.Error("the failed poll was not reported")
+	}
+
+	tr.Configure(nil)
+	if n := len(tr.Snapshots()); n != 0 {
+		t.Errorf("%d snapshots left after unconfiguring", n)
+	}
+}
+
+func TestWindowExpired(t *testing.T) {
+	reset := time.Unix(1796737200, 0)
+	w := Window{ResetAt: reset}
+	if w.Expired(reset.Add(-time.Minute)) || !w.Expired(reset.Add(time.Minute)) {
+		t.Error("Expired should flip at the reset time")
+	}
+	if (Window{}).Expired(reset) {
+		t.Error("a window with no reset time never expires")
+	}
+}
+
+func waitFor(t *testing.T, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if cond() {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("condition not reached in time")
+}

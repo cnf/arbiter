@@ -184,6 +184,9 @@ type overviewView struct {
 
 	KPIs []kpi
 
+	// Quota is the subscription quota card (#90); empty hides it.
+	Quota []quotaRow
+
 	Flow sankey
 
 	// Epochs are the config-change anchors offered by the picker.
@@ -356,6 +359,9 @@ func (h *Handler) OverviewHandler(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, http.StatusInternalServerError, "query failed: "+err.Error())
 		return
 	}
+	if h.quota != nil {
+		view.Quota = quotaRows(h.quota.Snapshots(), time.Now())
+	}
 	view.Flow = buildSankey(edges)
 	view.EdgeCount = len(edges)
 	for _, e := range edges {
@@ -391,5 +397,6 @@ func (h *Handler) overviewCostFor24h(ctx context.Context) (string, bool) {
 		return "", false
 	}
 	// Whole dollars: the nav is a glance, and cents there are noise.
-	return "$" + strconv.FormatInt(int64(sum.CostUSD), 10), true
+	// Real cost only (#89): the nav must not present virtual spend as paid.
+	return "$" + strconv.FormatInt(int64(sum.RealCostUSD), 10), true
 }

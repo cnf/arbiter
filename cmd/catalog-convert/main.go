@@ -90,6 +90,14 @@ func run(args []string, stdout, stderr io.Writer) error {
 	kinds := make(map[string]sourceKind, len(m.Sources))
 	var sourceOrder []string
 	var malformed []string
+	// URL sources (#66) are downloaded into one temp dir for this run and
+	// removed afterwards; the conversion itself never sees a URL.
+	var downloadDir string
+	defer func() {
+		if downloadDir != "" {
+			_ = os.RemoveAll(downloadDir)
+		}
+	}()
 	for _, s := range m.Sources {
 		if s.Path == "" {
 			return fmt.Errorf("mapping has a sources: entry with no path")
@@ -104,6 +112,17 @@ func run(args []string, stdout, stderr io.Writer) error {
 			kind = k
 		}
 		resolved := resolveSourcePath(*mapPath, s.Path)
+		if isURL(s.Path) {
+			if downloadDir == "" {
+				if downloadDir, err = os.MkdirTemp("", "catalog-convert-*"); err != nil {
+					return fmt.Errorf("create download dir: %w", err)
+				}
+			}
+			if resolved, err = download(s.Path, downloadDir, len(sourceOrder)); err != nil {
+				return err
+			}
+			_, _ = fmt.Fprintf(stderr, "downloaded %s\n", s.Path)
+		}
 		rows, bad, kindUsed, err := loadSource(resolved, kind)
 		if err != nil {
 			return err
@@ -149,6 +168,27 @@ func run(args []string, stdout, stderr io.Writer) error {
 	rows, skips := buildCatalog(sources, sourceOrder, kinds, m, providerNames)
 	for _, s := range skips {
 		_, _ = fmt.Fprintln(stderr, "skipped "+s)
+	}
+
+	// Forwarding names (alias_prefix) work from the declared models, so they
+	// need -config. Read the declared models once here; coverage below reuses
+	// them.
+	var declared map[string][]string
+	if *configPath != "" {
+		if declared, err = declaredModels(*configPath); err != nil {
+			return err
+		}
+		aliased, notes := applyAliasPrefix(rows, declared, m, providerNames)
+		rows = append(rows, aliased...)
+		for _, n := range notes {
+			_, _ = fmt.Fprintln(stderr, "alias "+n)
+		}
+	} else {
+		for _, p := range providerNames {
+			if m.Providers[p].AliasPrefix != "" {
+				_, _ = fmt.Fprintf(stderr, "alias_prefix on %s ignored: it needs -config to know the declared models\n", p)
+			}
+		}
 	}
 
 	if len(rows) == 0 {
@@ -199,10 +239,6 @@ func run(args []string, stdout, stderr io.Writer) error {
 	// Only meaningful with -config, which is what declares the models.
 	unexpected := 0
 	if *configPath != "" {
-		declared, err := declaredModels(*configPath)
-		if err != nil {
-			return err
-		}
 		rep := buildCoverage(declared, rows, m.Manual)
 		unexpected = rep.Totals.Unexpected
 		// A report destined for a parser goes to its own file when asked, so the

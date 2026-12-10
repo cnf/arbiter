@@ -25,11 +25,22 @@ func (p *Pipeline) resolveRoute(ctx context.Context, req *types.NormalizedReques
 			provider, model := pin.Provider, pin.Model
 			if _, cooling := p.onCooldown(provider); !cooling {
 				if cfg, ok := p.providers[provider]; ok {
+					// A conversation that has outgrown its pinned model is
+					// refused, not quietly moved (#91): switching models
+					// mid-conversation is a change the operator should see
+					// and decide on, not something to paper over.
+					if why := p.windowMiss(req, types.Route{Provider: provider, Model: model}); why != "" {
+						return types.Route{}, types.Signals{}, arbitererrors.NewContextWindowError(fmt.Sprintf(
+							"this conversation is pinned to %s/%s, and %s; start a new conversation or compact this one", provider, model, why))
+					}
 					route := types.Route{
 						Provider:  provider,
 						Model:     model,
 						Config:    cfg,
 						Rationale: "session affinity pin",
+						// The hit skips the router, so the shaping decided
+						// on the first turn comes from the pin (#88).
+						Shaping: pin.Shaping,
 					}
 					// The hit skips classification, so the family's kind
 					// comes from the pin; an alias stamp still wins.
@@ -97,7 +108,8 @@ func (p *Pipeline) resolveRoute(ctx context.Context, req *types.NormalizedReques
 		// through unwrapped so writeArbiterError (internal/http) and the
 		// event-store status mapping below can both see the real type.
 		var stopErr *arbitererrors.StopError
-		if errors.As(err, &stopErr) {
+		var windowErr *arbitererrors.ContextWindowError
+		if errors.As(err, &stopErr) || errors.As(err, &windowErr) {
 			return types.Route{}, sig, err
 		}
 		return types.Route{}, sig, arbitererrors.NewRoutingError("route request", err)

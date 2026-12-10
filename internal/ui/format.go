@@ -17,6 +17,7 @@ import (
 // context — see TestNoUnsafeContentConversions.
 var funcs = stdhtml.FuncMap{
 	"usd":         fmtUSD,
+	"cost":        fmtCost,
 	"tokens":      fmtTokens,
 	"dur":         fmtDur,
 	"ago":         fmtAgo,
@@ -154,6 +155,22 @@ func fmtUSD(v float64) string {
 		return fmt.Sprintf("$%.6f", v)
 	}
 	return fmt.Sprintf("$%.4f", v)
+}
+
+// fmtCost renders a cost that may be partly or wholly virtual (#89): list is
+// the list price of everything counted, real the part actually paid. The two
+// are never blended into one number — "$0.40 (+$2.10 virtual)", or
+// "$2.10 virtual" when nothing was paid. Everything metered renders as plain
+// fmtUSD.
+func fmtCost(list, real float64) string {
+	virtual := list - real
+	switch {
+	case virtual <= 0:
+		return fmtUSD(real)
+	case real == 0:
+		return fmtUSD(virtual) + " virtual"
+	}
+	return fmtUSD(real) + " (+" + fmtUSD(virtual) + " virtual)"
 }
 
 // fmtPct renders a 0–1 ratio as a percentage.

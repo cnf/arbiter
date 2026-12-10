@@ -7,6 +7,7 @@ import (
 
 	"github.com/cnf/arbiter/internal/config"
 	"github.com/cnf/arbiter/internal/router"
+	"github.com/cnf/arbiter/pkg/types"
 )
 
 // configuredModels lists every model a client can name in a request:
@@ -53,16 +54,26 @@ func policyRules(cfg map[string]interface{}) ([]router.PolicyRule, error) {
 			return nil, fmt.Errorf("rule %d: target must be a string (alias name) or a map ({stop: ...})", i)
 		}
 
+		set, err := parseSet(i, m["set"])
+		if err != nil {
+			return nil, err
+		}
+
 		if stop != nil {
 			if target != "" || provider != "" {
 				return nil, fmt.Errorf("rule %d: sets stop together with target/provider; use exactly one", i)
+			}
+			if set != nil {
+				return nil, fmt.Errorf("rule %d: sets stop together with set; a refused request is never sent, so there is nothing to shape", i)
 			}
 		} else {
 			if target != "" && provider != "" {
 				return nil, fmt.Errorf("rule %d: sets both target and provider; use exactly one", i)
 			}
-			if target == "" && provider == "" {
-				return nil, fmt.Errorf("rule %d: missing target or provider", i)
+			// A rule with only `set:` shapes without routing (#88); anything
+			// else needs a route.
+			if target == "" && provider == "" && set == nil {
+				return nil, fmt.Errorf("rule %d: missing target, provider or set", i)
 			}
 		}
 
@@ -139,7 +150,7 @@ func policyRules(cfg map[string]interface{}) ([]router.PolicyRule, error) {
 			}
 		}
 
-		rules = append(rules, router.PolicyRule{When: when, Target: target, Provider: provider, Model: model, Stop: stop})
+		rules = append(rules, router.PolicyRule{When: when, Target: target, Provider: provider, Model: model, Stop: stop, Set: set})
 	}
 	return rules, nil
 }
@@ -245,6 +256,55 @@ func sortedCopy(in []string) []string {
 	out := append([]string(nil), in...)
 	sort.Strings(out)
 	return out
+}
+
+// setClear is the `set:` value meaning "send no field at all".
+const setClear = "clear"
+
+// thinkingSetValues are the thinking types a rule may set: Anthropic's own
+// words, plus clear. `enabled` is absent on purpose — it needs a budget, and
+// budgets are pass-through only (#88).
+var thinkingSetValues = []string{"disabled", "adaptive", "between_tools", setClear}
+
+// parseSet parses a rule's `set: {effort, thinking}` block (#88). nil when the
+// rule has none. Every key and value is checked at load time: an ignored typo
+// would silently leave the client's value in place while the config reads as
+// if it changed it.
+func parseSet(ruleIndex int, raw interface{}) (*types.ReasoningShaping, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	m, ok := raw.(map[string]interface{})
+	if !ok {
+		return nil, fmt.Errorf("rule %d: `set` must be a map ({effort: ..., thinking: ...})", ruleIndex)
+	}
+	if len(m) == 0 {
+		return nil, fmt.Errorf("rule %d: `set` is empty; set effort and/or thinking, or remove it", ruleIndex)
+	}
+	var out types.ReasoningShaping
+	for key, v := range m {
+		val, isString := v.(string)
+		if !isString || val == "" {
+			return nil, fmt.Errorf("rule %d: set.%s must be a non-empty string (use %q to send no field)", ruleIndex, key, setClear)
+		}
+		knob := types.ShapeKnob{Set: true, Value: val}
+		if val == setClear {
+			knob.Value = ""
+		}
+		switch key {
+		case "effort":
+			// Any vocabulary: values are sent verbatim, never translated.
+			out.Effort = knob
+		case "thinking":
+			if !containsString(thinkingSetValues, val) {
+				return nil, fmt.Errorf("rule %d: set.thinking %q is not one of %s", ruleIndex, val, strings.Join(thinkingSetValues, ", "))
+			}
+			out.Thinking = knob
+		default:
+			return nil, fmt.Errorf("rule %d: unknown `set` key %q; recognized keys are effort, thinking", ruleIndex, key)
+		}
+	}
+	return &out, nil
 }
 
 // parseStopTarget parses a rule's `target: {stop: {error, message}}` block.

@@ -134,6 +134,7 @@ func (c *HTTPClient) streamFrom(ctx context.Context, route types.Route, req *typ
 	if err != nil {
 		return arbitererrors.NewUpstreamError(route.Provider, 0, "request failed", err)
 	}
+	c.observeRateLimitHeaders(ctx, route.Provider, httpResp)
 
 	if httpResp.StatusCode >= 400 {
 		defer func() { _ = httpResp.Body.Close() }()

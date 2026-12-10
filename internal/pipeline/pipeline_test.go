@@ -35,8 +35,9 @@ func TestUpstreamTransportFailureRecordsBadGateway(t *testing.T) {
 // --- fakes ---
 
 type fakeUpstream struct {
-	calls     []string // provider names, in call order
-	models    []string // route.Model per call, parallel to calls
+	calls     []string                  // provider names, in call order
+	models    []string                  // route.Model per call, parallel to calls
+	shapings  []*types.ReasoningShaping // req.Shaping per call, parallel to calls
 	sendErr   map[string]error
 	streamErr map[string]error
 	resp      *types.NormalizedResponse
@@ -50,6 +51,7 @@ type fakeUpstream struct {
 func (f *fakeUpstream) Send(ctx context.Context, route types.Route, req *types.NormalizedRequest) (*types.NormalizedResponse, error) {
 	f.calls = append(f.calls, route.Provider)
 	f.models = append(f.models, route.Model)
+	f.shapings = append(f.shapings, req.Shaping)
 	if err, ok := f.sendErr[route.Provider]; ok {
 		return nil, err
 	}
@@ -59,6 +61,7 @@ func (f *fakeUpstream) Send(ctx context.Context, route types.Route, req *types.N
 func (f *fakeUpstream) SendStream(ctx context.Context, route types.Route, req *types.NormalizedRequest) (<-chan *types.NormalizedStreamEvent, <-chan error, error) {
 	f.calls = append(f.calls, route.Provider)
 	f.models = append(f.models, route.Model)
+	f.shapings = append(f.shapings, req.Shaping)
 	if err, ok := f.streamErr[route.Provider]; ok {
 		return nil, nil, err
 	}
@@ -85,9 +88,11 @@ func (fakeLogger) LogGuardrail(context.Context, string, string, bool)           
 func (fakeLogger) LogUpstream(context.Context, string, int, time.Duration, types.Usage)  {}
 func (fakeLogger) LogUpstreamCooldown(context.Context, string, time.Time, time.Duration, string) {
 }
-func (fakeLogger) LogError(context.Context, string, error, map[string]interface{}) {}
-func (fakeLogger) ExtractTraceID(context.Context) string                           { return "" }
-func (fakeLogger) WithTraceID(ctx context.Context, _ string) context.Context       { return ctx }
+func (fakeLogger) LogReasoningMapped(context.Context, string, string)                  {}
+func (fakeLogger) LogRateLimitHeaders(context.Context, string, int, map[string]string) {}
+func (fakeLogger) LogError(context.Context, string, error, map[string]interface{})     {}
+func (fakeLogger) ExtractTraceID(context.Context) string                               { return "" }
+func (fakeLogger) WithTraceID(ctx context.Context, _ string) context.Context           { return ctx }
 
 // --- test setup ---
 

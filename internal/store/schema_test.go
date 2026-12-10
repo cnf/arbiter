@@ -772,3 +772,177 @@ func TestClientEffortRoundTrip(t *testing.T) {
 		}
 	}
 }
+
+// #88 phase 1: the client's thinking block and the reasoning request actually
+// sent upstream (plus the note saying what changed) must survive a write and
+// a read through both projections — the list scan, the detail scan and the
+// discovery CTE each carry their own column list.
+func TestReasoningColumnsRoundTrip(t *testing.T) {
+	db := openMemory(t)
+	ctx := context.Background()
+
+	ev := Event{
+		TraceID: "reasoning-mapped", Format: "openai", Provider: "p", Model: "m", StatusCode: 200,
+		ClientEffort: "none", SentThinking: "disabled",
+		ReasoningNote: "reasoning_effort none → thinking disabled",
+	}
+	plain := Event{
+		TraceID: "reasoning-plain", Format: "anthropic", Provider: "p", Model: "m", StatusCode: 200,
+		ClientEffort: "high", ClientThinking: "adaptive", SentEffort: "high", SentThinking: "adaptive",
+	}
+	for _, e := range []Event{ev, plain} {
+		if err := insertRequest(ctx, db, e); err != nil {
+			t.Fatalf("insert %s: %v", e.TraceID, err)
+		}
+	}
+
+	var note sql.NullString
+	if err := db.QueryRowContext(ctx, `SELECT reasoning_note FROM requests WHERE trace_id = ?`, "reasoning-plain").Scan(&note); err != nil {
+		t.Fatalf("read note: %v", err)
+	}
+	if note.Valid {
+		t.Errorf("unchanged request stored reasoning_note %q, want NULL", note.String)
+	}
+
+	r := &Reader{db: db}
+	rows, err := r.ListRequests(ctx, RequestFilter{})
+	if err != nil {
+		t.Fatalf("ListRequests: %v", err)
+	}
+	for _, row := range rows {
+		want := plain
+		if row.TraceID == ev.TraceID {
+			want = ev
+		}
+		detail, ok, err := r.GetRequest(ctx, row.ID)
+		if err != nil || !ok {
+			t.Fatalf("GetRequest(%s) = ok %v, err %v", row.TraceID, ok, err)
+		}
+		for _, got := range []RequestRow{row, detail.RequestRow} {
+			if got.ClientThinking != want.ClientThinking || got.SentEffort != want.SentEffort ||
+				got.SentThinking != want.SentThinking || got.ReasoningNote != want.ReasoningNote {
+				t.Errorf("%s read back %q/%q/%q/%q, want %q/%q/%q/%q", row.TraceID,
+					got.ClientThinking, got.SentEffort, got.SentThinking, got.ReasoningNote,
+					want.ClientThinking, want.SentEffort, want.SentThinking, want.ReasoningNote)
+			}
+		}
+	}
+}
+
+// #89: billing is recorded per request and read back; real cost excludes
+// subscription-served requests, list price (cost_usd) keeps them.
+func TestBillingRoundTripsAndSplitsCost(t *testing.T) {
+	db := openMemory(t)
+	ctx := context.Background()
+	sub := Event{TraceID: "b-sub", Format: "anthropic", Provider: "claude", Model: "m", StatusCode: 200, Kind: "client", Billing: "subscription"}
+	sub.Usage.CostUSD = 2
+	met := Event{TraceID: "b-met", Format: "openai", Provider: "or", Model: "m", StatusCode: 200, Kind: "client", Billing: "metered"}
+	met.Usage.CostUSD = 0.5
+	for _, e := range []Event{sub, met} {
+		if err := insertRequest(ctx, db, e); err != nil {
+			t.Fatalf("insert %s: %v", e.TraceID, err)
+		}
+	}
+	r := &Reader{db: db}
+	rows, err := r.ListRequests(ctx, RequestFilter{})
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	got := map[string]RequestRow{}
+	for _, row := range rows {
+		got[row.TraceID] = row
+	}
+	if got["b-sub"].Billing != "subscription" || got["b-sub"].RealCostUSD() != 0 || got["b-sub"].CostUSD != 2 {
+		t.Errorf("subscription row = billing %q real %v list %v, want subscription/0/2", got["b-sub"].Billing, got["b-sub"].RealCostUSD(), got["b-sub"].CostUSD)
+	}
+	if got["b-met"].RealCostUSD() != 0.5 {
+		t.Errorf("metered row real cost = %v, want 0.5", got["b-met"].RealCostUSD())
+	}
+	sum, err := r.SummarizeWindow(ctx, Window{})
+	if err != nil {
+		t.Fatalf("summarize: %v", err)
+	}
+	if sum.CostUSD != 2.5 || sum.RealCostUSD != 0.5 || sum.VirtualCostUSD() != 2 {
+		t.Errorf("summary list %v real %v virtual %v, want 2.5/0.5/2", sum.CostUSD, sum.RealCostUSD, sum.VirtualCostUSD())
+	}
+}
+
+// Every per-session and per-route aggregate carries the paid part next to
+// the list price, so the Sessions lanes, the session header and the Overview
+// flow can label virtual spend instead of presenting it as paid.
+func TestAggregatesSplitRealFromListCost(t *testing.T) {
+	db := openMemory(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	sub := Event{TraceID: "a-sub", SessionKey: "s1", Format: "anthropic", Provider: "claude", Model: "m", StatusCode: 200, Kind: "client", Billing: "subscription", Ts: now, ArrivalTs: now}
+	sub.Usage.CostUSD = 2
+	met := Event{TraceID: "a-met", SessionKey: "s1", Format: "openai", Provider: "or", Model: "m", StatusCode: 200, Kind: "client", Billing: "metered", Ts: now, ArrivalTs: now}
+	met.Usage.CostUSD = 0.5
+	for _, e := range []Event{sub, met} {
+		if err := insertRequest(ctx, db, e); err != nil {
+			t.Fatalf("insert %s: %v", e.TraceID, err)
+		}
+	}
+	r := &Reader{db: db}
+
+	tot, err := r.SessionTotals(ctx, "s1")
+	if err != nil || tot.CostUSD != 2.5 || tot.RealCostUSD != 0.5 {
+		t.Errorf("SessionTotals = list %v real %v (err %v), want 2.5/0.5", tot.CostUSD, tot.RealCostUSD, err)
+	}
+	since := now.Add(-time.Hour)
+	list, err := r.Sessions(ctx, Window{Since: since}, 10)
+	if err != nil || len(list) != 1 || list[0].CostUSD != 2.5 || list[0].RealCostUSD != 0.5 {
+		t.Errorf("Sessions = %+v (err %v), want one session list 2.5 real 0.5", list, err)
+	}
+	one, ok, err := r.SessionSummaryFor(ctx, "s1", since)
+	if err != nil || !ok || one.RealCostUSD != 0.5 {
+		t.Errorf("SessionSummaryFor real = %v (ok %v err %v), want 0.5", one.RealCostUSD, ok, err)
+	}
+	edges, err := r.RoutingFlow(ctx, Window{Since: since}, 10)
+	if err != nil {
+		t.Fatalf("flow: %v", err)
+	}
+	var listSum, realSum float64
+	for _, e := range edges {
+		listSum += e.CostUSD
+		realSum += e.RealCostUSD
+	}
+	if listSum != 2.5 || realSum != 0.5 {
+		t.Errorf("RoutingFlow list %v real %v, want 2.5/0.5", listSum, realSum)
+	}
+}
+
+// Time to first token (#67) round-trips through the list and detail reads; a
+// row that never measured one reads back 0, stored as NULL rather than as an
+// "instant" 0ms.
+func TestTTFTRoundTrips(t *testing.T) {
+	db := openMemory(t)
+	ctx := context.Background()
+	for _, e := range []Event{
+		{TraceID: "f-yes", Format: "openai", Provider: "p", Model: "m", StatusCode: 200, Kind: "client", Stream: true, TTFTMs: 321},
+		{TraceID: "f-no", Format: "openai", Provider: "p", Model: "m", StatusCode: 200, Kind: "client"},
+	} {
+		if err := insertRequest(ctx, db, e); err != nil {
+			t.Fatalf("insert %s: %v", e.TraceID, err)
+		}
+	}
+	var nulls int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM requests WHERE ttft_ms IS NULL`).Scan(&nulls); err != nil || nulls != 1 {
+		t.Fatalf("NULL ttft rows = %d (%v), want 1", nulls, err)
+	}
+	r := &Reader{db: db}
+	rows, err := r.ListRequests(ctx, RequestFilter{})
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	for _, row := range rows {
+		want := map[string]int64{"f-yes": 321, "f-no": 0}[row.TraceID]
+		if row.TTFTMs != want {
+			t.Errorf("%s ttft = %d, want %d", row.TraceID, row.TTFTMs, want)
+		}
+		d, ok, err := r.GetRequest(ctx, row.ID)
+		if err != nil || !ok || d.TTFTMs != want {
+			t.Errorf("%s detail ttft = %d (%v, %v), want %d", row.TraceID, d.TTFTMs, ok, err, want)
+		}
+	}
+}

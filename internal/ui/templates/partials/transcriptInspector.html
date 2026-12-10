@@ -80,6 +80,14 @@ trip (transcript.js moves the full text into the content modal). */}}
       `axes` span above, which is classification output only (#79). It took
       the slot config epoch vacated in the header. */}}
       <div class="kv"><span class="k">client effort</span><span class="v">{{if .ClientEffort}}{{.ClientEffort}}{{else}}(not requested){{end}}</span></div>
+      {{if .ClientThinking}}<div class="kv"><span class="k">client thinking</span><span class="v">{{.ClientThinking}}</span></div>{{end}}
+      {{/* What the upstream was actually asked for (#88). Marked as changed
+      only when Arbiter altered it; the note says what and why, so a mapped
+      or dropped reasoning field is never silent. */}}
+      {{if .ReasoningNote}}
+      <div class="kv"><span class="k">sent upstream</span><span class="v changed">effort {{if .SentEffort}}{{.SentEffort}}{{else}}(none){{end}} · thinking {{if .SentThinking}}{{.SentThinking}}{{else}}(none){{end}}</span></div>
+      <div class="kv"><span class="k">reasoning changed</span><span class="v changed">{{.ReasoningNote}}</span></div>
+      {{end}}
     </div>
   </div>
 
@@ -95,8 +103,9 @@ trip (transcript.js moves the full text into the content modal). */}}
     <div class="meta-grid">
       <div class="kv"><span class="k">input</span><span class="v">{{tokens .InputTokens}}</span></div>
       <div class="kv"><span class="k">output</span><span class="v">{{tokens .OutputTokens}}</span></div>
-      <div class="kv"><span class="k">cost</span><span class="v">{{usd .CostUSD}}</span></div>
+      <div class="kv"><span class="k">cost</span><span class="v">{{usd .CostUSD}}{{if eq .Billing "subscription"}} <span class="qual" title="served under a subscription: list price, not paid">virtual</span>{{end}}</span></div>
       <div class="kv"><span class="k">latency</span><span class="v">{{dur .LatencyMs}}</span></div>
+      {{if .TTFTMs}}<div class="kv"><span class="k" title="time to first token: from sending upstream to the first generated content">first token</span><span class="v">{{dur .TTFTMs}}</span></div>{{end}}
     </div>
   </div>
 
@@ -209,6 +218,17 @@ trip (transcript.js moves the full text into the content modal). */}}
         {{if .SchemaJSON}}{{template "transcript-snippet" .SchemaJSON}}{{end}}
       </div>
       {{end}}
+    </div>
+  </div>
+  {{end}}
+
+  {{with .Inspector.ContextUsage}}
+  <div class="f-section">
+    <button class="headers-toggle" type="button" data-headers-toggle>context usage ({{tokens .TotalTokens}} tokens, {{bytes .TotalBytes}})</button>
+    <div class="headers-box ctxuse-box">
+      <div class="ctxuse-bar">{{range .Rows}}<span class="ctxuse-seg ctxuse-{{.Class}}" style="width: {{pctWidth .Share}}" title="{{.Label}} {{pct .Share}}"></span>{{end}}</div>
+      {{range .Rows}}<div class="h-row"><span class="hk"><span class="ctxuse-key ctxuse-{{.Class}}"></span>{{.Label}}</span><span class="ctxuse-num">~{{tokens .Tokens}}</span><span class="ctxuse-num">{{bytes .Bytes}}</span><span class="ctxuse-num">{{pct .Share}}</span></div>{{end}}
+      <div class="f-note">Token split is estimated from byte share of the {{tokens .TotalTokens}} prompt tokens the upstream reported; the whole resent conversation is counted.{{if .Uncaptured}} {{.Uncaptured}} block(s) without a stored body (images, documents) are in the total but not split out.{{end}}</div>
     </div>
   </div>
   {{end}}

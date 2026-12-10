@@ -58,7 +58,13 @@ CREATE TABLE IF NOT EXISTS requests (
     kind                  TEXT NOT NULL DEFAULT 'client', -- who sent it: "client" (real traffic) | "classifier"
     request_kind          TEXT,                -- what it IS: "title" | future: "subagent". Distinct from `kind` above, which says who sent it
     thread_key            TEXT,                -- child thread inside the session: "<session_key>/<request_kind>/<prompt hash prefix>" for a title/subagent call; NULL = the main thread
-    client_effort         TEXT                 -- the reasoning effort the CLIENT requested (output_config.effort), recorded as a request fact (#79). NULL = the client asked for none.
+    client_effort         TEXT,                -- the reasoning effort the CLIENT requested (output_config.effort), recorded as a request fact (#79). NULL = the client asked for none.
+    client_thinking       TEXT,                -- the thinking block the CLIENT sent ("adaptive", "disabled", "enabled (budget N)"). NULL = none sent
+    sent_effort           TEXT,                -- the effort actually written to the upstream wire (#88); may differ from client_effort across wire formats
+    sent_thinking         TEXT,                -- the thinking block actually written to the upstream wire (#88)
+    reasoning_note        TEXT,                -- what Arbiter changed between client_* and sent_*, and why. NULL = sent as the client asked
+    ttft_ms               INTEGER,             -- time to first token (#67): upstream send to first generated content, streaming only. NULL = not measured (non-streaming, or nothing generated)
+    billing               TEXT                 -- how the provider was paid for when this was served (#89): 'metered' or 'subscription'. cost_usd is the list price; on 'subscription' it is virtual and real cost is 0. NULL = never reached an upstream (or recorded before #89: treated as metered)
 );
 
 CREATE INDEX IF NOT EXISTS idx_requests_trace ON requests(trace_id);
@@ -264,6 +270,7 @@ CREATE TABLE IF NOT EXISTS affinity_pins (
     model           TEXT NOT NULL,
     expires_at      TIMESTAMP NOT NULL,
     request_kind    TEXT,                -- the family's request kind, restored on a pin hit (which skips classification)
+    shaping_json    TEXT,                -- the reasoning shaping decided on the first turn (#88), frozen for the pin's life. NULL = none
     PRIMARY KEY (session_key, prompt_hash)
 );
 -- Feeds the expiry sweep, which deletes pins whose deadline has passed.

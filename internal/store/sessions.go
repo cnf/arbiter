@@ -376,6 +376,8 @@ type SessionTotals struct {
 	Errors  int64   `json:"errors"`
 	Tokens  int64   `json:"tokens"`
 	CostUSD float64 `json:"cost_usd"`
+	// RealCostUSD is the part of CostUSD actually paid (#89).
+	RealCostUSD float64 `json:"real_cost_usd"`
 }
 
 // SessionTotals computes one session's headline numbers. It is deliberately
@@ -388,11 +390,12 @@ SELECT
     CAST(COALESCE(SUM(CASE WHEN kind = 'client' THEN 1 ELSE 0 END), 0) AS INTEGER),
     CAST(COALESCE(SUM(CASE WHEN kind = 'client' AND status_code >= 400 THEN 1 ELSE 0 END), 0) AS INTEGER),
     CAST(COALESCE(SUM(input_tokens + output_tokens), 0) AS INTEGER),
-    COALESCE(SUM(cost_usd), 0)
+    COALESCE(SUM(cost_usd), 0),
+    COALESCE(SUM(` + realCostSQL + `), 0)
 FROM requests WHERE session_key = ?`
 
 	var t SessionTotals
-	if err := r.db.QueryRowContext(ctx, q, key).Scan(&t.Turns, &t.Errors, &t.Tokens, &t.CostUSD); err != nil {
+	if err := r.db.QueryRowContext(ctx, q, key).Scan(&t.Turns, &t.Errors, &t.Tokens, &t.CostUSD, &t.RealCostUSD); err != nil {
 		return SessionTotals{}, fmt.Errorf("session totals: %w", err)
 	}
 	return t, nil
@@ -416,9 +419,11 @@ type SessionSummary struct {
 	InputTokens  int64   `json:"input_tokens"`
 	OutputTokens int64   `json:"output_tokens"`
 	CostUSD      float64 `json:"cost_usd"`
-	Errors       int64   `json:"errors"`
-	Providers    string  `json:"providers"` // comma-joined distinct providers, as group_concat emits them
-	Models       int64   `json:"models"`    // distinct provider/model pairs
+	// RealCostUSD is the part of CostUSD actually paid (#89).
+	RealCostUSD float64 `json:"real_cost_usd"`
+	Errors      int64   `json:"errors"`
+	Providers   string  `json:"providers"` // comma-joined distinct providers, as group_concat emits them
+	Models      int64   `json:"models"`    // distinct provider/model pairs
 }
 
 // Sessions lists conversations over a window, most recently active first.
@@ -443,6 +448,7 @@ SELECT session_key,
     CAST(COALESCE(SUM(input_tokens), 0)  AS INTEGER),
     CAST(COALESCE(SUM(output_tokens), 0) AS INTEGER),
     COALESCE(SUM(cost_usd), 0),
+    COALESCE(SUM(` + realCostSQL + `), 0),
     CAST(COALESCE(SUM(CASE WHEN status_code >= 400 THEN 1 ELSE 0 END), 0) AS INTEGER),
     COALESCE(group_concat(DISTINCT provider), ''),
     COUNT(DISTINCT provider || '/' || model)
@@ -465,7 +471,7 @@ LIMIT ?`
 			first, lastRaw interface{}
 		)
 		if err := rows.Scan(&s.Key, &s.Turns, &first, &lastRaw, &s.InputTokens,
-			&s.OutputTokens, &s.CostUSD, &s.Errors, &s.Providers, &s.Models); err != nil {
+			&s.OutputTokens, &s.CostUSD, &s.RealCostUSD, &s.Errors, &s.Providers, &s.Models); err != nil {
 			return nil, fmt.Errorf("scan session summary: %w", err)
 		}
 		s.FirstSeen = formatTime(first)
@@ -496,6 +502,7 @@ SELECT session_key,
     CAST(COALESCE(SUM(input_tokens), 0)  AS INTEGER),
     CAST(COALESCE(SUM(output_tokens), 0) AS INTEGER),
     COALESCE(SUM(cost_usd), 0),
+    COALESCE(SUM(` + realCostSQL + `), 0),
     CAST(COALESCE(SUM(CASE WHEN status_code >= 400 THEN 1 ELSE 0 END), 0) AS INTEGER),
     COALESCE(group_concat(DISTINCT provider), ''),
     COUNT(DISTINCT provider || '/' || model)
@@ -508,7 +515,7 @@ GROUP BY session_key`
 		first, lastRaw interface{}
 	)
 	err := r.db.QueryRowContext(ctx, q, since, key).Scan(&s.Key, &s.Turns, &first, &lastRaw,
-		&s.InputTokens, &s.OutputTokens, &s.CostUSD, &s.Errors, &s.Providers, &s.Models)
+		&s.InputTokens, &s.OutputTokens, &s.CostUSD, &s.RealCostUSD, &s.Errors, &s.Providers, &s.Models)
 	if errors.Is(err, sql.ErrNoRows) {
 		return SessionSummary{}, false, nil
 	}

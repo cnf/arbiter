@@ -191,6 +191,17 @@ type RequestRow struct {
 	// (output_config.effort), recorded as a request fact (#79). Empty means
 	// the client asked for none.
 	ClientEffort string `json:"client_effort,omitempty"`
+	// ClientThinking / SentEffort / SentThinking / ReasoningNote: the
+	// client's thinking block, and the reasoning request actually sent
+	// upstream, with what changed between them (#88). See store.Event.
+	ClientThinking string `json:"client_thinking,omitempty"`
+	SentEffort     string `json:"sent_effort,omitempty"`
+	SentThinking   string `json:"sent_thinking,omitempty"`
+	ReasoningNote  string `json:"reasoning_note,omitempty"`
+	// Billing is "metered" or "subscription" as recorded when the request was
+	// served (#89); "" on rows that never reached an upstream or predate it.
+	// CostUSD on a subscription row is virtual — see RealCostUSD.
+	Billing string `json:"billing,omitempty"`
 	// RequiredCapabilities is nil when classification did not produce a result,
 	// and an empty non-nil slice when classification found no capabilities.
 	RequiredCapabilities []string `json:"required_capabilities"`
@@ -201,10 +212,12 @@ type RequestRow struct {
 	OutputTokens int64    `json:"output_tokens"`
 	CostUSD      float64  `json:"cost_usd"`
 	LatencyMs    int64    `json:"latency_ms"`
-	StatusCode   int64    `json:"status_code"`
-	Error        string   `json:"error,omitempty"`
-	Stream       bool     `json:"stream"`
-	ConfigEpoch  string   `json:"config_epoch,omitempty"`
+	// TTFTMs is time to first token (#67); 0 when not measured.
+	TTFTMs      int64  `json:"ttft_ms,omitempty"`
+	StatusCode  int64  `json:"status_code"`
+	Error       string `json:"error,omitempty"`
+	Stream      bool   `json:"stream"`
+	ConfigEpoch string `json:"config_epoch,omitempty"`
 	// Kind is "client" (real traffic, the default) or one of Arbiter's own
 	// internal request kinds ("classifier", and later "subagent") — see
 	// store.Event.Kind.
@@ -286,7 +299,8 @@ const requestRowColumns = `
     id, trace_id, ts, CAST(ts AS TEXT), session_key, format, provider, model, actual_model, alias_used,
     routing_rationale, domain, difficulty, cost_class, input_tokens, output_tokens,
     cost_usd, latency_ms, status_code, error, stream, config_epoch, kind, request_kind, arrival_ts,
-    CAST(arrival_ts AS TEXT), required_capabilities_json, tags_json, client_effort, thread_key`
+    CAST(arrival_ts AS TEXT), required_capabilities_json, tags_json, client_effort, thread_key,
+    client_thinking, sent_effort, sent_thinking, reasoning_note, billing, ttft_ms`
 
 // ListRequests returns requests newest first, narrowed by f.
 //
@@ -385,6 +399,11 @@ func (r *Reader) ListRequests(ctx context.Context, f RequestFilter) ([]RequestRo
 type RequestExtra struct {
 	Confidence float64
 	Headers    map[string]string
+	// CacheReadTokens / CacheWriteTokens are the upstream-reported cache
+	// usage, needed beside RequestRow.InputTokens to know the real prompt
+	// size (#51): on the Anthropic wire input_tokens excludes both.
+	CacheReadTokens  int64
+	CacheWriteTokens int64
 }
 
 // RequestExtras batches RequestExtra lookups for a whole page of ids in one
@@ -405,7 +424,7 @@ func (r *Reader) RequestExtras(ctx context.Context, ids []int64) (map[int64]Requ
 		placeholders[i] = "?"
 		args = append(args, id)
 	}
-	q := `SELECT id, confidence, headers_json FROM requests WHERE id IN (` +
+	q := `SELECT id, confidence, headers_json, cache_read_tokens, cache_write_tokens FROM requests WHERE id IN (` +
 		strings.Join(placeholders, ", ") + `)`
 
 	rows, err := r.db.QueryContext(ctx, q, args...)
@@ -419,11 +438,12 @@ func (r *Reader) RequestExtras(ctx context.Context, ids []int64) (map[int64]Requ
 			id      int64
 			conf    sql.NullFloat64
 			headers sql.NullString
+			cr, cw  sql.NullInt64
 		)
-		if err := rows.Scan(&id, &conf, &headers); err != nil {
+		if err := rows.Scan(&id, &conf, &headers, &cr, &cw); err != nil {
 			return nil, fmt.Errorf("scan request extra: %w", err)
 		}
-		e := RequestExtra{Confidence: conf.Float64}
+		e := RequestExtra{Confidence: conf.Float64, CacheReadTokens: cr.Int64, CacheWriteTokens: cw.Int64}
 		if headers.Valid {
 			// Same degrade-on-malformed-JSON behavior as GetRequest: never
 			// fails the whole page over one bad headers_json.
@@ -453,6 +473,7 @@ FROM requests WHERE id = ?`
 		capabilities sql.NullString
 		tags         sql.NullString
 		clientEffort sql.NullString
+		reasoning    reasoningColumns
 		errText      sql.NullString
 		epoch        sql.NullString
 		reqKind      sql.NullString
@@ -469,6 +490,7 @@ FROM requests WHERE id = ?`
 		&d.RoutingRationale, &domain, &difficulty, &costCl, &d.InputTokens, &d.OutputTokens,
 		&d.CostUSD, &d.LatencyMs, &d.StatusCode, &errText, &d.Stream, &epoch, &d.Kind, &reqKind,
 		&arrivalTs, &arrivalTsRaw, &capabilities, &tags, &clientEffort, &thread,
+		&reasoning.clientThinking, &reasoning.sentEffort, &reasoning.sentThinking, &reasoning.note, &reasoning.billing, &reasoning.ttft,
 		&conf, &d.CacheReadTokens, &d.CacheWriteTokens, &tools, &client, &headers)
 	if errors.Is(err, sql.ErrNoRows) {
 		return RequestDetail{}, false, nil
@@ -487,6 +509,7 @@ FROM requests WHERE id = ?`
 	d.Difficulty = difficulty.String
 	d.CostClass = costCl.String
 	d.ClientEffort = clientEffort.String
+	reasoning.apply(&d.RequestRow)
 	if capabilities.Valid {
 		if err := json.Unmarshal([]byte(capabilities.String), &d.RequiredCapabilities); err != nil {
 			// A malformed legacy value degrades to unavailable signals rather
@@ -517,6 +540,39 @@ FROM requests WHERE id = ?`
 	return d, true, nil
 }
 
+// reasoningColumns scans the four #88 reasoning columns, which every
+// projection of requestRowColumns reads in the same order.
+type reasoningColumns struct {
+	clientThinking, sentEffort, sentThinking, note, billing sql.NullString
+	ttft                                                    sql.NullInt64
+}
+
+func (c reasoningColumns) apply(row *RequestRow) {
+	row.ClientThinking = c.clientThinking.String
+	row.SentEffort = c.sentEffort.String
+	row.SentThinking = c.sentThinking.String
+	row.ReasoningNote = c.note.String
+	row.Billing = c.billing.String
+	row.TTFTMs = c.ttft.Int64
+}
+
+// RealCostUSD is what the request actually cost: its list price, or 0 when it
+// was served under a subscription (#89). CostUSD stays the list price either
+// way, which is the virtual "what this would have cost metered" figure.
+func (r RequestRow) RealCostUSD() float64 {
+	if r.Billing == BillingSubscription {
+		return 0
+	}
+	return r.CostUSD
+}
+
+// BillingSubscription is the billing value of a request served under a flat
+// plan (mirrors config.BillingSubscription; the store does not import config).
+const BillingSubscription = "subscription"
+
+// realCostSQL is the SQL twin of RequestRow.RealCostUSD, for aggregates.
+const realCostSQL = `CASE WHEN billing = 'subscription' THEN 0 ELSE cost_usd END`
+
 // scanRequestRow reads the shared list projection. The nullable columns come
 // back as sql.Null* and are flattened to "" in the JSON — a NULL session key
 // and an empty-string one are not distinguished on the wire, matching how the
@@ -540,12 +596,14 @@ func scanRequestRow(rows *sql.Rows) (RequestRow, error) {
 		tags         sql.NullString
 		clientEffort sql.NullString
 		thread       sql.NullString
+		reasoning    reasoningColumns
 	)
 	if err := rows.Scan(&s.ID, &s.TraceID, &tsRaw, &s.TsRaw, &session, &s.Format, &s.Provider,
 		&s.Model, &actual, &alias, &s.RoutingRationale, &domain, &difficulty, &costCl,
 		&s.InputTokens, &s.OutputTokens, &s.CostUSD, &s.LatencyMs, &s.StatusCode,
 		&errText, &s.Stream, &epoch, &s.Kind, &reqKind, &arrivalTs, &arrivalTsRaw, &capabilities,
-		&tags, &clientEffort, &thread); err != nil {
+		&tags, &clientEffort, &thread,
+		&reasoning.clientThinking, &reasoning.sentEffort, &reasoning.sentThinking, &reasoning.note, &reasoning.billing, &reasoning.ttft); err != nil {
 		return RequestRow{}, fmt.Errorf("scan request row: %w", err)
 	}
 	s.Ts = formatTime(tsRaw)
@@ -558,6 +616,7 @@ func scanRequestRow(rows *sql.Rows) (RequestRow, error) {
 	s.Difficulty = difficulty.String
 	s.CostClass = costCl.String
 	s.ClientEffort = clientEffort.String
+	reasoning.apply(&s)
 	if capabilities.Valid {
 		if err := json.Unmarshal([]byte(capabilities.String), &s.RequiredCapabilities); err != nil {
 			s.RequiredCapabilities = nil

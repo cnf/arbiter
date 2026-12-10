@@ -8,16 +8,16 @@ import (
 
 // singleKPIs is the strip for one window.
 //
-// The cost cell carries a standing qualifier rather than a footnote alone: the
-// claude figures are API-equivalent estimates (the real billing is a flat
-// monthly plan), openrouter's are metered, and blending them into one
-// unlabelled number is the specific thing #54 says never to do.
+// Cost is real cost: what was actually paid (#89). Subscription-served
+// requests carry their list price as virtual cost, shown beside it and never
+// summed into it — blending the two into one unlabelled number is the specific
+// thing #54 says never to do.
 func singleKPIs(s store.WindowSummary) []kpi {
 	return []kpi{
 		{Label: "Requests", Value: fmtTokens(s.Requests)},
 		{Label: "Sessions", Value: fmtTokens(s.Sessions)},
 		{Label: "Tokens", Value: fmtTokens(s.Tokens)},
-		{Label: "Cost", Note: "(partly est.)", Value: fmtUSD(s.CostUSD)},
+		{Label: "Cost", Note: virtualNote(s), Value: fmtUSD(s.RealCostUSD)},
 		{Label: "Cost / 1M tok", Value: fmtUSD(s.CostPer1MTokens())},
 		{Label: "Cache hit", Value: cacheLabel(s.Measures)},
 		{Label: "Error rate", Value: fmtPct(s.ErrorRate())},
@@ -44,12 +44,21 @@ func compareKPIs(c store.WindowComparison) []kpi {
 	return []kpi{
 		cell("Requests", "", fmtTokens(c.After.Requests), "requests", c.Requests, unitCount),
 		cell("Tokens", "", fmtTokens(c.After.Tokens), "tokens", c.Tokens, unitCount),
-		cell("Cost", "(partly est.)", fmtUSD(c.After.CostUSD), "cost_usd", c.CostUSD, unitUSD),
+		cell("Cost", virtualNote(c.After), fmtUSD(c.After.RealCostUSD), "real_cost_usd", c.RealCostUSD, unitUSD),
 		cell("Cost / 1M tok", "", fmtUSD(c.After.CostPer1MTokens()), "cost_per_1m", c.CostPer1M, unitUSD),
 		cell("Cache hit", "", cacheLabel(c.After.Measures), "cache_hit_rate", c.CacheHitRate, unitPoints),
 		cell("Error rate", "", fmtPct(c.After.ErrorRate()), "error_rate", c.ErrorRate, unitPoints),
 		cell("Avg latency", "", fmtDur(c.After.AvgLatencyMs), "avg_latency_ms", c.AvgLatencyMs, unitMs),
 	}
+}
+
+// virtualNote qualifies the real-cost cell with the subscription-served list
+// price, when there is any: "(+$12.40 virtual)".
+func virtualNote(s store.WindowSummary) string {
+	if v := s.VirtualCostUSD(); v > 0 {
+		return "(+" + fmtUSD(v) + " virtual)"
+	}
+	return ""
 }
 
 // deltaUnit decides how a movement is spelled.

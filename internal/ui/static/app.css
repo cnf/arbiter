@@ -67,9 +67,11 @@
   --kind-title: #5fd4d4;
   --kind-subagent: #e58bcb;
   --tool: #e0b34a;
-  --user: #e0b34a;
-  --user-dim: #3a2a14;
-  --user-text: #f0dcb0;
+  /* user: mid blue — nothing else in the status/kind palette is blue-ish
+   * except the selection accent, which is a bar, never a dot */
+  --user: #3d8bfd;
+  --user-dim: #142a3d;
+  --user-text: #8ec2ff;
 
   --tab-active-ink: #d6ecff;
 
@@ -117,9 +119,9 @@ html[data-theme="light"] {
   --kind-title: #0ea5a5;
   --kind-subagent: #c2419c;
   --tool: #8a6215;
-  --user: #8a6215;
-  --user-dim: #fbf0dc;
-  --user-text: #6b4a0f;
+  --user: #1a6fc4;
+  --user-dim: #e6f2fd;
+  --user-text: #0f4a85;
 
   --tab-active-ink: #003a66;
 
@@ -543,6 +545,16 @@ footer.appfoot .spacer {
 .node.client.rk-subagent:not(.s-err):not(.s-warn).is-selected { background: var(--kind-subagent); }
 .node.stack.rk-title { border-color: var(--kind-title); }
 .node.stack.rk-subagent { border-color: var(--kind-subagent); }
+/* #88: a request whose reasoning (effort/thinking) Arbiter changed on the way
+ * upstream gets a small warn-coloured mark at its top-right. A mark rather
+ * than a border colour, so status and kind keep their own colours. */
+.node.shaped::after, .shaped-mark {
+  content: ""; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--warn); display: inline-block;
+}
+.node.shaped::after { position: absolute; top: -5px; right: -5px; z-index: 3; }
+.hint.changed { color: var(--warn); }
+.entry .row .main .badge.shaped { color: var(--warn); }
 .node.sat {
   width: 10px; height: 10px;
   margin-right: 26px; margin-top: -24px;
@@ -727,7 +739,8 @@ footer.appfoot .spacer {
 .entry .row.selected { background: var(--panel-2); box-shadow: inset 2px 0 0 0 var(--accent); }
 .entry .row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .entry .row .seq { color: var(--text-faint); text-align: right; }
-/* .dot's own status colors are a fill here (mockup: ok/err/user), distinct
+/* .dot's own status colors are a fill here (the Sessions scheme: ok/warn/err,
+ * title/subagent, plus user), distinct
  * from the outlined-ring convention statusClass's s-* classes use elsewhere
  * — the two read differently on purpose: a swimlane node is a status ring
  * around empty space, a list row's dot is a small solid status light. */
@@ -735,6 +748,9 @@ footer.appfoot .spacer {
 .entry .row .dot.ok { background: var(--ok); }
 .entry .row .dot.err { background: var(--err); }
 .entry .row .dot.user { background: var(--user); }
+.entry .row .dot.warn { background: var(--warn); }
+.entry .row .dot.title { background: var(--kind-title); }
+.entry .row .dot.subagent { background: var(--kind-subagent); }
 /* Deliberately stacked (not the mockup's cascade-collision version — see
  * REDESIGN discussion): the mockup's own page-level `.main` sets
  * flex-direction: column and leaks it into `.row .main` by class-name
@@ -755,6 +771,7 @@ footer.appfoot .spacer {
 .entry .row .side { display: flex; gap: 8px; justify-content: flex-end; color: var(--text-faint); font-size: 10.5px; align-self: center; }
 .entry .row.error-row .main .summary { color: var(--err); }
 .entry .row.error-row .dot { background: var(--err); }
+.entry .row.warn-row .main .summary { color: var(--warn); }
 /* An internal request (title-generation, subagent) is NOT a user message, and
  * the list marks them apart — the .internal class carries that distinction and
  * the kind badge it hangs off.
@@ -957,6 +974,21 @@ footer.appfoot .spacer {
 .tooldefs-box .tooldef-head .name { color: var(--tool); font-weight: 600; }
 .tooldefs-box .tooldef-desc { color: var(--text-dim); margin: 2px 0 6px; }
 .tooldefs-box .snippet-block { font-size: 10.5px; }
+
+/* Context usage (#51): one stacked bar plus a row per category. Colours reuse
+ * the role palette so "user" and "tool" read the same as in the transcript. */
+.ctxuse-bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; margin: 2px 0 8px; background: var(--border); }
+.ctxuse-seg { display: block; height: 100%; min-width: 1px; }
+.ctxuse-key { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+.ctxuse-box .h-row .hk { min-width: 140px; }
+.ctxuse-num { min-width: 64px; text-align: right; font-variant-numeric: tabular-nums; }
+.ctxuse-system { background: var(--note); }
+.ctxuse-tool-definitions { background: var(--purple); }
+.ctxuse-user { background: var(--user); }
+.ctxuse-assistant { background: var(--ok); }
+.ctxuse-tool-calls { background: var(--kind-title); }
+.ctxuse-tool-results { background: var(--tool); }
+.ctxuse-other { background: var(--text-faint); }
 
 .jump-link { font-size: 12px; color: var(--accent); cursor: pointer; font-weight: 600; }
 .jump-link:hover { text-decoration: underline; }
@@ -1217,6 +1249,24 @@ footer.appfoot .spacer {
 .overview .range-pill.accent { border-color: var(--accent-strong); color: var(--text); }
 
 .overview .page-body { padding: 1.2rem 1.6rem 3rem; }
+
+/* ---- quota strip (#90) ---- */
+.quota-strip {
+  margin-bottom: 1.1rem; background: var(--panel); border: 1px solid var(--border-soft);
+  border-radius: var(--radius-lg); padding: 8px 18px; font-size: 12px;
+}
+.quota-row { display: flex; gap: 18px; align-items: baseline; padding: 3px 0; flex-wrap: wrap; }
+.quota-row.stale { opacity: 0.7; }
+.quota-row .q-who { font-weight: 700; min-width: 8em; }
+.quota-row .q-cred, .quota-row .q-asof, .quota-row .q-reset, .quota-row .q-none { color: var(--text-faint); font-weight: 400; }
+.quota-row .q-pct { font-family: var(--mono); font-weight: 700; }
+.quota-row .q-win.ok .q-pct { color: var(--ok); }
+.quota-row .q-win.warn .q-pct { color: var(--warn); }
+.quota-row .q-win.err .q-pct { color: var(--err); }
+.quota-row .q-win.limiting b { text-decoration: underline; }
+.quota-row .q-err { color: var(--err); }
+.quota-row .q-kind { color: var(--text-faint); font-style: italic; }
+.quota-row .q-money { font-family: var(--mono); font-weight: 700; }
 
 /* ---- KPI strip ---- */
 .kpi-strip {

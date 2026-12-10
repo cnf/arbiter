@@ -41,6 +41,10 @@ import (
 // without locking it out for long.
 const defaultCooldown = 5 * time.Second
 
+// DefaultMaxRetryWait is how long an explicit-model retry may wait out a
+// provider's cooldown when routing.max_retry_wait is unset.
+const DefaultMaxRetryWait = 10 * time.Second
+
 // Pinner persists session-affinity pins. The pipeline depends on this narrow
 // slice rather than the store's wider surface, so the store stays free to grow
 // and tests can substitute a fake — the same shape router.CostLatencyLookup
@@ -63,6 +67,7 @@ type AffinityPinRecord struct {
 	PromptHash     string
 	RequestedModel string
 	RequestKind    string
+	ShapingJSON    string // see affinityPin.Shaping; "" = none
 	Provider       string
 	Model          string
 	ExpiresAt      time.Time
@@ -82,7 +87,10 @@ type Pipeline struct {
 	postGuardrails []guardrail.Guardrail
 
 	fallbacks []string // ordered fallback provider names, tried on 429/5xx
-	providers map[string]types.ProviderConfig
+	// maxRetryWait caps how long a retry of an explicit model waits out the
+	// provider's cooldown; a longer wait returns the 429 at once. 0 = never wait.
+	maxRetryWait time.Duration
+	providers    map[string]types.ProviderConfig
 
 	// cooldowns is injected rather than owned, so it survives a reload — see
 	// cooldownStore. A map living here was thrown away on every config save,
@@ -90,6 +98,7 @@ type Pipeline struct {
 	cooldowns *CooldownStore
 
 	affinity        *affinityStore
+	sizes           *sizeMemory
 	defaultCacheTTL time.Duration // used when a served provider sets no cache_ttl override
 
 	// pinner persists affinity pins so they outlive this Pipeline. A reload
@@ -207,8 +216,10 @@ func NewPipeline(
 		upstream:        u,
 		providers:       providers,
 		fallbacks:       fallbacks,
+		maxRetryWait:    DefaultMaxRetryWait,
 		cooldowns:       cooldowns,
 		affinity:        newAffinityStore(pinner),
+		sizes:           newSizeMemory(),
 		pinner:          pinner,
 		defaultCacheTTL: cacheTTL,
 		preGuardrails:   preG,
@@ -219,6 +230,11 @@ func NewPipeline(
 		store:           writer,
 		costCatalog:     costCatalog,
 	}
+}
+
+// SetMaxRetryWait sets routing.max_retry_wait (see Pipeline.maxRetryWait).
+func (p *Pipeline) SetMaxRetryWait(d time.Duration) {
+	p.maxRetryWait = d
 }
 
 // SetConfigEpoch records which resolved config built this pipeline, so every

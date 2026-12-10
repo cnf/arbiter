@@ -1,5 +1,7 @@
 package types
 
+import "fmt"
+
 // ModelCost is one entry in the cost/latency catalog, keyed by
 // provider+model. Costs are US dollars per million tokens. LatencyMsP50 is
 // a static estimate supplied by config; an empirical source (observed
@@ -273,3 +275,51 @@ func IsAdditiveAxis(name string) bool {
 // contested value, so "nothing matched" has no analogous sentinel there —
 // an unfilled capabilities axis is just an empty slice, same as before.
 const UnmatchedValue = "unmatched"
+
+// EstimateInputTokens is the request's estimated input size, used for routing
+// decisions ("does this need long context", "does this fit the model's
+// window"). It is req.KnownInputTokens when the pipeline set one from the
+// conversation's last real usage (#98), else CharEstimateTokens. It is an
+// estimate and is never shown as a fact.
+func EstimateInputTokens(req *NormalizedRequest) int {
+	if req.KnownInputTokens > 0 {
+		return req.KnownInputTokens
+	}
+	return CharEstimateTokens(req)
+}
+
+// CharEstimateTokens is a rough char/4 heuristic over the system prompt and
+// all message text, without a real tokenizer. It misses tool definitions,
+// images and tokenizer differences; the pipeline corrects for those once a
+// conversation has a real count (see KnownInputTokens).
+func CharEstimateTokens(req *NormalizedRequest) int {
+	chars := len(req.SystemPrompt)
+	for _, m := range req.Messages {
+		chars += len(ExtractText(m))
+	}
+	return chars / 4
+}
+
+// WindowFit says whether a model's context window can take a request (#91).
+// maxIn is the model's catalog max_input_tokens, nil when unstated. estimate
+// is the request's estimated input size; declared is a window the client was
+// promised by a force alias's context_window (0 when none).
+//
+// An unstated window passes the estimate check — a model nothing is known
+// about is not assumed too small — but never satisfies a declared window: a
+// model whose limit is unknown cannot back a promise Arbiter advertised. The
+// returned reason is empty when the model fits.
+func WindowFit(maxIn *int, estimate, declared int) string {
+	if declared > 0 {
+		if maxIn == nil {
+			return fmt.Sprintf("its context window is unknown, and the alias promises %d tokens", declared)
+		}
+		if *maxIn < declared {
+			return fmt.Sprintf("its context window (%d tokens) is smaller than the alias promises (%d)", *maxIn, declared)
+		}
+	}
+	if maxIn != nil && estimate > *maxIn {
+		return fmt.Sprintf("the request (~%d tokens, estimated) exceeds its context window (%d tokens)", estimate, *maxIn)
+	}
+	return ""
+}

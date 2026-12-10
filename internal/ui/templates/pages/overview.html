@@ -116,6 +116,27 @@ JS: it is the one piece of real arithmetic on this page, so it belongs somewhere
       {{end}}
     </div>
 
+    {{with .Quota}}
+    <div class="quota-strip" title="Subscription quota windows, as the upstream last reported them (via the provider's quota source), and metered credit read from the provider's account.">
+      {{range .}}
+      <div class="quota-row{{if .Stale}} stale{{end}}">
+        <span class="q-who"{{with .Credential}} title="credential: {{.}}"{{end}}>{{.Provider}}{{with .Upstream}} <span class="q-cred">{{.}}</span>{{end}}</span>
+        {{if .Metered}}<span class="q-kind" title="pay-per-use credit, not a subscription window">metered credit</span>{{end}}
+        {{with .Balance}}<span class="q-money">{{.}}</span>{{end}}
+        {{with .Today}}<span class="q-money">{{.}}</span>{{end}}
+        {{range .Windows}}
+        <span class="q-win {{.Level}}{{if .Limiting}} limiting{{end}}"{{if .Limiting}} title="the window currently limiting this account"{{end}}>
+          <b>{{.Name}}</b> {{with .Pct}}<span class="q-pct">{{.}}</span>{{end}} <span class="q-reset">{{.Reset}}</span>
+        </span>
+        {{else}}{{if not .Metered}}<span class="q-none">no quota data yet</span>{{end}}
+        {{end}}
+        {{with .AsOf}}<span class="q-asof">{{.}}</span>{{end}}
+        {{with .Err}}<span class="q-err" title="{{.}}">poll failed</span>{{end}}
+      </div>
+      {{end}}
+    </div>
+    {{end}}
+
     <div class="card flow-card">
       <div class="flow-head">
         <h2>Routing flow</h2>
@@ -194,9 +215,10 @@ JS: it is the one piece of real arithmetic on this page, so it belongs somewhere
     </div>
 
     <div class="footnote">
-      <b>On cost:</b> claude figures are API-equivalent pricing for comparison — actual billing is a
-      flat monthly plan with a rolling quota, not metered. Treat claude $ as a relative usage signal;
-      openrouter figures are real metered cost. The two are never summed into one labelled total.
+      <b>On cost:</b> Cost is what was actually paid. Requests served by a provider with
+      <code>billing: subscription</code> are priced at list price as <i>virtual</i> cost — shown
+      beside it, never summed into it. Cost per 1M tokens uses list price for every request, so routes
+      stay comparable whatever their billing.
       <b>On rates:</b> cost per 1M tokens counts every token moved, including cache reads and writes;
       cache hit is measured against cacheable (prompt) tokens only. Cost per <i>request</i> is
       deliberately not shown — request sizes here vary too much for it to mean anything.

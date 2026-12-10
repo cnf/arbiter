@@ -54,6 +54,12 @@ type Alias struct {
 
 	Members []AliasMember // type == "group"
 	Select  string        // "random" (P1); "cheapest_input"/"fastest" in P2
+
+	// ContextWindow is the input window a force alias promises (#91); 0 none.
+	ContextWindow int
+	// ContextWindowFit: the window is advertised but not required of every
+	// model (#98) — routing only checks that the request fits.
+	ContextWindowFit bool
 }
 
 // AliasMember is one candidate within a group alias. Provider may itself be
@@ -105,6 +111,20 @@ func (r *AliasResolver) Force(name string) (map[string][]string, bool) {
 		return nil, false
 	}
 	return a.Force, true
+}
+
+// RequiredContextWindow returns the input window (tokens) every model
+// serving the alias must have, 0 when name is not an alias, promises none
+// (#91), or only advertises its window (context_window_mode: fit, #98).
+func (r *AliasResolver) RequiredContextWindow(name string) int {
+	if r == nil {
+		return 0
+	}
+	a := r.aliases[name]
+	if a.ContextWindowFit {
+		return 0
+	}
+	return a.ContextWindow
 }
 
 // RequestKind returns what an alias declares a request naming it to be, for

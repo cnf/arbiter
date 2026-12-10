@@ -1,8 +1,9 @@
 # Clients
 
-Arbiter speaks the two wire formats its clients speak. Point anything that
-supports the OpenAI Chat Completions API or the Anthropic Messages API at it,
-name a model, and the request is routed and recorded.
+Arbiter speaks the wire formats its clients speak. Point anything that
+supports the OpenAI Chat Completions API, the OpenAI Responses API or the
+Anthropic Messages API at it, name a model, and the request is routed and
+recorded.
 
 ## Endpoints
 
@@ -10,6 +11,7 @@ name a model, and the request is routed and recorded.
 |---|---|
 | `POST /v1/messages`, `POST /messages` | Anthropic Messages API |
 | `POST /chat/completions`, `POST /v1/chat/completions` | OpenAI Chat Completions |
+| `POST /responses`, `POST /v1/responses` | OpenAI Responses API, stateless (see [Codex](#codex-and-the-responses-api)) |
 | `GET /models`, `GET /v1/models` | model list (OpenAI shape): provider models, aliases, and advertised capabilities |
 | `GET /health` | liveness |
 | `GET /` | 302 to `/admin/ui/` |
@@ -21,7 +23,7 @@ An unmatched path returns `{"code":404,"detail":"Not Found"}` rather than Go's
 default plain-text 404, so a client that parses every response as JSON does not
 choke on the one response that is not.
 
-Both chat endpoints accept `stream: true` and respond with SSE **in the same
+All chat endpoints accept `stream: true` and respond with SSE **in the same
 wire format as the request** (formats are never mixed). Every response —
 streaming or not — carries `X-Arbiter-Trace-Id`; OpenAI-style response IDs are
 built from it (`chatcmpl-<trace-id>`), so a response can be correlated with
@@ -67,6 +69,41 @@ access](observability.md#admin-surface-and-access)).
 
 For an Anthropic-shaped client, point it at the same host and use the
 `/v1/messages` path.
+
+### Codex and the Responses API
+
+Codex CLI speaks only the Responses API. Declare Arbiter as a provider in
+`~/.codex/config.toml`:
+
+```toml
+model = "auto"
+model_provider = "arbiter"
+
+[model_providers.arbiter]
+name = "Arbiter"
+base_url = "http://127.0.0.1:8080/v1"
+wire_api = "responses"
+```
+
+The Responses request is translated like any other, so it can be routed to any
+provider, in that provider's own format. What translates and what does not:
+
+- **Stateless only.** The client must resend the conversation as `input`, which
+  Codex does by default (`store: false`). A request with
+  `previous_response_id` is refused with a 400 rather than answered without its
+  history.
+- **Function tools** pass through. **Custom (freeform) tools**, such as Codex's
+  `apply_patch`, are offered upstream as a function taking one string `input`,
+  with the grammar appended to the description; the call comes back as a
+  `custom_tool_call`. Tools inside a **namespace** are offered by name and come
+  back with their namespace.
+- **Hosted tools** (`web_search`, `file_search`, …) run inside OpenAI's service
+  and are dropped. So are `reasoning` items in `input`: their content is
+  encrypted for OpenAI and no other upstream can read it.
+- The reply's reasoning comes back as a `reasoning` item with plain
+  `reasoning_text`, never as encrypted content.
+- `usage.input_tokens` is the whole prompt, cached part included, whatever
+  the upstream reported. Codex sizes its context from it.
 
 ### Sub-agent and auxiliary traffic
 

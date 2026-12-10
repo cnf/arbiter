@@ -226,6 +226,7 @@ func buildSankey(edges []store.RoutingEdge) sankey {
 		edges    []int // indices into edges
 		requests int64
 		cost     float64
+		realCost float64
 		cacheNum int64
 		cacheDen int64
 		errors   int64
@@ -259,6 +260,7 @@ func buildSankey(edges []store.RoutingEdge) sankey {
 			g.edges = append(g.edges, i)
 			g.requests += e.Requests
 			g.cost += e.CostUSD
+			g.realCost += e.RealCostUSD
 			g.cacheNum += e.CacheReadTokens
 			g.cacheDen += e.CacheReadTokens + e.InputTokens
 			g.errors += e.Errors
@@ -356,7 +358,7 @@ func buildSankey(edges []store.RoutingEdge) sankey {
 				LabelX:    labelX,
 				TextY:     textY,
 				SubY:      textY + 12,
-				SubLine:   nodeSubLine(g.requests, g.cost, cache, g.requests > 0 && g.errors == g.requests),
+				SubLine:   nodeSubLine(g.requests, g.cost, g.realCost, cache, g.requests > 0 && g.errors == g.requests),
 				ShowLabel: showLabel,
 				ShowSub:   showSub,
 				Color:     color,
@@ -435,13 +437,13 @@ func buildSankey(edges []store.RoutingEdge) sankey {
 // formatted by the same helpers the KPI strip and the drawer use. An all-errored
 // node says so instead of quoting $0 spend, which would read as free rather than
 // as broken.
-func nodeSubLine(requests int64, cost, cacheHit float64, allErrored bool) string {
+func nodeSubLine(requests int64, cost, realCost, cacheHit float64, allErrored bool) string {
 	if allErrored {
 		return fmtTokens(requests) + " req · every request failed"
 	}
 	s := fmtTokens(requests) + " req"
 	if cost > 0 {
-		s += " · " + fmtUSD(cost)
+		s += " · " + fmtCost(cost, realCost)
 	}
 	if cacheHit >= 0 {
 		s += " · " + fmtPct(cacheHit) + " cache"

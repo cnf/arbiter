@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 )
 
@@ -63,6 +64,12 @@ type NormalizedRequest struct {
 	// Set by the pipeline; the upstream client sends it as-is.
 	UpstreamSessionID string
 
+	// KnownInputTokens is the pipeline's size estimate when the conversation
+	// has a real one (#98): the input size the upstream reported for the
+	// thread's previous turn, plus the char estimate of what was added since.
+	// 0 when unknown; EstimateInputTokens then falls back to chars/4.
+	KnownInputTokens int
+
 	// Thinking and OutputEffort are the client's extended-reasoning request,
 	// carried through to an Anthropic-speaking upstream. They are pointers so
 	// "the client asked for adaptive thinking" is distinguishable from "the
@@ -70,6 +77,13 @@ type NormalizedRequest struct {
 	// `thinking` field and `thinking: null` are not the same request.
 	Thinking     *AnthropicThinking
 	OutputEffort string
+
+	// Shaping is the operator's reasoning instruction for this request (a
+	// router rule's `set:`, #88), applied on top of Thinking/OutputEffort when
+	// the outbound body is built — never written into them, so the client's
+	// own values stay intact for the record. Set by the pipeline from the
+	// route; nil = no rule shaped the request.
+	Shaping *ReasoningShaping
 
 	// ClientBeta carries the client's `anthropic-beta` header to the upstream.
 	// It is a per-request opt-in for features that are gated behind it —
@@ -304,6 +318,88 @@ type AnthropicThinking struct {
 // real clients today ("high" / "medium" / "low").
 type AnthropicOutputConfig struct {
 	Effort string `json:"effort,omitempty"`
+}
+
+// ThinkingLabel renders a thinking block as the short text the event store
+// records and the UI shows: the type verbatim ("adaptive", "disabled",
+// "between_tools", ...), plus the budget when one was given. Empty for nil —
+// "the request carried no thinking field", which is not the same as
+// "disabled".
+func ThinkingLabel(t *AnthropicThinking) string {
+	if t == nil {
+		return ""
+	}
+	if t.BudgetTokens > 0 {
+		return fmt.Sprintf("%s (budget %d)", t.Type, t.BudgetTokens)
+	}
+	return t.Type
+}
+
+// OutboundReasoning is the reasoning request actually sent to one upstream:
+// the effort value written into that wire format's effort field and the
+// thinking block (Anthropic wire only). It can differ from what the client
+// sent when the request crosses formats — the two wire shapes do not express
+// reasoning the same way (#88). Note says what changed and why; it is empty
+// when the upstream got exactly what the client asked for.
+// ReasoningShaping is an operator rule's instruction for the reasoning request
+// sent upstream (#88): `set: {effort: ..., thinking: ...}` on a router rule.
+// Each knob is tri-state — not Set (the client's value rides through), Set
+// with a Value (send that), Set with an empty Value (clear: send no field).
+// nil means no rule shaped the request.
+type ReasoningShaping struct {
+	Effort   ShapeKnob
+	Thinking ShapeKnob
+}
+
+// ShapeKnob is one tri-state knob of a ReasoningShaping. Rule names the rule
+// that set it (`router "policy" rule 2`), for the record and the UI.
+type ShapeKnob struct {
+	Set   bool
+	Value string
+	Rule  string
+}
+
+// MergeShaping combines two shapings knob by knob, the EARLIER one winning
+// where both set the same knob — the same precedence as first-match-wins
+// rule matching. nil when neither sets anything.
+func MergeShaping(earlier, later *ReasoningShaping) *ReasoningShaping {
+	if earlier == nil && later == nil {
+		return nil
+	}
+	var out ReasoningShaping
+	if earlier != nil {
+		out = *earlier
+	}
+	if later != nil {
+		if !out.Effort.Set {
+			out.Effort = later.Effort
+		}
+		if !out.Thinking.Set {
+			out.Thinking = later.Thinking
+		}
+	}
+	return &out
+}
+
+// WithRule returns a copy whose set knobs are attributed to rule.
+func (s *ReasoningShaping) WithRule(rule string) *ReasoningShaping {
+	if s == nil {
+		return nil
+	}
+	out := *s
+	if out.Effort.Set {
+		out.Effort.Rule = rule
+	}
+	if out.Thinking.Set {
+		out.Thinking.Rule = rule
+	}
+	return &out
+}
+
+type OutboundReasoning struct {
+	Effort   string
+	Thinking *AnthropicThinking
+	Note     string
 }
 
 // AnthropicSystem is the request's top-level system prompt. Anthropic's wire

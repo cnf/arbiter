@@ -27,6 +27,8 @@ func newRouter(handler *arbiterhttp.Handler, admin *arbiterhttp.AdminHandler, st
 	r.HandleFunc("/messages", handler.MessagesHandler).Methods("POST")
 	r.HandleFunc("/chat/completions", handler.CompletionsHandler).Methods("POST")
 	r.HandleFunc("/v1/chat/completions", handler.CompletionsHandler).Methods("POST")
+	r.HandleFunc("/responses", handler.ResponsesHandler).Methods("POST")
+	r.HandleFunc("/v1/responses", handler.ResponsesHandler).Methods("POST")
 	r.HandleFunc("/models", handler.ModelsHandler).Methods("GET")
 	r.HandleFunc("/v1/models", handler.ModelsHandler).Methods("GET")
 	r.HandleFunc("/health", func(w stdhttp.ResponseWriter, req *stdhttp.Request) {

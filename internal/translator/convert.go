@@ -319,13 +319,16 @@ func normalizedToAnthropicRequest(req *types.NormalizedRequest) *types.Anthropic
 		Messages:    messages,
 		Tools:       tools,
 		Stream:      req.Stream,
-		Thinking:    req.Thinking,
 	}
+	// The reasoning request as this wire expresses it — mapped when the
+	// client spoke the other format (see ReasoningFor).
+	reasoning := ReasoningFor(req, wireAnthropic)
+	out.Thinking = reasoning.Thinking
 	// Only build output_config when there is an effort to send: an empty
 	// block would put `"output_config": {}` on the wire, which is a different
 	// request from omitting the field.
-	if req.OutputEffort != "" {
-		out.OutputConfig = &types.AnthropicOutputConfig{Effort: req.OutputEffort}
+	if reasoning.Effort != "" {
+		out.OutputConfig = &types.AnthropicOutputConfig{Effort: reasoning.Effort}
 	}
 	return out
 }
@@ -489,8 +492,9 @@ func normalizedToOpenAIRequest(req *types.NormalizedRequest) *types.OpenAIReques
 	// field is chosen by the destination, not by where the value came from —
 	// so `output_config.effort` from an Anthropic client becomes
 	// `reasoning_effort` here rather than being dropped. Omitted when empty,
-	// so a client that asked for nothing does not gain a dial.
-	out.ReasoningEffort = req.OutputEffort
+	// so a client that asked for nothing does not gain a dial. A thinking
+	// block has no field here; ReasoningFor maps or drops it and says which.
+	out.ReasoningEffort = ReasoningFor(req, wireOpenAI).Effort
 	return out
 }
 

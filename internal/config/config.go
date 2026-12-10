@@ -187,6 +187,10 @@ type RoutingConfig struct {
 	// provider fails with a retriable error (429/5xx). Each is tried once;
 	// providers in cooldown (from a recent 429's Retry-After) are skipped.
 	FallbackProviders []string `yaml:"fallback_providers,omitempty"`
+	// MaxRetryWait caps how long a retry of an explicit model waits for the
+	// provider's Retry-After before trying again (default 10s). A longer wait
+	// returns the 429 to the client at once. "0" never waits.
+	MaxRetryWait string `yaml:"max_retry_wait,omitempty"`
 }
 
 // ProviderConfig defines an upstream provider.
@@ -206,6 +210,40 @@ type ProviderConfig struct {
 	// one, else Arbiter's derived key. OpenRouter uses it for sticky routing,
 	// which keeps a conversation on one backend so its prompt cache is hit.
 	SendSessionID bool `yaml:"send_session_id,omitempty"`
+	// Billing is how this provider is actually paid for (#89): "metered"
+	// (the default — every request is billed at its price) or
+	// "subscription" (a flat plan: requests still carry their list price,
+	// but as virtual cost, and real cost is 0). Recorded on each request at
+	// the time it is served, so editing this later does not rewrite history.
+	Billing string `yaml:"billing,omitempty"`
+	// Quota names where this provider's subscription quota windows can be
+	// read (#90). Nil = not tracked.
+	Quota *QuotaConfig `yaml:"quota,omitempty"`
+}
+
+// QuotaConfig is a provider's quota source. Exactly one source is set.
+type QuotaConfig struct {
+	CLIProxyAPI *CLIProxyAPIQuota `yaml:"cliproxyapi,omitempty"`
+	OpenRouter  *OpenRouterQuota  `yaml:"openrouter,omitempty"`
+}
+
+// OpenRouterQuota reads OpenRouter's credit state (#97) with the provider's
+// own key: the key's limit and daily usage (GET /key) and the account balance
+// (GET /credits). Both are account lookups — no inference.
+type OpenRouterQuota struct {
+	// PollEvery is how often to read (default 60s).
+	PollEvery string `yaml:"poll_every,omitempty"`
+}
+
+// CLIProxyAPIQuota reads the quota snapshot CLIProxyAPI keeps from the
+// Anthropic headers of the traffic it serves (GET /v8/management/credentials).
+// That endpoint answers from CPA's memory — polling it sends nothing to
+// Anthropic.
+type CLIProxyAPIQuota struct {
+	URL           string `yaml:"url"`
+	ManagementKey string `yaml:"management_key"`
+	// PollEvery is how often to read the snapshot (default 60s).
+	PollEvery string `yaml:"poll_every,omitempty"`
 }
 
 // ClassifierConfig defines a classifier to load.
@@ -256,6 +294,19 @@ type AliasConfig struct {
 
 	Members []AliasMemberConfig `yaml:"members,omitempty"`
 	Select  string              `yaml:"select,omitempty"` // "random" | "ordered" | "cheapest_input" | "cheapest_output" | "fastest"
+
+	// ContextWindow is the input window (tokens) this alias promises its
+	// clients (#91): /models advertises it as the alias's max_input_tokens,
+	// and routing only uses models whose catalog max_input_tokens is at least
+	// this. A requirement, not a choice — the rules still pick the model.
+	// Force aliases only; 0 means the alias promises nothing.
+	ContextWindow int `yaml:"context_window,omitempty"`
+	// ContextWindowMode is how routing holds the alias to ContextWindow
+	// (#98). "strict" (the default): every model serving the alias must have
+	// at least that window. "fit": the window is advertised, but a model only
+	// has to fit the request in hand — small requests may use small models,
+	// and a request that outgrows them falls through to a bigger one.
+	ContextWindowMode string `yaml:"context_window_mode,omitempty"`
 }
 
 // AliasMemberConfig is one candidate within a group alias. Provider may
@@ -297,6 +348,12 @@ type LoggingConfig struct {
 // default/fallback providers exist, and every guardrail/classifier/router
 // name is unique within its list (config wiring elsewhere looks components
 // up by name).
+// Provider billing kinds (#89). See ProviderConfig.Billing.
+const (
+	BillingMetered      = "metered"
+	BillingSubscription = "subscription"
+)
+
 func (c *Config) Validate() error {
 	if len(c.Providers) == 0 {
 		return arbitererrors.NewConfigError("no providers configured", nil)
@@ -317,6 +374,31 @@ func (c *Config) Validate() error {
 			if _, err := time.ParseDuration(p.CacheTTL); err != nil {
 				return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: invalid cache_ttl %q", name, p.CacheTTL), err)
 			}
+		}
+		if q := p.Quota; q != nil && q.OpenRouter != nil {
+			if q.CLIProxyAPI != nil {
+				return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: quota takes exactly one source (cliproxyapi or openrouter)", name), nil)
+			}
+			if pe := q.OpenRouter.PollEvery; pe != "" {
+				if d, err := time.ParseDuration(pe); err != nil || d < 10*time.Second {
+					return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: quota.openrouter.poll_every %q must be a duration of at least 10s", name, pe), err)
+				}
+			}
+		} else if q != nil {
+			if q.CLIProxyAPI == nil {
+				return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: quota needs a source (cliproxyapi or openrouter)", name), nil)
+			}
+			if q.CLIProxyAPI.URL == "" {
+				return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: quota.cliproxyapi.url is required", name), nil)
+			}
+			if pe := q.CLIProxyAPI.PollEvery; pe != "" {
+				if d, err := time.ParseDuration(pe); err != nil || d < 10*time.Second {
+					return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: quota.cliproxyapi.poll_every %q must be a duration of at least 10s", name, pe), err)
+				}
+			}
+		}
+		if p.Billing != "" && p.Billing != BillingMetered && p.Billing != BillingSubscription {
+			return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: unknown billing %q (want %q or %q)", name, p.Billing, BillingMetered, BillingSubscription), nil)
 		}
 	}
 
@@ -369,6 +451,12 @@ func (c *Config) Validate() error {
 	}
 	if len(c.Routers) == 0 {
 		return arbitererrors.NewConfigError("no routers configured", nil)
+	}
+
+	if c.Routing.MaxRetryWait != "" {
+		if d, err := time.ParseDuration(c.Routing.MaxRetryWait); err != nil || d < 0 {
+			return arbitererrors.NewConfigError(fmt.Sprintf("routing: invalid max_retry_wait %q", c.Routing.MaxRetryWait), err)
+		}
 	}
 
 	seenFallback := make(map[string]bool, len(c.Routing.FallbackProviders))
@@ -720,6 +808,19 @@ func (c *Config) Redacted() *Config {
 	redacted.Providers = make(map[string]ProviderConfig, len(c.Providers))
 	for name, p := range c.Providers {
 		p.Key = ""
+		if p.Quota != nil {
+			q := QuotaConfig{}
+			if p.Quota.CLIProxyAPI != nil {
+				cpa := *p.Quota.CLIProxyAPI
+				cpa.ManagementKey = ""
+				q.CLIProxyAPI = &cpa
+			}
+			if p.Quota.OpenRouter != nil {
+				or := *p.Quota.OpenRouter // holds no secret: it uses the provider's key
+				q.OpenRouter = &or
+			}
+			p.Quota = &q
+		}
 		redacted.Providers[name] = p
 	}
 	return &redacted

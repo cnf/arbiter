@@ -152,21 +152,95 @@ func TestExplicitModelLive429StillRecordsCooldown(t *testing.T) {
 // retry_max attempts are still made against the SAME provider before the 429 is
 // surfaced. Otherwise an explicit model would give up more eagerly than any other
 // route, which is the opposite of the intent.
+//
+// Each retry first waits out the provider's Retry-After (kept tiny here), so it
+// does not land straight back in the refusal.
 func TestExplicitModel429StillRetries(t *testing.T) {
-	up := &rateLimitedUpstream{}
 	providers := testProviders()
 	primary := providers["primary"]
 	primary.RetryMax = 2 // 3 attempts total
 	providers["primary"] = primary
+	fu := &fakeUpstream{sendErr: map[string]error{"primary": upstream429("primary", 20*time.Millisecond)}}
 
-	p := NewPipeline(nil, nil, nil, nil, nil, up, providers, nil, nil, nil, fakeLogger{}, 0, nil, nil, nil, nil, nil)
+	p := NewPipeline(nil, nil, nil, nil, nil, fu, providers, nil, nil, nil, fakeLogger{}, 0, nil, nil, nil, nil, nil)
 	route := types.Route{Provider: "primary", Model: "m-primary", Config: primary, ExplicitModel: true}
 
+	start := time.Now()
 	if _, _, _, _, err := p.tryUpstream(context.Background(), route, reqFor("m-primary")); err == nil {
 		t.Fatal("expected a 429 after exhausting retries")
 	}
-	if up.calls != 3 {
-		t.Errorf("upstream contacted %d time(s), want 3 (retry_max 2 + the first attempt)", up.calls)
+	if len(fu.calls) != 3 {
+		t.Errorf("upstream contacted %d time(s), want 3 (retry_max 2 + the first attempt)", len(fu.calls))
+	}
+	if elapsed := time.Since(start); elapsed < 40*time.Millisecond {
+		t.Errorf("took %v; the two retries should each have waited out the 20ms Retry-After", elapsed)
+	}
+}
+
+// A Retry-After longer than routing.max_retry_wait is not waited out: the 429
+// goes back at once, with no pointless immediate retries in between.
+func TestExplicitModelLongRetryAfterReturnsAtOnce(t *testing.T) {
+	providers := testProviders()
+	primary := providers["primary"]
+	primary.RetryMax = 2
+	providers["primary"] = primary
+	fu := &fakeUpstream{sendErr: map[string]error{"primary": upstream429("primary", 2*time.Minute)}}
+
+	p := NewPipeline(nil, nil, nil, nil, nil, fu, providers, nil, nil, nil, fakeLogger{}, 0, nil, nil, nil, nil, nil)
+	route := types.Route{Provider: "primary", Model: "m-primary", Config: primary, ExplicitModel: true}
+
+	start := time.Now()
+	_, _, _, _, err := p.tryUpstream(context.Background(), route, reqFor("m-primary"))
+	var ue *arbitererrors.UpstreamError
+	if !errors.As(err, &ue) || ue.StatusCode != http.StatusTooManyRequests || ue.RetryAfter != 2*time.Minute {
+		t.Fatalf("error = %v, want the 429 carrying its 2m Retry-After", err)
+	}
+	if len(fu.calls) != 1 {
+		t.Errorf("upstream contacted %d time(s), want 1", len(fu.calls))
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Errorf("took %v, want an immediate return", elapsed)
+	}
+}
+
+// max_retry_wait 0 never waits, so even a short Retry-After returns at once.
+func TestExplicitModelMaxRetryWaitZeroNeverWaits(t *testing.T) {
+	providers := testProviders()
+	primary := providers["primary"]
+	primary.RetryMax = 2
+	providers["primary"] = primary
+	fu := &fakeUpstream{sendErr: map[string]error{"primary": upstream429("primary", time.Second)}}
+
+	p := NewPipeline(nil, nil, nil, nil, nil, fu, providers, nil, nil, nil, fakeLogger{}, 0, nil, nil, nil, nil, nil)
+	p.SetMaxRetryWait(0)
+	route := types.Route{Provider: "primary", Model: "m-primary", Config: primary, ExplicitModel: true}
+
+	_, _, _, _, _ = p.tryUpstream(context.Background(), route, reqFor("m-primary"))
+	if len(fu.calls) != 1 {
+		t.Errorf("upstream contacted %d time(s), want 1", len(fu.calls))
+	}
+}
+
+// A client that goes away while Arbiter waits is not kept waiting for.
+func TestExplicitModelWaitHonoursCancel(t *testing.T) {
+	providers := testProviders()
+	primary := providers["primary"]
+	primary.RetryMax = 2
+	providers["primary"] = primary
+	fu := &fakeUpstream{sendErr: map[string]error{"primary": upstream429("primary", 5*time.Second)}}
+
+	p := NewPipeline(nil, nil, nil, nil, nil, fu, providers, nil, nil, nil, fakeLogger{}, 0, nil, nil, nil, nil, nil)
+	route := types.Route{Provider: "primary", Model: "m-primary", Config: primary, ExplicitModel: true}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_, _, _, _, _ = p.tryUpstream(ctx, route, reqFor("m-primary"))
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Errorf("took %v after the client went away", elapsed)
+	}
+	if len(fu.calls) != 1 {
+		t.Errorf("upstream contacted %d time(s), want 1", len(fu.calls))
 	}
 }
 

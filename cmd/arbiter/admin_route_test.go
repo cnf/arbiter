@@ -32,7 +32,7 @@ func newTestRouter(t *testing.T, configPath, forwardAuthHeader string) (*arbiter
 	h := arbiterhttp.NewHandler(arbiterhttp.NewRuntime(p, configuredModels(cfg), cfg.SessionAffinity.Header), logger)
 	adminUI := ui.New(nil, logger)
 	admin := arbiterhttp.NewAdminHandler(func(ctx context.Context) error {
-		return reload(ctx, configPath, h, logger, store.NoopWriter{}, nil, nil, adminUI)
+		return reload(ctx, configPath, h, logger, store.NoopWriter{}, nil, nil, adminUI, nil)
 	}, logger)
 	stats := arbiterhttp.NewStatsHandler(nil, logger)
 	return h, newRouter(h, admin, stats, adminUI, forwardAuthHeader)

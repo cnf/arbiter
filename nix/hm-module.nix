@@ -51,6 +51,8 @@ let
         [ "http://${cfg.bind}:${toString cfg.port}/admin/reload" ]
     );
 
+  cpa = cfg.cliproxyapi;
+
   ss = cfg.secretspec;
   secretspecArgs = lib.optionals ss.enable (
     [
@@ -182,6 +184,50 @@ in
       };
     };
 
+    cliproxyapi = {
+      enable = lib.mkEnableOption ''
+        a CLIProxyAPI user service alongside Arbiter. Arbiter's unit then
+        Requires= and starts After= it'';
+
+      package = lib.mkPackageOption pkgs "cliproxyapi" { };
+
+      settings = lib.mkOption {
+        type = lib.types.nullOr yaml.type;
+        default = null;
+        example = lib.literalExpression ''
+          {
+            server = { host = "127.0.0.1"; port = 8317; };
+            oauth.auth-dir = "~/.cli-proxy-api";
+          }
+        '';
+        description = ''
+          Contents of CLIProxyAPI's config.yaml, written to `configFile`.
+          Leave null to manage that file by hand; a store-generated file is
+          read-only, so CLIProxyAPI's management API cannot persist edits to it.
+          Values here end up in the Nix store.
+        '';
+      };
+
+      configFile = lib.mkOption {
+        type = lib.types.str;
+        default = "${config.xdg.configHome}/cliproxyapi/config.yaml";
+        defaultText = lib.literalExpression ''"''${config.xdg.configHome}/cliproxyapi/config.yaml"'';
+        description = "Path to CLIProxyAPI's config.yaml passed as `-config`.";
+      };
+
+      environmentFile = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        description = "systemd EnvironmentFile for the CLIProxyAPI unit.";
+      };
+
+      extraArgs = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [ ];
+        description = "Extra command-line arguments for CLIProxyAPI.";
+      };
+    };
+
     secretspec = {
       enable = lib.mkEnableOption "wrapping Arbiter in `secretspec run`, injecting secrets as env vars for `\${VAR}` config references";
 
@@ -243,8 +289,9 @@ in
     systemd.user.services.arbiter = {
       Unit = {
         Description = "Arbiter LLM gateway";
-        After = [ "network-online.target" ];
+        After = [ "network-online.target" ] ++ lib.optional cpa.enable "cliproxyapi.service";
         Wants = [ "network-online.target" ];
+        Requires = lib.mkIf cpa.enable [ "cliproxyapi.service" ];
       };
 
       Service = {
@@ -262,6 +309,36 @@ in
         StateDirectory = "arbiter";
         WorkingDirectory = "%S/arbiter";
         EnvironmentFile = lib.mkIf (cfg.environmentFile != null) cfg.environmentFile;
+        Restart = "on-failure";
+        RestartSec = 5;
+      };
+
+      Install.WantedBy = [ "default.target" ];
+    };
+
+    xdg.configFile."cliproxyapi/config.yaml" = lib.mkIf (cpa.enable && cpa.settings != null) {
+      source = yaml.generate "cliproxyapi-config.yaml" cpa.settings;
+    };
+
+    systemd.user.services.cliproxyapi = lib.mkIf cpa.enable {
+      Unit = {
+        Description = "CLIProxyAPI";
+        After = [ "network-online.target" ];
+        Wants = [ "network-online.target" ];
+      };
+
+      Service = {
+        ExecStart = lib.escapeShellArgs (
+          [
+            (lib.getExe cpa.package)
+            "-config"
+            cpa.configFile
+          ]
+          ++ cpa.extraArgs
+        );
+        StateDirectory = "cliproxyapi";
+        WorkingDirectory = "%S/cliproxyapi";
+        EnvironmentFile = lib.mkIf (cpa.environmentFile != null) cpa.environmentFile;
         Restart = "on-failure";
         RestartSec = 5;
       };

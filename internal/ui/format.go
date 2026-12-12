@@ -59,6 +59,9 @@ var funcs = stdhtml.FuncMap{
 	"blockPreviewBytes": func() int { return blockPreviewBytes },
 	"preview":           previewText,
 	"whitespaceOnly":    isWhitespaceOnly,
+	// Models page.
+	"perMTok":    fmtPerMTok,
+	"tokenLimit": fmtTokenLimit,
 }
 
 // fmtTrace returns a trace id's short form for display. A trace id is a

@@ -73,6 +73,7 @@ func serve(t *testing.T, h *Handler, method, target string, hx bool) *httptest.R
 	r.HandleFunc("/admin/ui/overview/node", h.OverviewNodeHandler).Methods("GET")
 	r.HandleFunc("/admin/ui/overview/node/close", h.OverviewNodeCloseHandler).Methods("GET")
 	r.HandleFunc("/admin/ui/config", h.ConfigHandler).Methods("GET")
+	r.HandleFunc("/admin/ui/models", h.ModelsHandler).Methods("GET")
 	r.HandleFunc("/admin/ui/content/repeated", h.DiscoveryHandler).Methods("GET")
 	r.HandleFunc("/admin/ui/content/repeated/state", h.DiscoverySetStateHandler).Methods("POST")
 	r.HandleFunc("/admin/ui/content/block", h.BlockRequestsHandler).Methods("GET")
@@ -176,6 +177,11 @@ var pageViews = map[string]viewEntry{
 	"config": {view: func(h *Handler, n string) interface{} {
 		return configView{viewBase: h.base(context.Background(), n), NoConfig: true}
 	}},
+	// Zero data for the models page is a config with no providers, not "no
+	// config": the empty-providers branch is the one an empty map reaches.
+	"models": {view: func(h *Handler, n string) interface{} {
+		return modelsView{viewBase: h.base(context.Background(), n)}
+	}},
 
 	// error.html is parsed but rendered by nothing: Handler.fail builds its HTML
 	// inline, on purpose — a renderer failure must not be reported by the
@@ -201,6 +207,7 @@ var fragmentViews = map[string]viewEntry{
 	"repeated-rows":  {view: func(h *Handler, n string) interface{} { return discoveryView{} }},
 	"block-requests": {view: func(h *Handler, n string) interface{} { return blockRequestsView{} }},
 	"config-body":    {view: func(h *Handler, n string) interface{} { return configView{NoConfig: true} }},
+	"models-body":    {view: func(h *Handler, n string) interface{} { return modelsView{} }},
 	"empty":          {view: func(h *Handler, n string) interface{} { return struct{ Message string }{} }},
 }
 

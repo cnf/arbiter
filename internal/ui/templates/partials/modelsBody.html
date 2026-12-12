@@ -1,0 +1,94 @@
+{{/* modelsBody.html — the Models page's content, shared by the full page
+(pages/models.html) and the htmx fragment response.
+
+One card per provider, one row per declared model in config order. Catalog
+columns read "—" when the model has no model_catalog row (or the row leaves
+the field unset): unknown, never zero. "p50 (cfg)" is the catalog's
+hand-entered latency_ms_p50, which the `fastest` group select ranks on — it is
+not measured, and sits apart from the recorded columns for that reason. */}}
+{{define "models-body"}}
+<div id="models-body" class="models-body">
+  <form class="toolbar" method="get" action="/admin/ui/models">
+    <label class="tb-field">
+      <span>usage window</span>
+      <select name="since">
+        {{$active := activeSince .SinceRaw}}
+        {{range sinceChoices}}<option value="{{.}}"{{if eq . $active}} selected{{end}}>{{sinceLabelFor . false}}</option>{{end}}
+      </select>
+    </label>
+    <button class="tb-apply" type="submit">apply</button>
+    <div class="spacer"></div>
+    {{if .Unmatched}}<span class="count" title="recorded provider/model pairs in this window that match no model declared now: removed from the config, or a failed request recorded under the name the client sent">{{.Unmatched}} recorded pair{{if ne .Unmatched 1}}s{{end}} not shown</span>{{end}}
+  </form>
+
+  {{if .NoConfig}}
+  <p class="empty">no config loaded yet</p>
+  {{else}}
+  {{with .StatsErr}}<p class="banner banner-err">{{.}}</p>{{end}}
+  {{if not .Providers}}<p class="empty">no providers configured</p>{{end}}
+  {{range .Providers}}
+  <div class="config-card models-card">
+    <div class="flow-head">
+      <h2>{{.Name}} <span class="models-type">{{.Type}}</span></h2>
+      <span class="hint">{{.Endpoint}} · {{.Billing}} · timeout {{.Timeout}}</span>
+    </div>
+    {{if .Models}}
+    <table class="models-table">
+      <thead>
+        <tr>
+          <th class="grp-l">model</th>
+          <th class="grp-cat num" title="max_input_tokens">context</th>
+          <th class="grp-cat num" title="max_output_tokens">max out</th>
+          <th class="grp-cat num" title="input / output, $ per 1M tokens">$ in / out</th>
+          <th class="grp-cat num" title="cache read / write, $ per 1M tokens">$ cache r / w</th>
+          <th class="grp-cat num" title="latency_ms_p50 from the catalog: hand-entered, used by group select: fastest">p50 (cfg)</th>
+          <th class="grp-cat" title="input_modalities">inputs</th>
+          <th class="grp-use num">req</th>
+          <th class="grp-use num" title="status ≥ 400">err</th>
+          <th class="grp-use num" title="input / output tokens">tokens in / out</th>
+          <th class="grp-use num" title="share of input-side tokens read from the prompt cache">cache hit</th>
+          <th class="grp-use num">cost</th>
+          <th class="grp-use num" title="average total latency">avg lat</th>
+          <th class="grp-use num" title="average time to first token, streaming requests only">avg ttft</th>
+          <th class="grp-use num">last seen</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{range .Models}}
+        <tr{{if not .Usage}} class="idle"{{end}}>
+          <td class="mono">{{.Model}}{{if not .Catalog}} <span class="models-nocat" title="no model_catalog row: cost is unknown and the model ranks last in cheapest/fastest groups">no catalog</span>{{end}}</td>
+          {{with .Catalog}}
+          <td class="num">{{tokenLimit .MaxInputTokens}}</td>
+          <td class="num">{{tokenLimit .MaxOutputTokens}}</td>
+          <td class="num">{{perMTok .InputCostPerMTok}} / {{perMTok .OutputCostPerMTok}}</td>
+          {{else}}
+          <td class="num">—</td><td class="num">—</td><td class="num">—</td>
+          {{end}}
+          <td class="num">{{.CachePrices}}</td>
+          <td class="num">{{.P50}}</td>
+          <td>{{.Inputs}}</td>
+          {{$row := .}}
+          {{with .Usage}}
+          <td class="num">{{tokens .Requests}}</td>
+          <td class="num{{if .Errors}} bad{{end}}">{{.Errors}}</td>
+          <td class="num">{{tokens .InputTokens}} / {{tokens .OutputTokens}}</td>
+          <td class="num">{{$row.CacheHit}}</td>
+          <td class="num">{{cost .CostUSD .RealCostUSD}}</td>
+          <td class="num">{{dur .AvgLatencyMs}}</td>
+          <td class="num">{{dur .AvgTTFTMs}}</td>
+          <td class="num" title="{{ts .LastSeen}}">{{ago .LastSeen}}</td>
+          {{else}}
+          <td class="idle-note" colspan="8">no requests in this window</td>
+          {{end}}
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+    {{else}}
+    <p class="placeholder">no models declared</p>
+    {{end}}
+  </div>
+  {{end}}
+  {{end}}
+</div>
+{{end}}

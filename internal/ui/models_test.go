@@ -1,0 +1,164 @@
+package ui
+
+import (
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/cnf/arbiter/internal/config"
+	"github.com/cnf/arbiter/internal/store"
+	"github.com/cnf/arbiter/pkg/types"
+)
+
+func intPtr(n int) *int { return &n }
+
+func modelsTestConfig() *config.Config {
+	return &config.Config{
+		Version: "1.0",
+		Providers: map[string]config.ProviderConfig{
+			"claude": {
+				Type: "anthropic", Endpoint: "https://api.anthropic.com", Key: "«redacted:sk-…»",
+				Billing: "subscription",
+				Models:  []string{"claude-sonnet-5", "claude-idle"},
+			},
+			"openrouter": {
+				Type: "openai", Endpoint: "https://openrouter.ai/api/v1",
+				Models: []string{"vendor/model"},
+			},
+		},
+		Aliases: map[string]config.AliasConfig{"fast-alias": {}},
+		ModelCatalog: []config.ModelCatalogEntry{
+			{Provider: "claude", Model: "claude-sonnet-5", InputCostPerMTok: 3, OutputCostPerMTok: 15,
+				CacheReadCostPerMTok: 0.3, LatencyMsP50: 1200,
+				MaxInputTokens: intPtr(200000), MaxOutputTokens: intPtr(64000),
+				InputModalities: []string{"text", "image"}},
+		},
+	}
+}
+
+// rowFor returns the <tr> markup whose first cell names model, so
+// assertions are scoped to one row instead of matching anywhere on the page.
+func rowFor(t *testing.T, body, model string) string {
+	t.Helper()
+	re := regexp.MustCompile(`(?s)<tr[^>]*>\s*<td class="mono">` + regexp.QuoteMeta(model) + `.*?</tr>`)
+	m := re.FindString(body)
+	if m == "" {
+		t.Fatalf("no row for %q in:\n%s", model, body)
+	}
+	return m
+}
+
+// Every declared model gets a row — including one that served nothing —
+// with catalog data on it, and no alias is listed.
+func TestModelsPageListsDeclaredModels(t *testing.T) {
+	now := time.Now().UTC()
+	h, _ := newSeededHandler(t,
+		store.Event{TraceID: "a", Ts: now, Format: "anthropic", Provider: "claude", Model: "claude-sonnet-5",
+			RoutingRationale: "r", StatusCode: 200, LatencyMs: 2000, Billing: "subscription",
+			Usage: types.Usage{InputTokens: 100, OutputTokens: 50, CostUSD: 0.25}},
+		// A suffixed variant folds into its declared base model.
+		store.Event{TraceID: "b", Ts: now, Format: "openai", Provider: "openrouter", Model: "vendor/model:free",
+			RoutingRationale: "r", StatusCode: 200, LatencyMs: 500},
+		// Recorded under a model no longer declared: counted, not shown.
+		store.Event{TraceID: "c", Ts: now, Format: "openai", Provider: "claude", Model: "claude-removed",
+			RoutingRationale: "r", StatusCode: 200, LatencyMs: 10},
+	)
+	h.SetConfig(modelsTestConfig())
+
+	rec := serve(t, h, "GET", "/admin/ui/models", false)
+	if rec.Code != 200 {
+		t.Fatalf("status = %d, want 200:\n%s", rec.Code, rec.Body.String())
+	}
+	body := rec.Body.String()
+
+	sonnet := rowFor(t, body, "claude-sonnet-5")
+	for _, want := range []string{"200k", "64k", "$3 / $15", "$0.3 / —", "1.2s", "text, image", "2.0s", "$0.2500 virtual"} {
+		if !strings.Contains(sonnet, want) {
+			t.Errorf("sonnet row missing %q:\n%s", want, sonnet)
+		}
+	}
+	if strings.Contains(sonnet, "no catalog") {
+		t.Error("catalogued model flagged as having no catalog row")
+	}
+
+	idle := rowFor(t, body, "claude-idle")
+	if !strings.Contains(idle, "no requests in this window") || !strings.Contains(idle, "no catalog") {
+		t.Errorf("idle uncatalogued model row wrong:\n%s", idle)
+	}
+
+	variant := rowFor(t, body, "vendor/model")
+	if !strings.Contains(variant, "500ms") {
+		t.Errorf("suffixed traffic not folded into its base model:\n%s", variant)
+	}
+
+	if !strings.Contains(body, "1 recorded pair not shown") {
+		t.Error("undeclared recorded model not reported as not shown")
+	}
+	if strings.Contains(body, "fast-alias") {
+		t.Error("aliases must not be listed")
+	}
+	if strings.Contains(body, "«redacted:sk-…»") {
+		t.Fatal("models page leaked a provider key")
+	}
+	if !strings.Contains(body, `href="/admin/ui/models" class="on"`) {
+		t.Error("Models nav entry not marked active")
+	}
+}
+
+// The page is config-backed: with the store disabled it still lists models,
+// just without usage.
+func TestModelsPageStoreDisabled(t *testing.T) {
+	h := newTestHandler()
+	h.SetConfig(modelsTestConfig())
+	rec := serve(t, h, "GET", "/admin/ui/models", false)
+	if rec.Code != 200 {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	if row := rowFor(t, rec.Body.String(), "claude-sonnet-5"); !strings.Contains(row, "no requests in this window") {
+		t.Errorf("store-disabled row should carry no usage:\n%s", row)
+	}
+}
+
+func TestModelsPageNoConfig(t *testing.T) {
+	rec := serve(t, newTestHandler(), "GET", "/admin/ui/models", false)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "no config loaded yet") {
+		t.Fatalf("unwired page: status %d\n%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestModelsPageBadSince(t *testing.T) {
+	h := newTestHandler()
+	h.SetConfig(modelsTestConfig())
+	if rec := serve(t, h, "GET", "/admin/ui/models?since=bogus", false); rec.Code != 400 {
+		t.Fatalf("status = %d, want 400", rec.Code)
+	}
+}
+
+// The window select must echo the chosen window back as selected, and the
+// default must be one of the offered options.
+func TestModelsPageSinceEcho(t *testing.T) {
+	h := newTestHandler()
+	h.SetConfig(modelsTestConfig())
+	for target, want := range map[string]string{
+		"/admin/ui/models":            `value="24h" selected`,
+		"/admin/ui/models?since=168h": `value="168h" selected`,
+	} {
+		if body := serve(t, h, "GET", target, false).Body.String(); !strings.Contains(body, want) {
+			t.Errorf("%s: window select does not show %s", target, want)
+		}
+	}
+}
+
+func TestModelsPageFragment(t *testing.T) {
+	h := newTestHandler()
+	h.SetConfig(modelsTestConfig())
+	rec := serve(t, h, "GET", "/admin/ui/models", true)
+	body := rec.Body.String()
+	if rec.Code != 200 || !strings.Contains(body, `id="models-body"`) {
+		t.Fatalf("fragment: status %d\n%s", rec.Code, body)
+	}
+	if strings.Contains(body, "<!doctype html>") {
+		t.Error("fragment carried the full layout")
+	}
+}

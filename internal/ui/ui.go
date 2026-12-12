@@ -256,7 +256,7 @@ func versionOf(fsys fs.FS) string {
 // "requests"/"request" have no template and no longer have handlers either —
 // the merged Sessions page (#52) replaced that split, and #54's rip-out removed
 // the dead handlers rather than leaving them to 500.
-var pageFiles = []string{"sessions", "session", "discovery", "block", "overview", "config"}
+var pageFiles = []string{"sessions", "session", "discovery", "block", "overview", "config", "models"}
 
 // parseTemplates builds one template set per page, each from the layout, every
 // partial, and that one page. Go's html/template cannot redefine a block name
@@ -438,7 +438,8 @@ type navItem struct {
 // base builds the common view state for a page.
 //
 // Three nav items — Overview, Sessions, Discovery — matching the accepted
-// shell mockups (transcript-D-merged.html, f3-overview-styled.html). Sessions
+// shell mockups (transcript-D-merged.html, f3-overview-styled.html), plus
+// Models, added after the mockups. Sessions
 // already covers what used to be a separate Requests page (#52).
 //
 // All three stats are real queries: Sessions' active count, Overview's 24h
@@ -474,6 +475,9 @@ func (h *Handler) base(ctx context.Context, active string) viewBase {
 			{Name: "Overview", Href: "/admin/ui/overview", Stat: overviewStat, Unit: overviewUnit},
 			{Name: "Sessions", Href: "/admin/ui/sessions", Stat: sessionsStat, Unit: "active"},
 			{Name: "Discovery", Href: "/admin/ui/content/repeated", Stat: discoveryStat, Unit: "new", ErrVal: discoveryErrVal},
+			// Models reads the config, not the store, so its stat is always
+			// available: how many models the providers declare.
+			{Name: "Models", Href: "/admin/ui/models", Stat: strconv.Itoa(configuredModelCount(h.cfg.Load())), Unit: "declared"},
 		},
 		Active:        active,
 		Rejected:      h.rejected.Load(),

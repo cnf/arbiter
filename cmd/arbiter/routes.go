@@ -103,6 +103,10 @@ func newRouter(handler *arbiterhttp.Handler, admin *arbiterhttp.AdminHandler, st
 	// The config page's dry-run form (#106): POST traces a request against the
 	// live config without sending it anywhere.
 	r.HandleFunc("/admin/ui/config/dryrun", arbiterhttp.Gate(forwardAuthHeader, adminUI.DryRunHandler)).Methods("GET", "POST")
+	// Models: every declared provider model with its catalog data and
+	// recorded usage. Config-backed like /admin/ui/config, so it renders with
+	// storage.path unset (without the usage columns).
+	r.HandleFunc("/admin/ui/models", arbiterhttp.Gate(forwardAuthHeader, adminUI.ModelsHandler)).Methods("GET")
 
 	// Discovery: the blocks that recur across requests, and the drill-down from
 	// one block to the requests containing it. The block page takes ?hash= rather

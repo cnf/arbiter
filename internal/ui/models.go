@@ -1,0 +1,289 @@
+// The Models page: every model declared under a provider, with what the
+// catalog says about it (context window, prices, the configured p50) beside
+// what the event store recorded for it over a window.
+//
+// It is keyed on the config, not on the store: a declared model that has
+// served nothing still gets its row, which is the point of the page — "what
+// have I configured", not "what has been called". Aliases are not listed;
+// they resolve to these models at request time.
+package ui
+
+import (
+	"net/http"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/cnf/arbiter/internal/config"
+	"github.com/cnf/arbiter/internal/store"
+	"github.com/cnf/arbiter/pkg/types"
+)
+
+// modelsView is the page's data.
+type modelsView struct {
+	viewBase
+	NoConfig  bool
+	SinceRaw  string
+	Providers []modelsProvider
+	// Unmatched counts recorded provider/model pairs in the window that no
+	// longer match a declared model (removed from the config, or a failed
+	// request recorded under the alias the client named). Said rather than
+	// silently dropped, so the totals here are not mistaken for the store's.
+	Unmatched int
+	// StatsErr is set when the usage query failed: the config half of the
+	// page still renders.
+	StatsErr string
+}
+
+// modelsProvider is one provider's card.
+type modelsProvider struct {
+	Name     string
+	Type     string
+	Endpoint string
+	Billing  string
+	Timeout  string
+	Models   []modelsRow
+}
+
+// modelsRow is one declared model.
+type modelsRow struct {
+	Model string
+	// Catalog is nil when the model has no model_catalog row: every catalog
+	// column then reads as unknown rather than zero.
+	Catalog *config.ModelCatalogEntry
+	// Usage is nil when the model recorded nothing in the window (or the
+	// store is disabled).
+	Usage *store.ModelUsage
+}
+
+// P50 is the catalog's configured latency_ms_p50, "—" when unset.
+func (r modelsRow) P50() string {
+	if r.Catalog == nil || r.Catalog.LatencyMsP50 <= 0 {
+		return "—"
+	}
+	return fmtDur(int64(r.Catalog.LatencyMsP50))
+}
+
+// Inputs lists the catalog's input modalities; "—" when unstated, which
+// means unknown, not text-only (see config.ModelCatalogEntry).
+func (r modelsRow) Inputs() string {
+	if r.Catalog == nil || len(r.Catalog.InputModalities) == 0 {
+		return "—"
+	}
+	return strings.Join(r.Catalog.InputModalities, ", ")
+}
+
+// CachePrices renders cache read / write prices. An omitted cache price is
+// priced at 0 by cost reporting but is unstated, not free, so it reads "—".
+func (r modelsRow) CachePrices() string {
+	if r.Catalog == nil {
+		return "—"
+	}
+	one := func(v float64) string {
+		if v <= 0 {
+			return "—"
+		}
+		return fmtPerMTok(v)
+	}
+	return one(r.Catalog.CacheReadCostPerMTok) + " / " + one(r.Catalog.CacheWriteCostPerMTok)
+}
+
+// CacheHit is the share of input-side tokens read from the prompt cache,
+// the same ratio the Overview drawer shows; "—" when nothing cacheable moved.
+func (r modelsRow) CacheHit() string {
+	if r.Usage == nil {
+		return "—"
+	}
+	cacheable := r.Usage.CacheReadTokens + r.Usage.InputTokens
+	if cacheable == 0 {
+		return "—"
+	}
+	return fmtPct(float64(r.Usage.CacheReadTokens) / float64(cacheable))
+}
+
+// ModelsHandler handles GET /admin/ui/models. The config half renders even
+// with the store disabled, like the config page; only the usage columns need
+// a reader.
+func (h *Handler) ModelsHandler(w http.ResponseWriter, r *http.Request) {
+	view := modelsView{viewBase: h.base(r.Context(), "Models")}
+	view.Title = "models"
+
+	since := overviewDefaultWindow
+	view.SinceRaw = r.URL.Query().Get("since")
+	if view.SinceRaw != "" {
+		d, err := time.ParseDuration(view.SinceRaw)
+		if err != nil || d <= 0 {
+			h.fail(w, r, http.StatusBadRequest,
+				`since must be a positive Go duration, e.g. "24h" or "168h"`)
+			return
+		}
+		since = d
+	} else {
+		view.SinceRaw = defaultSinceChoice
+	}
+
+	cfg := h.cfg.Load()
+	if cfg == nil {
+		view.NoConfig = true
+		h.render(w, r, "models", "models-body", view)
+		return
+	}
+
+	var usage []store.ModelUsage
+	if h.reader != nil {
+		u, err := h.reader.ModelUsage(r.Context(), store.WindowFrom(since))
+		if err != nil {
+			h.logger.LogError(r.Context(), "warn", err,
+				map[string]interface{}{"phase": "admin_ui_models_usage"})
+			view.StatsErr = "reading recorded usage failed: " + err.Error()
+		} else {
+			usage = u
+		}
+	}
+	view.Providers, view.Unmatched = buildModelsView(cfg, usage)
+	h.render(w, r, "models", "models-body", view)
+}
+
+// buildModelsView lays the declared models out per provider and attaches
+// catalog rows and recorded usage to them. Providers sort by name; models
+// keep their config order, which is the operator's own ordering (and the
+// first one is the provider's default).
+func buildModelsView(cfg *config.Config, usage []store.ModelUsage) ([]modelsProvider, int) {
+	// Later catalog rows win: the config loader appends inline rows after
+	// the catalog file's, and an inline row replaces the file's.
+	catalog := make(map[string]*config.ModelCatalogEntry, len(cfg.ModelCatalog))
+	for i := range cfg.ModelCatalog {
+		e := &cfg.ModelCatalog[i]
+		catalog[e.Provider+"\x00"+e.Model] = e
+	}
+
+	names := make([]string, 0, len(cfg.Providers))
+	for n := range cfg.Providers {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+
+	// Usage is recorded under the model as sent, variant suffixes included
+	// ("vendor/model:free"); it is folded into the declared base model it
+	// resolves to, the same resolution routing uses.
+	byModel := map[string]*store.ModelUsage{}
+	unmatched := 0
+	for _, u := range usage {
+		p, ok := cfg.Providers[u.Provider]
+		if !ok {
+			unmatched++
+			continue
+		}
+		base, _, ok := types.ResolveModelVariant(u.Model, func(m string) bool {
+			return containsString(p.Models, m)
+		})
+		if !ok {
+			unmatched++
+			continue
+		}
+		key := u.Provider + "\x00" + base
+		if acc, seen := byModel[key]; seen {
+			mergeUsage(acc, u)
+			continue
+		}
+		cp := u
+		cp.Model = base
+		byModel[key] = &cp
+	}
+
+	out := make([]modelsProvider, 0, len(names))
+	for _, n := range names {
+		p := cfg.Providers[n]
+		mp := modelsProvider{
+			Name:     n,
+			Type:     p.Type,
+			Endpoint: p.Endpoint,
+			Billing:  p.Billing,
+			Timeout:  p.Timeout,
+		}
+		if mp.Billing == "" {
+			mp.Billing = "metered"
+		}
+		if mp.Timeout == "" {
+			mp.Timeout = "60s"
+		}
+		seen := map[string]bool{}
+		for _, m := range p.Models {
+			if seen[m] {
+				continue
+			}
+			seen[m] = true
+			key := n + "\x00" + m
+			mp.Models = append(mp.Models, modelsRow{Model: m, Catalog: catalog[key], Usage: byModel[key]})
+		}
+		out = append(out, mp)
+	}
+	return out, unmatched
+}
+
+// mergeUsage adds b into a. Averages are weighted by request count; the TTFT
+// weighting is approximate (it averages only measured rows, and the count of
+// those is not carried), which is close enough for two variants of one model.
+func mergeUsage(a *store.ModelUsage, b store.ModelUsage) {
+	total := a.Requests + b.Requests
+	if total > 0 {
+		a.AvgLatencyMs = (a.AvgLatencyMs*a.Requests + b.AvgLatencyMs*b.Requests) / total
+		switch {
+		case a.AvgTTFTMs == 0:
+			a.AvgTTFTMs = b.AvgTTFTMs
+		case b.AvgTTFTMs != 0:
+			a.AvgTTFTMs = (a.AvgTTFTMs*a.Requests + b.AvgTTFTMs*b.Requests) / total
+		}
+	}
+	a.Requests = total
+	a.Errors += b.Errors
+	a.InputTokens += b.InputTokens
+	a.OutputTokens += b.OutputTokens
+	a.CacheReadTokens += b.CacheReadTokens
+	a.CacheWriteTokens += b.CacheWriteTokens
+	a.CostUSD += b.CostUSD
+	a.RealCostUSD += b.RealCostUSD
+	if b.LastSeen > a.LastSeen { // RFC3339 UTC, so string order is time order
+		a.LastSeen = b.LastSeen
+	}
+}
+
+func containsString(list []string, s string) bool {
+	for _, v := range list {
+		if v == s {
+			return true
+		}
+	}
+	return false
+}
+
+// configuredModelCount is the nav stat: how many models are declared across
+// providers.
+func configuredModelCount(cfg *config.Config) int {
+	if cfg == nil {
+		return 0
+	}
+	n := 0
+	for _, p := range cfg.Providers {
+		n += len(p.Models)
+	}
+	return n
+}
+
+// fmtPerMTok renders a catalog price in $/1M tokens without padding zeros:
+// "$3", "$0.075", "$15".
+func fmtPerMTok(v float64) string {
+	return "$" + strconv.FormatFloat(v, 'f', -1, 64)
+}
+
+// fmtTokenLimit renders a context window or output cap: "200k", "1M",
+// "131.1k". nil is unknown.
+func fmtTokenLimit(n *int) string {
+	if n == nil {
+		return "—"
+	}
+	s := fmtTokens(int64(*n))
+	s = strings.Replace(s, ".0k", "k", 1)
+	return strings.Replace(s, ".0M", "M", 1)
+}

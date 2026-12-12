@@ -193,6 +193,9 @@ func (p *Pipeline) Execute(ctx context.Context, payload []byte, format string, t
 	if resp.Model != "" && resp.Model != served.Model {
 		actualModel = resp.Model
 	}
+	// Same reasoning: the upstream's own completion reason, read before a
+	// post-guardrail could rewrite the response.
+	stopReason := resp.StopReason
 	resp.TraceID = traceID
 
 	for _, g := range p.postGuardrails {
@@ -244,6 +247,7 @@ func (p *Pipeline) Execute(ctx context.Context, payload []byte, format string, t
 		LatencyMs:            time.Since(start).Milliseconds(),
 		StatusCode:           http.StatusOK,
 		ToolCalls:            toolCallNames(resp.Content),
+		StopReason:           stopReason,
 		Headers:              headers,
 	})
 	return out, nil

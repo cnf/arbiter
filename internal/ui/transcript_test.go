@@ -96,6 +96,28 @@ func TestTranscriptRendersTurnsWithNestedInternalCalls(t *testing.T) {
 	}
 }
 
+func TestTranscriptShowsCapturedStreamReasoningAndStopReason(t *testing.T) {
+	now := time.Now().UTC()
+	key := "sess-stream-capture"
+	h, _ := newSeededHandler(t, store.Event{
+		TraceID: "tr-stream", SessionKey: key, Kind: "client", Provider: "claude", Model: "opus",
+		StatusCode: 200, Ts: now, LatencyMs: 46_100, Stream: true, StopReason: "max_tokens",
+		Content: &store.CapturedContent{
+			Request: []store.Block{{MsgIndex: 0, Position: 0, Role: "user", Kind: "text", Body: []byte("continue pls")}},
+			Response: []store.Block{
+				{MsgIndex: 0, Position: 0, Role: "assistant", Kind: "thinking", Body: []byte("captured reasoning delta")},
+				{MsgIndex: 0, Position: 1, Role: "assistant", Kind: "text", Body: []byte("visible answer")},
+			},
+		},
+	})
+	body := serve(t, h, "GET", "/admin/ui/session?key="+key, false).Body.String()
+	for _, want := range []string{"assistant reasoning", "captured reasoning delta", "visible answer", ">stop reason</span>", `<span class="v">max_tokens</span>`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("transcript missing %q\n--- body ---\n%s", want, body)
+		}
+	}
+}
+
 // A stateless chat API resends the whole prior conversation with every
 // request — turn 2's captured request body carries turn 1's user message and
 // system prompt all over again, not just what's new. The transcript must

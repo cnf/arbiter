@@ -113,6 +113,31 @@ func TestExecuteRecordsCompletedRequest(t *testing.T) {
 	}
 }
 
+// TestExecuteRecordsStopReason proves the non-streaming path records the
+// upstream's normalized completion reason, matching the streaming path.
+func TestExecuteRecordsStopReason(t *testing.T) {
+	fu := &fakeUpstream{resp: &types.NormalizedResponse{
+		StopReason: "max_tokens",
+		Content:    []types.ContentBlock{types.TextBlock("truncated")},
+	}}
+	w := &capturingWriter{}
+	p := NewPipeline(
+		nil, fakeNormalizer{model: "m-primary"}, fakeDenormalizer{},
+		nil, &fakeRouter{}, fu, testProviders(), nil, nil, nil,
+		fakeLogger{}, time.Minute, nil, w, nil, nil, nil)
+
+	if _, err := p.Execute(context.Background(), []byte("hello"), "openai", "t1", ""); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	ev, ok := w.last()
+	if !ok {
+		t.Fatal("no event recorded")
+	}
+	if ev.StopReason != "max_tokens" {
+		t.Errorf("StopReason = %q, want max_tokens", ev.StopReason)
+	}
+}
+
 // TestExecuteRecordsActualModelWhenItDiverges proves a meta-router alias
 // (OpenRouter's "openrouter/auto" being the motivating case) that reports a
 // different model than Arbiter routed to gets that divergence captured —

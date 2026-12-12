@@ -213,7 +213,10 @@ type RequestRow struct {
 	CostUSD      float64  `json:"cost_usd"`
 	LatencyMs    int64    `json:"latency_ms"`
 	// TTFTMs is time to first token (#67); 0 when not measured.
-	TTFTMs      int64  `json:"ttft_ms,omitempty"`
+	TTFTMs int64 `json:"ttft_ms,omitempty"`
+	// StopReason is the normalized upstream completion reason; empty when
+	// none arrived.
+	StopReason  string `json:"stop_reason,omitempty"`
 	StatusCode  int64  `json:"status_code"`
 	Error       string `json:"error,omitempty"`
 	Stream      bool   `json:"stream"`
@@ -300,7 +303,7 @@ const requestRowColumns = `
     routing_rationale, domain, difficulty, cost_class, input_tokens, output_tokens,
     cost_usd, latency_ms, status_code, error, stream, config_epoch, kind, request_kind, arrival_ts,
     CAST(arrival_ts AS TEXT), required_capabilities_json, tags_json, client_effort, thread_key,
-    client_thinking, sent_effort, sent_thinking, reasoning_note, billing, ttft_ms`
+    client_thinking, sent_effort, sent_thinking, reasoning_note, billing, ttft_ms, stop_reason`
 
 // ListRequests returns requests newest first, narrowed by f.
 //
@@ -490,7 +493,7 @@ FROM requests WHERE id = ?`
 		&d.RoutingRationale, &domain, &difficulty, &costCl, &d.InputTokens, &d.OutputTokens,
 		&d.CostUSD, &d.LatencyMs, &d.StatusCode, &errText, &d.Stream, &epoch, &d.Kind, &reqKind,
 		&arrivalTs, &arrivalTsRaw, &capabilities, &tags, &clientEffort, &thread,
-		&reasoning.clientThinking, &reasoning.sentEffort, &reasoning.sentThinking, &reasoning.note, &reasoning.billing, &reasoning.ttft,
+		&reasoning.clientThinking, &reasoning.sentEffort, &reasoning.sentThinking, &reasoning.note, &reasoning.billing, &reasoning.ttft, &reasoning.stopReason,
 		&conf, &d.CacheReadTokens, &d.CacheWriteTokens, &tools, &client, &headers)
 	if errors.Is(err, sql.ErrNoRows) {
 		return RequestDetail{}, false, nil
@@ -545,6 +548,7 @@ FROM requests WHERE id = ?`
 type reasoningColumns struct {
 	clientThinking, sentEffort, sentThinking, note, billing sql.NullString
 	ttft                                                    sql.NullInt64
+	stopReason                                              sql.NullString
 }
 
 func (c reasoningColumns) apply(row *RequestRow) {
@@ -554,6 +558,7 @@ func (c reasoningColumns) apply(row *RequestRow) {
 	row.ReasoningNote = c.note.String
 	row.Billing = c.billing.String
 	row.TTFTMs = c.ttft.Int64
+	row.StopReason = c.stopReason.String
 }
 
 // RealCostUSD is what the request actually cost: its list price, or 0 when it
@@ -603,7 +608,7 @@ func scanRequestRow(rows *sql.Rows) (RequestRow, error) {
 		&s.InputTokens, &s.OutputTokens, &s.CostUSD, &s.LatencyMs, &s.StatusCode,
 		&errText, &s.Stream, &epoch, &s.Kind, &reqKind, &arrivalTs, &arrivalTsRaw, &capabilities,
 		&tags, &clientEffort, &thread,
-		&reasoning.clientThinking, &reasoning.sentEffort, &reasoning.sentThinking, &reasoning.note, &reasoning.billing, &reasoning.ttft); err != nil {
+		&reasoning.clientThinking, &reasoning.sentEffort, &reasoning.sentThinking, &reasoning.note, &reasoning.billing, &reasoning.ttft, &reasoning.stopReason); err != nil {
 		return RequestRow{}, fmt.Errorf("scan request row: %w", err)
 	}
 	s.Ts = formatTime(tsRaw)

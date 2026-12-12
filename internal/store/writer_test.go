@@ -162,6 +162,7 @@ func TestRecordPersistsFullEvent(t *testing.T) {
 		Stream:           true,
 		ToolCalls:        []string{"read_file", "grep"},
 		ConfigEpoch:      "abc123def456",
+		StopReason:       "max_tokens",
 	})
 
 	if err := w.Close(); err != nil {
@@ -184,6 +185,9 @@ func TestRecordPersistsFullEvent(t *testing.T) {
 	}
 	if got.ConfigEpoch != "abc123def456" {
 		t.Errorf("config_epoch = %q, want abc123def456", got.ConfigEpoch)
+	}
+	if got.StopReason != "max_tokens" {
+		t.Errorf("stop_reason = %q, want max_tokens", got.StopReason)
 	}
 }
 

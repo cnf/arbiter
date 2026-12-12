@@ -297,6 +297,13 @@ func TestMigrationAddsRequestKindToAnExistingTable(t *testing.T) {
 	if len(rows[0].Tags) != 1 || rows[0].Tags[0] != "python" {
 		t.Fatalf("after migration tags = %v, want [python]", rows[0].Tags)
 	}
+	var stopReasonColumns int
+	if err := r.db.QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info('requests') WHERE name = 'stop_reason'`).Scan(&stopReasonColumns); err != nil {
+		t.Fatalf("check stop_reason migration: %v", err)
+	}
+	if stopReasonColumns != 1 {
+		t.Fatal("stop_reason column missing after migrating an existing requests table")
+	}
 }
 
 // TestMigrationRenamesEffortToDifficulty is the upgrade path for #79: the

@@ -187,8 +187,8 @@ func (c *LLMClassifier) fillAxisValue(sig *types.Signals, value string) {
 	switch c.axis {
 	case AxisDifficulty:
 		sig.Difficulty = value
-	case AxisCostClass:
-		sig.CostClass = value
+	case AxisWorkload:
+		sig.Workload = value
 	case AxisCapabilities:
 		sig.RequiredCapabilities = []string{value}
 	case AxisTags:

@@ -39,10 +39,10 @@ func buildRouter(rc config.RouterConfig, providers map[string]types.ProviderConf
 // wildcard); see router.PolicyCondition. A rule's target is exactly one of:
 // a named alias ("target" as a string), a literal provider/model
 // ("provider"/"model"), or a terminal refusal ("target: {stop: {error,
-// message}}") — see parseStopTarget. Both the current ("domain"/"cost_class")
-// and deprecated ("intent"/"cost_sensitivity") when-clause key spellings are
-// accepted during the deprecation window; setting both spellings of the same
-// axis on one rule is an error rather than silently picking one.
+// message}}") — see parseStopTarget. Both "domain" and its deprecated spelling
+// "intent" are accepted; setting both on one rule is an error rather than
+// silently picking one. The removed "cost_class"/"cost_sensitivity" keys are
+// rejected at config load, naming "workload".
 // "request_kind" matches types.Signals.RequestKind exactly ("title", later
 // "subagent") — not an axis, but still a legitimate rule condition.
 //

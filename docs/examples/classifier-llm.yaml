@@ -59,7 +59,7 @@ classifiers:
 
   - name: "domain-llm"
     type: "llm"
-    axis: "domain"                      # also: difficulty, cost_class, capabilities, tags
+    axis: "domain"                      # also: difficulty, workload, capabilities, tags
     only_if_unset: true                 # skip unless the heuristic left domain empty
     config:
       alias: "cheap-classifier"

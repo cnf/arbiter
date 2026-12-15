@@ -17,7 +17,7 @@ type PolicyCondition struct {
 	Domain       string
 	Difficulty   string
 	Capabilities []string // every entry must appear in signals.RequiredCapabilities
-	CostClass    string
+	Workload     string   // one of types.KnownWorkloads (or types.UnmatchedValue)
 
 	// Tags matches signals.Tags as a SUBSET requirement, exactly like
 	// Capabilities: every listed tag must be present. An unset Tags is a
@@ -29,7 +29,7 @@ type PolicyCondition struct {
 	Tags []string
 
 	// RequestKind matches types.Signals.RequestKind exactly ("title", later
-	// "subagent"). Unlike Domain/Difficulty/CostClass this is not a contested
+	// "subagent"). Unlike Domain/Difficulty/Workload this is not a contested
 	// routing axis — it carries no confidence and no force-alias can
 	// override it — but it is still a legitimate thing to route ON: a
 	// title-generation call is who's asking, not what the request is about,
@@ -71,7 +71,7 @@ func (c PolicyCondition) Matches(sig types.Signals) bool {
 	if c.Difficulty != "" && c.Difficulty != sig.Difficulty {
 		return false
 	}
-	if c.CostClass != "" && c.CostClass != sig.CostClass {
+	if c.Workload != "" && c.Workload != sig.Workload {
 		return false
 	}
 	if c.RequestKind != "" && c.RequestKind != sig.RequestKind {
@@ -127,8 +127,8 @@ func (c PolicyCondition) String() string {
 	if len(c.Tags) > 0 {
 		parts = append(parts, fmt.Sprintf("tags=%v", c.Tags))
 	}
-	if c.CostClass != "" {
-		parts = append(parts, fmt.Sprintf("cost_class=%q", c.CostClass))
+	if c.Workload != "" {
+		parts = append(parts, fmt.Sprintf("workload=%q", c.Workload))
 	}
 	if c.RequestKind != "" {
 		parts = append(parts, fmt.Sprintf("request_kind=%q", c.RequestKind))
@@ -439,5 +439,5 @@ func (pr *PolicyRouter) routeViaAlias(rule PolicyRule, req *types.NormalizedRequ
 // signalsDescription renders the signal axes routing matches on, for log
 // lines and error messages.
 func signalsDescription(sig types.Signals) string {
-	return fmt.Sprintf("domain=%q difficulty=%q capabilities=%v cost_class=%q effort=%q", sig.Domain, sig.Difficulty, sig.RequiredCapabilities, sig.CostClass, sig.ClientEffort)
+	return fmt.Sprintf("domain=%q difficulty=%q capabilities=%v workload=%q effort=%q", sig.Domain, sig.Difficulty, sig.RequiredCapabilities, sig.Workload, sig.ClientEffort)
 }

@@ -91,11 +91,7 @@ func policyRules(cfg map[string]interface{}) ([]router.PolicyRule, error) {
 			}
 			when.Domain = domain
 
-			costClass, err := stringOneOf(w, "cost_class", "cost_sensitivity")
-			if err != nil {
-				return nil, fmt.Errorf("rule %d: %w", i, err)
-			}
-			when.CostClass = costClass
+			when.Workload, _ = w["workload"].(string)
 
 			when.Difficulty, _ = w["difficulty"].(string)
 			when.Effort, _ = w["effort"].(string)
@@ -155,8 +151,8 @@ func policyRules(cfg map[string]interface{}) ([]router.PolicyRule, error) {
 	return rules, nil
 }
 
-// whenKeys are every key a `when` block may set, with the deprecated spellings
-// each of its two aliased fields accepts. A key outside this set is rejected
+// whenKeys are every key a `when` block may set, with the deprecated `intent`
+// spelling of domain. A key outside this set is rejected
 // rather than ignored: an ignored key contributes no predicate, and a rule
 // whose only key was ignored becomes a catch-all that matches everything —
 // silently, since a zero PolicyCondition is a legal wildcard. The cost of
@@ -168,7 +164,7 @@ var whenKeys = []string{
 	"effort",
 	"capabilities",
 	"tags",
-	"cost_class", "cost_sensitivity",
+	"workload",
 	"request_kind",
 	"requires_input_modalities",
 }
@@ -204,18 +200,18 @@ func rejectUnknownWhenKeys(ruleIndex int, w map[string]interface{}) error {
 // condition ("matches requests needing no capabilities") that the operator
 // wrote on purpose, and the two must not be treated alike.
 func whenSetsAnyPredicate(c router.PolicyCondition) bool {
-	return c.Domain != "" || c.Difficulty != "" || c.Effort != "" || c.CostClass != "" || c.RequestKind != "" ||
+	return c.Domain != "" || c.Difficulty != "" || c.Effort != "" || c.Workload != "" || c.RequestKind != "" ||
 		c.Capabilities != nil || c.Tags != nil || c.RequiresInputModalities != nil
 }
 
 // checkWhenValueShapes rejects a known key carrying a value of the wrong type.
-// The parser reads `domain`/`difficulty`/`effort`/`cost_class`/`request_kind` as strings and
+// The parser reads `domain`/`difficulty`/`effort`/`workload`/`request_kind` as strings and
 // `capabilities`/`requires_input_modalities` as lists, and skips anything else
 // — so `capabilities: "vision"` (a bare string where a list belongs) set no
 // predicate at all and turned the rule into a catch-all. Unknown keys are
 // caught separately by rejectUnknownWhenKeys.
 func checkWhenValueShapes(ruleIndex int, w map[string]interface{}) error {
-	for _, key := range []string{"domain", "intent", "difficulty", "effort", "cost_class", "cost_sensitivity", "request_kind"} {
+	for _, key := range []string{"domain", "intent", "difficulty", "effort", "workload", "request_kind"} {
 		if v, ok := w[key]; ok {
 			if _, isString := v.(string); !isString {
 				return fmt.Errorf("rule %d: `%s` must be a string", ruleIndex, key)

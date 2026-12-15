@@ -183,7 +183,7 @@
       "description": "One classifier.",
       "properties": {
         "axis": {
-          "description": "The label this classifier fills: domain (default for heuristic), difficulty, cost_class, capabilities or tags. Not used by decisions, whose questions each name their own.",
+          "description": "The label this classifier fills: domain (default for heuristic), difficulty, workload, capabilities or tags. Not used by decisions, whose questions each name their own.",
           "type": "string"
         },
         "config": {
@@ -290,7 +290,7 @@
       "description": "One question of a decisions classifier.",
       "properties": {
         "axis": {
-          "description": "The axis this question's answer fills: domain, difficulty, cost_class, capabilities or tags. Required.",
+          "description": "The axis this question's answer fills: domain, difficulty, workload, capabilities or tags. Required.",
           "type": "string"
         },
         "escape": {
@@ -729,14 +729,6 @@
           },
           "type": "array"
         },
-        "cost_class": {
-          "description": "Matches the cost_class axis exactly.",
-          "type": "string"
-        },
-        "cost_sensitivity": {
-          "description": "Older spelling of cost_class, still accepted.",
-          "type": "string"
-        },
         "difficulty": {
           "description": "Matches the difficulty axis exactly.",
           "type": "string"
@@ -770,6 +762,10 @@
             "type": "string"
           },
           "type": "array"
+        },
+        "workload": {
+          "description": "Matches the workload axis exactly: one-shot, interactive, extended or agentic.",
+          "type": "string"
         }
       },
       "type": "object"

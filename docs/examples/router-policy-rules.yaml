@@ -8,7 +8,7 @@
 #   target: {stop: {error, message}}   a terminal refusal (see below)
 #
 # `when` keys:
-#   domain, difficulty, cost_class, capabilities, tags   — classifier axes
+#   domain, difficulty, workload, capabilities, tags     — classifier axes
 #   request_kind    — a request's KIND ("title" or "subagent"), not an
 #                     axis: no confidence, no force-alias target, but still a
 #                     legitimate routing condition (see

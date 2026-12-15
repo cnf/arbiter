@@ -160,7 +160,7 @@
         },
         {
           "name": "axis",
-          "doc": "The label this classifier fills: domain (default for heuristic), difficulty, cost_class, capabilities or tags. Not used by decisions, whose questions each name their own.",
+          "doc": "The label this classifier fills: domain (default for heuristic), difficulty, workload, capabilities or tags. Not used by decisions, whose questions each name their own.",
           "value": {
             "kind": "string"
           }
@@ -329,7 +329,7 @@
         },
         {
           "name": "axis",
-          "doc": "The axis this question's answer fills: domain, difficulty, cost_class, capabilities or tags. Required.",
+          "doc": "The axis this question's answer fills: domain, difficulty, workload, capabilities or tags. Required.",
           "value": {
             "kind": "string"
           }
@@ -909,15 +909,8 @@
           }
         },
         {
-          "name": "cost_class",
-          "doc": "Matches the cost_class axis exactly.",
-          "value": {
-            "kind": "string"
-          }
-        },
-        {
-          "name": "cost_sensitivity",
-          "doc": "Older spelling of cost_class, still accepted.",
+          "name": "workload",
+          "doc": "Matches the workload axis exactly: one-shot, interactive, extended or agentic.",
           "value": {
             "kind": "string"
           }

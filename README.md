@@ -20,10 +20,10 @@ and a session's turn-by-turn transcript are three views onto the same store.
 Concretely, it gives you:
 
 - **Every request recorded, with the reason it was routed that way.** Each row
-  carries a one-line rationale (`policy router "policy": domain="code_generation" difficulty="" capabilities=[] cost_class="" -> alias "cheap-claude" -> claude/haiku`),
+  carries a one-line rationale (`policy router "policy": domain="code_generation" difficulty="" capabilities=[] workload="" -> alias "cheap-claude" -> claude/haiku`),
   so a routing decision never has to be guessed from the response.
 - **Routing you write in config, not in code.** Classifiers turn a request into
-  independent axes (`domain`, `difficulty`, `cost_class`, `capabilities`, `tags`); aliases
+  independent axes (`domain`, `difficulty`, `workload`, `capabilities`, `tags`); aliases
   name a target; policy rules match on the axes. Stacked conditions, not a
   bag of `if` statements.
 - **One endpoint in front of many providers.** OpenAI-shaped and Anthropic-shaped

@@ -20,7 +20,7 @@ const (
 	AxisDomain       = types.AxisDomainName
 	AxisDifficulty   = types.AxisDifficultyName
 	AxisCapabilities = types.AxisCapabilitiesName
-	AxisCostClass    = types.AxisCostClassName
+	AxisWorkload     = types.AxisWorkloadName
 	AxisTags         = types.AxisTagsName
 )
 
@@ -300,8 +300,8 @@ func (hc *HeuristicClassifier) fillAxis(sig *types.Signals, value string) {
 	switch hc.axis {
 	case AxisDifficulty:
 		sig.Difficulty = value
-	case AxisCostClass:
-		sig.CostClass = value
+	case AxisWorkload:
+		sig.Workload = value
 	case AxisCapabilities:
 		if value != "" {
 			sig.RequiredCapabilities = []string{value}
@@ -418,7 +418,7 @@ func axisScore(sig types.Signals, axis string) float64 {
 }
 
 // mergeAxisValue applies one classifier's verdict for one scalar axis
-// (Domain, Difficulty, CostClass) to the merge in progress. target points at the
+// (Domain, Difficulty, Workload) to the merge in progress. target points at the
 // merged Signals field for this axis; axisConfidence records the score that
 // won it, keyed by axis name.
 //
@@ -469,8 +469,8 @@ func axisValue(sig *types.Signals, axis string) string {
 	switch axis {
 	case AxisDifficulty:
 		return sig.Difficulty
-	case AxisCostClass:
-		return sig.CostClass
+	case AxisWorkload:
+		return sig.Workload
 	case AxisDomain:
 		return sig.Domain
 	default:
@@ -503,7 +503,7 @@ func axesAllSet(axes []string, merged *types.Signals, axisConfidence map[string]
 }
 
 // Classify merges signals from all classifiers. Each scalar axis (Domain,
-// Difficulty, CostClass) is filled by whichever sub-classifier reported the
+// Difficulty, Workload) is filled by whichever sub-classifier reported the
 // highest confidence *for that axis* — keyed per-axis, not globally, so a
 // high-confidence domain classifier can't starve a lower-confidence difficulty
 // classifier out of populating Difficulty. RequiredCapabilities and
@@ -555,7 +555,7 @@ func (mc *MergedClassifier) Classify(ctx context.Context, req *types.NormalizedR
 
 		mergeAxisValue(&merged.Domain, axisConfidence, AxisDomain, sig.Domain, axisScore(sig, AxisDomain))
 		mergeAxisValue(&merged.Difficulty, axisConfidence, AxisDifficulty, sig.Difficulty, axisScore(sig, AxisDifficulty))
-		mergeAxisValue(&merged.CostClass, axisConfidence, AxisCostClass, sig.CostClass, axisScore(sig, AxisCostClass))
+		mergeAxisValue(&merged.Workload, axisConfidence, AxisWorkload, sig.Workload, axisScore(sig, AxisWorkload))
 		for _, capability := range sig.RequiredCapabilities {
 			if !capSeen[capability] {
 				capSeen[capability] = true

@@ -104,7 +104,7 @@ func twoQuestionClassifier(client *fakeDecisionClient) *DecisionsClassifier {
 		client, map[string]types.ProviderConfig{testProvider: decisionsProvider(testProvider)},
 		[]DecisionQuestionConfig{
 			{Name: "domain", Axis: AxisDomain, Type: types.DecisionChoice, Labels: domainLabels(), Escape: "none"},
-			{Name: "cost_class", Axis: AxisCostClass, Type: types.DecisionChoice, Labels: []types.Label{{Name: "budget"}, {Name: "quality_first"}}},
+			{Name: "workload", Axis: AxisWorkload, Type: types.DecisionChoice, Labels: []types.Label{{Name: "one-shot"}, {Name: "agentic"}}},
 		},
 		NewHeuristicClassifier("fb", AxisDomain, nil), 5*time.Second,
 	)
@@ -315,8 +315,8 @@ func TestDecisionsClassifierOtherIsNotEscapeWhenEscapeConfigured(t *testing.T) {
 func TestDecisionsClassifierAsksEveryQuestionInOneCall(t *testing.T) {
 	client := &fakeDecisionClient{responses: map[string]*types.DecisionResponse{
 		testProvider: decisionReply(map[string]types.DecisionAnswer{
-			"domain":     choice("code_generation", 0.98, nil),
-			"cost_class": choice("budget", 0.61, nil),
+			"domain":   choice("code_generation", 0.98, nil),
+			"workload": choice("one-shot", 0.61, nil),
 		}),
 	}}
 	c := twoQuestionClassifier(client)
@@ -331,15 +331,15 @@ func TestDecisionsClassifierAsksEveryQuestionInOneCall(t *testing.T) {
 	if got := len(client.requests[0].Questions); got != 2 {
 		t.Fatalf("questions sent = %d, want 2", got)
 	}
-	if sig.Domain != "code_generation" || sig.CostClass != "budget" {
-		t.Fatalf("axes = (%q, %q), want (code_generation, budget)", sig.Domain, sig.CostClass)
+	if sig.Domain != "code_generation" || sig.Workload != "one-shot" {
+		t.Fatalf("axes = (%q, %q), want (code_generation, one-shot)", sig.Domain, sig.Workload)
 	}
 	// The whole point of AxisConfidence: one call, two different confidences.
-	if sig.AxisConfidence[AxisDomain] != 0.98 || sig.AxisConfidence[AxisCostClass] != 0.61 {
-		t.Fatalf("AxisConfidence = %v, want domain 0.98 and cost_class 0.61", sig.AxisConfidence)
+	if sig.AxisConfidence[AxisDomain] != 0.98 || sig.AxisConfidence[AxisWorkload] != 0.61 {
+		t.Fatalf("AxisConfidence = %v, want domain 0.98 and workload 0.61", sig.AxisConfidence)
 	}
 	// Overall Confidence is the most certain thing the call concluded — not the
-	// cost_class verdict's 0.61, and not a fabricated 1.0.
+	// workload verdict's 0.61, and not a fabricated 1.0.
 	if sig.Confidence != 0.98 {
 		t.Fatalf("Confidence = %v, want the highest per-axis value 0.98", sig.Confidence)
 	}
@@ -363,13 +363,13 @@ func TestDecisionsClassifierPartialAnswerKeepsAnsweredAxes(t *testing.T) {
 	if sig.Domain != "code_generation" {
 		t.Fatalf("Domain = %q, want the answered axis kept", sig.Domain)
 	}
-	if sig.CostClass != "" {
-		t.Fatalf("CostClass = %q, want empty (unanswered, not fabricated)", sig.CostClass)
+	if sig.Workload != "" {
+		t.Fatalf("Workload = %q, want empty (unanswered, not fabricated)", sig.Workload)
 	}
 	if sig.ClassifierCalls[0].Error == "" {
 		t.Fatal("a dropped question was not recorded on the call")
 	}
-	if !strings.Contains(sig.ClassifierCalls[0].Error, "cost_class") {
+	if !strings.Contains(sig.ClassifierCalls[0].Error, "workload") {
 		t.Fatalf("the dropped question is not named: %q", sig.ClassifierCalls[0].Error)
 	}
 }
@@ -433,8 +433,8 @@ func TestDecisionsClassifierUpstreamErrorFallsBack(t *testing.T) {
 func TestDecisionsClassifierVerdictNamesEveryAxisAndProbability(t *testing.T) {
 	client := &fakeDecisionClient{responses: map[string]*types.DecisionResponse{
 		testProvider: decisionReply(map[string]types.DecisionAnswer{
-			"domain":     choice("code_generation", 0.92, nil),
-			"cost_class": choice("budget", 0.61, nil),
+			"domain":   choice("code_generation", 0.92, nil),
+			"workload": choice("one-shot", 0.61, nil),
 		}),
 	}}
 	c := twoQuestionClassifier(client)
@@ -444,7 +444,7 @@ func TestDecisionsClassifierVerdictNamesEveryAxisAndProbability(t *testing.T) {
 		t.Fatalf("Classify: %v", err)
 	}
 	verdict := sig.ClassifierCalls[0].Verdict
-	for _, want := range []string{"domain=", "code_generation", "0.92", "cost_class=", "budget", "0.61"} {
+	for _, want := range []string{"domain=", "code_generation", "0.92", "workload=", "one-shot", "0.61"} {
 		if !strings.Contains(verdict, want) {
 			t.Fatalf("Verdict %q does not mention %q", verdict, want)
 		}
@@ -475,8 +475,8 @@ func TestDecisionsClassifierEscapeIsNamedInTheRationale(t *testing.T) {
 func TestDecisionsClassifierPromptIsStable(t *testing.T) {
 	client := &fakeDecisionClient{responses: map[string]*types.DecisionResponse{
 		testProvider: decisionReply(map[string]types.DecisionAnswer{
-			"domain":     choice("chat", 0.6, nil),
-			"cost_class": choice("budget", 0.6, nil),
+			"domain":   choice("chat", 0.6, nil),
+			"workload": choice("one-shot", 0.6, nil),
 		}),
 	}}
 	c := twoQuestionClassifier(client)
@@ -499,14 +499,14 @@ func TestDecisionsClassifierPromptIsStable(t *testing.T) {
 }
 
 // newTestNoulClassifier builds a one-question "noul" classifier targeting the
-// cost_class axis with value "budget" — the shape a real config declares.
+// workload axis with value "one-shot" — the shape a real config declares.
 func newTestNoulClassifier(client *fakeDecisionClient) *DecisionsClassifier {
 	return NewDecisionsClassifier(
-		"budget-noul", decisionsResolver("jev", testProvider), &Target{Alias: "jev"},
+		"one-shot-noul", decisionsResolver("jev", testProvider), &Target{Alias: "jev"},
 		client, map[string]types.ProviderConfig{testProvider: decisionsProvider(testProvider)},
 		[]DecisionQuestionConfig{{
-			Name: "is_budget", Axis: AxisCostClass, Type: types.DecisionNoul,
-			Value: "budget", Instructions: "Is this a cost-sensitive request?",
+			Name: "is_one_shot", Axis: AxisWorkload, Type: types.DecisionNoul,
+			Value: "one-shot", Instructions: "Can this be answered in a single reply?",
 		}},
 		NewHeuristicClassifier("fb", AxisDomain, nil), 5*time.Second,
 	)
@@ -518,7 +518,7 @@ func newTestNoulClassifier(client *fakeDecisionClient) *DecisionsClassifier {
 // no confidence field of its own.
 func TestDecisionsClassifierNoulYesFillsAxisWithConfiguredValue(t *testing.T) {
 	client := &fakeDecisionClient{responses: map[string]*types.DecisionResponse{
-		testProvider: decisionReply(map[string]types.DecisionAnswer{"is_budget": noulAnswer(0.83)}),
+		testProvider: decisionReply(map[string]types.DecisionAnswer{"is_one_shot": noulAnswer(0.83)}),
 	}}
 	c := newTestNoulClassifier(client)
 
@@ -526,11 +526,11 @@ func TestDecisionsClassifierNoulYesFillsAxisWithConfiguredValue(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Classify: %v", err)
 	}
-	if sig.CostClass != "budget" {
-		t.Fatalf("CostClass = %q, want budget (the question's configured value)", sig.CostClass)
+	if sig.Workload != "one-shot" {
+		t.Fatalf("Workload = %q, want one-shot (the question's configured value)", sig.Workload)
 	}
-	if got := sig.AxisConfidence[AxisCostClass]; got != 0.83 {
-		t.Fatalf("AxisConfidence[cost_class] = %v, want 0.83 (max(p, 1-p) with p=0.83)", got)
+	if got := sig.AxisConfidence[AxisWorkload]; got != 0.83 {
+		t.Fatalf("AxisConfidence[workload] = %v, want 0.83 (max(p, 1-p) with p=0.83)", got)
 	}
 }
 
@@ -540,7 +540,7 @@ func TestDecisionsClassifierNoulYesFillsAxisWithConfiguredValue(t *testing.T) {
 // (or the fallback) must still get to fill the axis.
 func TestDecisionsClassifierNoulNoLeavesAxisUnset(t *testing.T) {
 	client := &fakeDecisionClient{responses: map[string]*types.DecisionResponse{
-		testProvider: decisionReply(map[string]types.DecisionAnswer{"is_budget": noulAnswer(0.2)}),
+		testProvider: decisionReply(map[string]types.DecisionAnswer{"is_one_shot": noulAnswer(0.2)}),
 	}}
 	c := newTestNoulClassifier(client)
 
@@ -548,13 +548,13 @@ func TestDecisionsClassifierNoulNoLeavesAxisUnset(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Classify: %v", err)
 	}
-	if sig.CostClass != "" {
-		t.Fatalf("CostClass = %q, want empty (a noul \"no\" must not fill the axis, unlike a choice escape)", sig.CostClass)
+	if sig.Workload != "" {
+		t.Fatalf("Workload = %q, want empty (a noul \"no\" must not fill the axis, unlike a choice escape)", sig.Workload)
 	}
 	// Still a recorded, successful call with a derived confidence: a
 	// confident "no" is a real judgement, and max(p, 1-p) = max(0.2, 0.8).
-	if got := sig.AxisConfidence[AxisCostClass]; got != 0.8 {
-		t.Fatalf("AxisConfidence[cost_class] = %v, want 0.8 (max(p, 1-p) with p=0.2)", got)
+	if got := sig.AxisConfidence[AxisWorkload]; got != 0.8 {
+		t.Fatalf("AxisConfidence[workload] = %v, want 0.8 (max(p, 1-p) with p=0.2)", got)
 	}
 	if len(sig.ClassifierCalls) != 1 || sig.ClassifierCalls[0].Error != "" {
 		t.Fatalf("a noul \"no\" was recorded as a failure: %+v", sig.ClassifierCalls)
@@ -566,18 +566,18 @@ func TestDecisionsClassifierNoulNoLeavesAxisUnset(t *testing.T) {
 // sentinel-filled.
 func TestDecisionsClassifierNoulNoLetsLaterClassifierFillAxis(t *testing.T) {
 	client := &fakeDecisionClient{responses: map[string]*types.DecisionResponse{
-		testProvider: decisionReply(map[string]types.DecisionAnswer{"is_budget": noulAnswer(0.1)}),
+		testProvider: decisionReply(map[string]types.DecisionAnswer{"is_one_shot": noulAnswer(0.1)}),
 	}}
 	noul := newTestNoulClassifier(client)
-	heuristic := NewHeuristicClassifier("cc-heuristic", AxisCostClass, map[string][]string{"quality_first": {"refactor"}})
+	heuristic := NewHeuristicClassifier("cc-heuristic", AxisWorkload, map[string][]string{"agentic": {"refactor"}})
 	merged := NewMergedClassifier("merged", []Classifier{noul, heuristic})
 
 	sig, err := merged.Classify(context.Background(), testRequest())
 	if err != nil {
 		t.Fatalf("Classify: %v", err)
 	}
-	if sig.CostClass != "quality_first" {
-		t.Fatalf("CostClass = %q, want quality_first (the heuristic's answer, not blocked by the noul's \"no\")", sig.CostClass)
+	if sig.Workload != "agentic" {
+		t.Fatalf("Workload = %q, want agentic (the heuristic's answer, not blocked by the noul's \"no\")", sig.Workload)
 	}
 }
 
@@ -586,7 +586,7 @@ func TestDecisionsClassifierNoulNoLetsLaterClassifierFillAxis(t *testing.T) {
 // never offered options at all).
 func TestDecisionsClassifierNoulNoIsNamedDistinctlyInTheRationale(t *testing.T) {
 	client := &fakeDecisionClient{responses: map[string]*types.DecisionResponse{
-		testProvider: decisionReply(map[string]types.DecisionAnswer{"is_budget": noulAnswer(0.3)}),
+		testProvider: decisionReply(map[string]types.DecisionAnswer{"is_one_shot": noulAnswer(0.3)}),
 	}}
 	c := newTestNoulClassifier(client)
 
@@ -595,7 +595,7 @@ func TestDecisionsClassifierNoulNoIsNamedDistinctlyInTheRationale(t *testing.T) 
 		t.Fatalf("Classify: %v", err)
 	}
 	verdict := sig.ClassifierCalls[0].Verdict
-	if !strings.Contains(verdict, "cost_class=no") {
+	if !strings.Contains(verdict, "workload=no") {
 		t.Fatalf("verdict %q does not render the noul no-answer distinctly", verdict)
 	}
 	if strings.Contains(verdict, "none of the options fit") {
@@ -607,16 +607,16 @@ func TestDecisionsClassifierNoulNoIsNamedDistinctlyInTheRationale(t *testing.T) 
 // bare yes/no question answered from Instructions alone.
 func TestDecisionsClassifierNoulSendsNoCriteria(t *testing.T) {
 	client := &fakeDecisionClient{responses: map[string]*types.DecisionResponse{
-		testProvider: decisionReply(map[string]types.DecisionAnswer{"is_budget": noulAnswer(0.9)}),
+		testProvider: decisionReply(map[string]types.DecisionAnswer{"is_one_shot": noulAnswer(0.9)}),
 	}}
 	c := newTestNoulClassifier(client)
 
 	if _, err := c.Classify(context.Background(), testRequest()); err != nil {
 		t.Fatalf("Classify: %v", err)
 	}
-	q, ok := client.requests[0].Questions["is_budget"]
+	q, ok := client.requests[0].Questions["is_one_shot"]
 	if !ok {
-		t.Fatal("no question named is_budget was sent")
+		t.Fatal("no question named is_one_shot was sent")
 	}
 	if q.Type != types.DecisionNoul {
 		t.Fatalf("question type = %q, want noul", q.Type)
@@ -624,7 +624,7 @@ func TestDecisionsClassifierNoulSendsNoCriteria(t *testing.T) {
 	if q.Criteria != nil {
 		t.Fatalf("Criteria = %v, want nil (noul is unused by criteria)", q.Criteria)
 	}
-	if q.Instructions != "Is this a cost-sensitive request?" {
+	if q.Instructions != "Can this be answered in a single reply?" {
 		t.Fatalf("Instructions = %q, lost in the wire request", q.Instructions)
 	}
 }

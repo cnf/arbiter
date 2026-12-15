@@ -33,7 +33,7 @@ providers:
       - "llama2"
 
 # Each classifier fills exactly one axis of the routing signals, declared via
-# `axis` (domain | difficulty | cost_class | capabilities | tags). Several instances of
+# `axis` (domain | difficulty | workload | capabilities | tags). Several instances of
 # the same "heuristic" type run side by side and are merged per axis, so a
 # high-confidence domain match can't starve the difficulty axis. `axis` may be
 # omitted on a "heuristic" classifier (defaults to domain, matching older
@@ -425,9 +425,11 @@ routers:
 # router so unmatched requests fall through to a default instead of failing.
 # A rule's target is either `target:` (an alias name) or `provider:`/`model:`
 # (a literal provider/model) — not both. `when` keys are domain, difficulty,
-# effort, cost_class, capabilities, and request_kind; the deprecated spellings
-# `intent` and `cost_sensitivity` are still accepted (but not alongside their
-# replacement on the same rule). The axis spelling `effort` was renamed to
+# effort, workload, capabilities, tags and request_kind; the deprecated spelling
+# `intent` is still accepted (but not alongside `domain` on the same rule).
+# `workload` takes one-shot | interactive | extended | agentic. The removed
+# `cost_class`/`cost_sensitivity` key fails the load (see docs/routing.md
+# §"Workload"). The axis spelling `effort` was renamed to
 # `difficulty` in phase 1 of #79, but `effort` is a valid `when` key again as of
 # phase 2 — it now matches the reasoning-effort knob the CLIENT sent, verbatim,
 # so it is a request fact rather than an axis. Both wire spellings are read:
@@ -449,7 +451,7 @@ routers:
 #          target: "free-search"
 #        - when: { capabilities: ["vision"] }
 #          provider: "gpt4"
-#        - when: { cost_class: "budget" }
+#        - when: { workload: "one-shot" }
 #          provider: "local"
 #        - when: { request_kind: "title" }
 #          target: "cheap-claude"

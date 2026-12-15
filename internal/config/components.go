@@ -119,7 +119,7 @@ type DecisionQuestionOptions struct {
 	// yes fills value) or score (a position on the ordered levels).
 	Type string `yaml:"type,omitempty"`
 	// The axis this question's answer fills: domain, difficulty,
-	// cost_class, capabilities or tags. Required.
+	// workload, capabilities or tags. Required.
 	Axis string `yaml:"axis,omitempty"`
 	// choice only: the labels to choose from, as a list of names or a map
 	// of name -> description.
@@ -186,10 +186,9 @@ type PolicyWhenOptions struct {
 	Capabilities []string `yaml:"capabilities,omitempty"`
 	// Every listed tag must be on the request.
 	Tags []string `yaml:"tags,omitempty"`
-	// Matches the cost_class axis exactly.
-	CostClass string `yaml:"cost_class,omitempty"`
-	// Older spelling of cost_class, still accepted.
-	CostSensitivity string `yaml:"cost_sensitivity,omitempty"`
+	// Matches the workload axis exactly: one-shot, interactive, extended
+	// or agentic.
+	Workload string `yaml:"workload,omitempty"`
 	// Matches the request kind exactly (for example "title").
 	RequestKind string `yaml:"request_kind,omitempty"`
 	// The rule's target must accept every listed input (text, image,

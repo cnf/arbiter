@@ -92,12 +92,12 @@ func TestPolicyRulesRejectsBothDomainSpellingsSet(t *testing.T) {
 	}
 }
 
-func TestPolicyRulesAcceptsDeprecatedCostSensitivitySpelling(t *testing.T) {
+func TestPolicyRulesParsesWorkload(t *testing.T) {
 	cfg := map[string]interface{}{
 		"rules": []interface{}{
 			map[string]interface{}{
 				"provider": "claude",
-				"when":     map[string]interface{}{"cost_sensitivity": "budget"},
+				"when":     map[string]interface{}{"workload": "agentic"},
 			},
 		},
 	}
@@ -105,22 +105,8 @@ func TestPolicyRulesAcceptsDeprecatedCostSensitivitySpelling(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if rules[0].When.CostClass != "budget" {
-		t.Fatalf("When.CostClass = %q, want budget (from deprecated 'cost_sensitivity' key)", rules[0].When.CostClass)
-	}
-}
-
-func TestPolicyRulesRejectsBothCostClassSpellingsSet(t *testing.T) {
-	cfg := map[string]interface{}{
-		"rules": []interface{}{
-			map[string]interface{}{
-				"provider": "claude",
-				"when":     map[string]interface{}{"cost_class": "budget", "cost_sensitivity": "quality_first"},
-			},
-		},
-	}
-	if _, err := policyRules(cfg); err == nil {
-		t.Fatal("expected an error: both 'cost_class' and 'cost_sensitivity' set on the same rule")
+	if rules[0].When.Workload != "agentic" {
+		t.Fatalf("When.Workload = %q, want agentic", rules[0].When.Workload)
 	}
 }
 

@@ -624,6 +624,31 @@ rules:
     provider: "text-model"
 ```
 
+## Workload
+
+`workload` is a contested axis like `domain`: classifiers fill it, the
+highest-confidence answer wins, an escape verdict fills it with `unmatched`,
+and a force alias may set it. Unlike `domain`, its vocabulary is **closed** —
+`one-shot`, `interactive`, `extended`, `agentic` — and any other value a
+classifier, force alias or `when:` rule names fails the load.
+
+```yaml
+- when: { workload: "agentic" }
+  target: "long-runner"
+```
+
+### `cost_class` is removed
+
+`workload` replaces `cost_class`.
+
+- A classifier with `axis: cost_class`, or a decisions question on that axis,
+  is ignored with a warning on startup and on every reload (a decisions
+  classifier left with no questions is ignored too). So is a force alias's
+  `cost_class` key.
+- A policy rule with `cost_class` (or `cost_sensitivity`) in its `when` **fails
+  the load**, naming `workload`: dropping only that condition would widen the
+  rule to traffic it never matched.
+
 ## Routing on freeform tags
 
 `tags` is the one axis Arbiter assigns **no meaning** to. Classifiers declare
@@ -635,7 +660,7 @@ rule matches them by set membership:
   target: "py-strong"
 ```
 
-Like `capabilities` (and unlike `domain`/`difficulty`/`cost_class`), tags are
+Like `capabilities` (and unlike `domain`/`difficulty`/`workload`), tags are
 **additive**: several classifiers may each contribute tags and the results
 union; there is no confidence contest and no `unmatched` sentinel. A tag rule
 requires **every** listed tag to be present (a subset requirement), and an
@@ -805,7 +830,7 @@ axis — they would race for it with nothing to break the tie. The additive
 questions may each add a value to them.
 
 Because one call answers several axes, a single "how sure was this classifier"
-number would be a lie: a 0.98 domain pick would carry a 0.61 cost_class verdict
+number would be a lie: a 0.98 domain pick would carry a 0.61 workload verdict
 at 0.98 and beat a legitimate classifier on that axis. So a decisions classifier
 reports **per-axis confidence** (`Signals.AxisConfidence`), and the merge picks
 each axis's winner on that axis's own number. `Signals.Confidence` stays the
@@ -816,7 +841,7 @@ question is dropped (and recorded on the call's row) while the axes that were
 answered stand, since each axis is resolved independently.
 
 Three primitives are built: `choice` (pick one of several labels, shown above
-for `domain` and `cost_class`), `noul` (a bare yes/no), and `score` (a
+for `domain` and `workload`), `noul` (a bare yes/no), and `score` (a
 fractional position on an ordered rubric). A `noul` question declares `value`
 instead of `labels`: answering "yes" (probability > 0.5) applies that value to
 the axis; answering "no" applies nothing and leaves the axis exactly as it
@@ -881,7 +906,7 @@ same question is exactly the escalation a failed decision call wants.
 
 **The stored rationale names every axis with its probability**, not just the
 winner: `decisions classifier answered domain="code_generation" (0.92),
-cost_class="budget" (0.61)`. The probability is the entire reason for using a
+workload="agentic" (0.61)`. The probability is the entire reason for using a
 decision model, and it is what makes a low-confidence verdict readable as
 *uncertain* rather than simply wrong. An escape verdict is named explicitly
 (`domain="none of the options fit"`) rather than rendering as an empty string,

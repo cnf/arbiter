@@ -46,6 +46,7 @@ func main() {
 	}
 
 	logger := logging.NewStdoutLogger(cfg.Logging.Level)
+	cfg.LogDeprecations(*configPath)
 	revision, modified, buildTime := buildVersion()
 	slog.Info("Arbiter version", "revision", revision, "modified", modified, "build_time", buildTime)
 	slog.Info("Arbiter starting", "config", *configPath, "port", *port)

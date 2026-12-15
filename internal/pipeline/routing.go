@@ -287,8 +287,8 @@ func (p *Pipeline) applyForceAlias(req *types.NormalizedRequest, sig types.Signa
 			sig.Domain = values[0]
 		case classifier.AxisDifficulty:
 			sig.Difficulty = values[0]
-		case classifier.AxisCostClass, "cost_sensitivity":
-			sig.CostClass = values[0]
+		case classifier.AxisWorkload:
+			sig.Workload = values[0]
 		case classifier.AxisCapabilities:
 			sig.RequiredCapabilities = append([]string{}, values...)
 		case classifier.AxisTags:

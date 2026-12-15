@@ -109,10 +109,10 @@ classifiers:`+domainHeuristic+`
           axis: "domain"
           type: "choice"
           labels: { code_generation: "wants code", chat: "small talk" }
-        cost_class:
-          axis: "cost_class"
+        workload:
+          axis: "workload"
           type: "choice"
-          labels: { budget: "cheap is fine", quality_first: "spend for quality" }
+          labels: { one-shot: "one reply answers it", agentic: "a multi-step tool-using task" }
       fallback: "domain-heuristic"
 `); err != nil {
 		t.Fatalf("Load: %v", err)
@@ -248,16 +248,16 @@ classifiers:`+domainHeuristic+`
 func TestDecisionsClassifierLoadsNoulQuestion(t *testing.T) {
 	if err := loadConfig(t, decisionsBase+`
 classifiers:`+domainHeuristic+`
-  - name: "budget-decisions"
+  - name: "workload-decisions"
     type: "decisions"
     config:
       alias: "jev"
       questions:
-        is_budget:
-          axis: "cost_class"
+        is_one_shot:
+          axis: "workload"
           type: "noul"
-          value: "budget"
-          instructions: "Is this a cost-sensitive request?"
+          value: "one-shot"
+          instructions: "Can this be answered in a single reply?"
       fallback: "domain-heuristic"
 `); err != nil {
 		t.Fatalf("Load: %v", err)
@@ -267,13 +267,13 @@ classifiers:`+domainHeuristic+`
 func TestDecisionsClassifierRejectsNoulWithoutValue(t *testing.T) {
 	err := loadConfig(t, decisionsBase+`
 classifiers:`+domainHeuristic+`
-  - name: "budget-decisions"
+  - name: "workload-decisions"
     type: "decisions"
     config:
       alias: "jev"
       questions:
-        is_budget:
-          axis: "cost_class"
+        is_one_shot:
+          axis: "workload"
           type: "noul"
       fallback: "domain-heuristic"
 `)
@@ -285,16 +285,16 @@ classifiers:`+domainHeuristic+`
 func TestDecisionsClassifierRejectsNoulWithLabels(t *testing.T) {
 	err := loadConfig(t, decisionsBase+`
 classifiers:`+domainHeuristic+`
-  - name: "budget-decisions"
+  - name: "workload-decisions"
     type: "decisions"
     config:
       alias: "jev"
       questions:
-        is_budget:
-          axis: "cost_class"
+        is_one_shot:
+          axis: "workload"
           type: "noul"
-          value: "budget"
-          labels: ["budget", "quality_first"]
+          value: "one-shot"
+          labels: ["one-shot", "agentic"]
       fallback: "domain-heuristic"
 `)
 	if err == nil || !strings.Contains(err.Error(), `"labels" is not valid for type "noul"`) {
@@ -305,15 +305,15 @@ classifiers:`+domainHeuristic+`
 func TestDecisionsClassifierRejectsNoulWithEscape(t *testing.T) {
 	err := loadConfig(t, decisionsBase+`
 classifiers:`+domainHeuristic+`
-  - name: "budget-decisions"
+  - name: "workload-decisions"
     type: "decisions"
     config:
       alias: "jev"
       questions:
-        is_budget:
-          axis: "cost_class"
+        is_one_shot:
+          axis: "workload"
           type: "noul"
-          value: "budget"
+          value: "one-shot"
           escape: "none"
       fallback: "domain-heuristic"
 `)
@@ -351,13 +351,13 @@ classifiers:`+domainHeuristic+`
 func TestDecisionsClassifierRejectsNoulWithReservedUnmatchedValue(t *testing.T) {
 	err := loadConfig(t, decisionsBase+`
 classifiers:`+domainHeuristic+`
-  - name: "budget-decisions"
+  - name: "workload-decisions"
     type: "decisions"
     config:
       alias: "jev"
       questions:
-        is_budget:
-          axis: "cost_class"
+        is_one_shot:
+          axis: "workload"
           type: "noul"
           value: "unmatched"
       fallback: "domain-heuristic"

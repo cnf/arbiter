@@ -51,7 +51,7 @@ type Signals struct {
 	Difficulty           string   // "easy", "medium", "hard"
 	RequiredCapabilities []string // "vision", "tool_use", "long_context"
 	EstimatedTokens      int
-	CostClass            string  // "free_only", "budget", "quality_first"
+	Workload             string  // one of KnownWorkloads: "one-shot", "interactive", "extended", "agentic"
 	Confidence           float64 // 0.0-1.0
 
 	// Tags is a freeform, operator-owned label set: arbitrary strings
@@ -80,7 +80,7 @@ type Signals struct {
 	// "title" for a client's title-generation call, and later "subagent" for
 	// a delegated worker's own traffic.
 	//
-	// It is deliberately NOT an axis. Domain/Difficulty/CostClass are *routing*
+	// It is deliberately NOT an axis. Domain/Difficulty/Workload are *routing*
 	// inputs — they are contested in the merge by confidence and a force-alias
 	// may override them — whereas a request's kind is a fact about the request
 	// that routing does not consume. So it carries no confidence, is not in
@@ -116,9 +116,9 @@ type Signals struct {
 	//
 	// Confidence above stays the "how sure was this classifier overall" number,
 	// which is exact for a one-axis classifier and a lie for a multi-axis one:
-	// a decision-model call answering domain at 0.98 and cost_class at 0.61 has
+	// a decision-model call answering domain at 0.98 and workload at 0.61 has
 	// no single honest value, and reporting 0.98 for both would let the
-	// cost_class verdict beat a legitimate 0.70 classifier on that axis.
+	// workload verdict beat a legitimate 0.70 classifier on that axis.
 	//
 	// MergedClassifier keys its per-axis pick on this when present, falling back
 	// to Confidence when absent — so every existing classifier (which leaves
@@ -176,7 +176,7 @@ type ClassifierCallInfo struct {
 	// Per-call, not the merged Signals: a classifier row describes one upstream
 	// call, and the merged value mixes in whatever other classifiers concluded.
 	// Without this a multi-axis decisions call recorded only its domain, so
-	// cost_class and difficulty were visible in the rationale text but empty as
+	// workload and difficulty were visible in the rationale text but empty as
 	// fields — stored, and unqueryable.
 	Axes map[string]string
 
@@ -220,10 +220,51 @@ var KnownCapabilities = []string{CapToolUse, CapAttachment, CapLongContext}
 const (
 	AxisDomainName       = "domain"
 	AxisDifficultyName   = "difficulty"
-	AxisCostClassName    = "cost_class"
+	AxisWorkloadName     = "workload"
 	AxisCapabilitiesName = "capabilities"
 	AxisTagsName         = "tags"
 )
+
+// RemovedCostClassAxis and RemovedCostSensitivityAxis are the spellings of
+// the retired cost_class axis. They are NOT in KnownAxes: nothing fills or
+// matches them any more. A classifier, decisions question or force key that
+// uses them is dropped with a warning so the config still loads; a policy
+// rule that uses them fails load, since dropping just the predicate would
+// widen the rule to traffic it never matched.
+const (
+	RemovedCostClassAxis       = "cost_class"
+	RemovedCostSensitivityAxis = "cost_sensitivity"
+)
+
+// IsRemovedCostClassAxis reports whether name spells the retired cost_class axis.
+func IsRemovedCostClassAxis(name string) bool {
+	return name == RemovedCostClassAxis || name == RemovedCostSensitivityAxis
+}
+
+// Workload values. Unlike domain/difficulty, the workload axis is a CLOSED
+// vocabulary: config validation rejects any other value a classifier,
+// force-alias or `when:` rule names (UnmatchedValue aside, which an escape
+// verdict fills it with like any contested axis).
+const (
+	WorkloadOneShot     = "one-shot"
+	WorkloadInteractive = "interactive"
+	WorkloadExtended    = "extended"
+	WorkloadAgentic     = "agentic"
+)
+
+// KnownWorkloads lists the workload values, in the order an error message
+// should list them.
+var KnownWorkloads = []string{WorkloadOneShot, WorkloadInteractive, WorkloadExtended, WorkloadAgentic}
+
+// IsKnownWorkload reports whether v is one of KnownWorkloads.
+func IsKnownWorkload(v string) bool {
+	for _, w := range KnownWorkloads {
+		if w == v {
+			return true
+		}
+	}
+	return false
+}
 
 // KnownAxes lists the axis names a force-alias may target. Keys are the
 // canonical (current) names; the config layer also accepts the deprecated
@@ -234,10 +275,10 @@ const (
 // entry is accepted as a classifier `axis:`, as a force-alias `force:` key,
 // and (via policybuild's whenKeys) as a `when:` key. AxisTagsName is additive
 // like capabilities rather than contested like domain — see Signals.Tags.
-var KnownAxes = []string{AxisDomainName, AxisDifficultyName, AxisCostClassName, AxisCapabilitiesName, AxisTagsName}
+var KnownAxes = []string{AxisDomainName, AxisDifficultyName, AxisWorkloadName, AxisCapabilitiesName, AxisTagsName}
 
 // AdditiveAxes names the axes whose values UNION rather than contest. A
-// contested axis (domain/difficulty/cost_class) holds one winner chosen by
+// contested axis (domain/difficulty/workload) holds one winner chosen by
 // confidence and a force-alias override; an additive axis is a set that every
 // contributor adds to, with no confidence contest and no `unmatched` sentinel
 // (see Signals.Tags and UnmatchedValue's doc).
@@ -260,7 +301,7 @@ func IsAdditiveAxis(name string) bool {
 }
 
 // UnmatchedValue is the reserved sentinel a scalar axis (domain, difficulty,
-// cost_class) is filled with when a model-backed classifier reaches its
+// workload) is filled with when a model-backed classifier reaches its
 // escape verdict — the configured `escape:` label, or the auto-added
 // `other` when a decisions classifier declares none. Before this existed,
 // an escape verdict filled no axis at all: no `when:` rule could match it,

@@ -72,7 +72,7 @@ providers:
 classifiers:
   - name: "domain"
     type: "heuristic"
-    axis: "domain"                     # domain | difficulty | cost_class | capabilities | tags
+    axis: "domain"                     # domain | difficulty | workload | capabilities | tags
     config:
       keywords: { code_generation: ["write", "refactor"] }
   - name: "difficulty"

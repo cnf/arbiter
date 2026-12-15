@@ -130,6 +130,7 @@ func reload(ctx context.Context, path string, handler *arbiterhttp.Handler, logg
 	}
 	configureQuota(quotas, cfg)
 	slog.Info("config reloaded", "config", path, "providers", len(cfg.Providers), "models", len(models))
+	cfg.LogDeprecations(path)
 	return nil
 }
 

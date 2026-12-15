@@ -79,15 +79,19 @@ classifiers:
             none: "none of the other categories apply."
           escape: "none"                  # sent under its own name; no `other` added
           instructions: "Pick the category that best describes the request."
-        cost_class:
-          axis: "cost_class"
+        workload:
+          axis: "workload"
           type: "score"                   # ordered rubric, no labels/value
           levels:                         # low -> high; order IS the data
-            - name: "budget"
-              description: "a cheap model is fine."
-            - name: "quality_first"
-              description: "spend more for a better answer."
-          instructions: "How much is this request worth spending on?"
+            - name: "one-shot"
+              description: "one reply answers it."
+            - name: "interactive"
+              description: "a short back-and-forth."
+            - name: "extended"
+              description: "a long session on one task."
+            - name: "agentic"
+              description: "a multi-step, tool-driven task."
+          instructions: "How long-running is this request?"
         is_urgent:
           axis: "difficulty"
           type: "noul"                    # bare yes/no, no labels

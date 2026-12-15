@@ -791,6 +791,8 @@ neither a row nor stored content; there is nothing to show.)
 Classifier note: `axis` is optional on a `heuristic` classifier (defaults to
 `domain`, as before this field existed). The legacy `capability_detector` type
 always fills `capabilities` and rejects an explicit `axis`. In a policy rule's
-`when` clause the older key spellings `intent` (for `domain`) and
-`cost_sensitivity` (for `cost_class`) are still accepted, but setting a key and
-its replacement on the same rule is an error rather than a silent pick.
+`when` clause the older spelling `intent` (for `domain`) is still accepted, but
+setting both on the same rule is an error rather than a silent pick. The
+removed `cost_class` axis (and its spelling `cost_sensitivity`) fails the load
+in a `when` clause; on a classifier or force alias it is ignored with a
+warning — see docs/routing.md §"Workload".

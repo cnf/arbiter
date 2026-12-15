@@ -99,7 +99,7 @@ a button, not a label. */}}
     <span class="dot {{.Dot}}"></span>
     <span class="main">
       {{if .UserPreview}}<span class="u-preview">» {{.UserPreview}}</span>{{end}}
-      {{if .RequestKind}}<span class="badge kind">{{.RequestKind}}</span>{{else}}<span class="badge">{{.Badge}}</span>{{end}}{{if .ReasoningNote}}<span class="badge shaped" title="{{.ReasoningNote}}">reasoning changed</span>{{end}}<span class="summary">{{.Summary}}</span>
+      <span class="badge-line">{{if .RequestKind}}<span class="badge kind">{{.RequestKind}}</span>{{else}}<span class="badge">{{.Badge}}</span>{{end}}{{if .ReasoningShaped}} <span class="hc shaped-glyph" tabindex="0" aria-label="reasoning changed by a rule">↯<span class="hc-body" role="tooltip"><span class="hc-k">reasoning changed</span>{{.ReasoningNote}}</span></span>{{end}}</span><span class="summary">{{.Summary}}</span>
     </span>
     <span class="side"><span>{{cost .CostUSD .RealCostUSD}}</span><span>{{dur .LatencyMs}}</span></span>
   </div>

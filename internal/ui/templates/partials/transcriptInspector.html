@@ -69,8 +69,22 @@ trip (transcript.js moves the full text into the content modal). */}}
   </div>
   {{end}}
 
-  <div class="f-section">
+  {{/* The section leads with the short result (model · effort sent, plus ↯
+  when a rule's set: changed the reasoning); the long text — routing
+  rationale and the reasoning note — sits in a hover/tap card on that line
+  instead of crowding the grid. */}}
+  <div class="f-section route-section">
     <div class="label">routing &amp; model</div>
+    {{$rationale := and .RoutingRationale (not .Inspector.ShowSignals)}}
+    <div class="route-line{{if or $rationale .ReasoningNote}} hc{{end}}"{{if or $rationale .ReasoningNote}} tabindex="0"{{end}}>
+      <span class="route-model">{{.Model}}</span>{{if .ReasoningNote}}{{if .SentEffort}} · {{.SentEffort}}{{end}}{{else if .ClientEffort}} · {{.ClientEffort}}{{end}}{{if .ReasoningShaped}} <span class="shaped-glyph" aria-label="reasoning changed by a rule">↯</span>{{end}}{{if or $rationale .ReasoningNote}} <span class="route-more">details</span>{{end}}
+      {{if or $rationale .ReasoningNote}}
+      <div class="hc-body" role="tooltip">
+        {{if $rationale}}<div class="hc-k">routing rationale</div><div class="hc-v">{{.RoutingRationale}}</div>{{end}}
+        {{if .ReasoningNote}}<div class="hc-k">reasoning changed</div><div class="hc-v changed">{{.ReasoningNote}}</div>{{end}}
+      </div>
+      {{end}}
+    </div>
     <div class="meta-grid">
       <div class="kv"><span class="k">alias requested</span><span class="v">{{if .AliasUsed}}{{.AliasUsed}}{{else}}(literal model){{end}}</span></div>
       <div class="kv"><span class="k">model served</span><span class="v">{{.Model}}</span></div>
@@ -83,21 +97,14 @@ trip (transcript.js moves the full text into the content modal). */}}
       <div class="kv"><span class="k">client effort</span><span class="v">{{if .ClientEffort}}{{.ClientEffort}}{{else}}(not requested){{end}}</span></div>
       {{if .ClientThinking}}<div class="kv"><span class="k">client thinking</span><span class="v">{{.ClientThinking}}</span></div>{{end}}
       {{/* What the upstream was actually asked for (#88). Marked as changed
-      only when Arbiter altered it; the note says what and why, so a mapped
-      or dropped reasoning field is never silent. */}}
+      only when Arbiter altered it; the note saying what and why is in the
+      route-line card above, so a mapped or dropped reasoning field is never
+      silent. */}}
       {{if .ReasoningNote}}
       <div class="kv"><span class="k">sent upstream</span><span class="v changed">effort {{if .SentEffort}}{{.SentEffort}}{{else}}(none){{end}} · thinking {{if .SentThinking}}{{.SentThinking}}{{else}}(none){{end}}</span></div>
-      <div class="kv"><span class="k">reasoning changed</span><span class="v changed">{{.ReasoningNote}}</span></div>
       {{end}}
     </div>
   </div>
-
-  {{if and .RoutingRationale (not .Inspector.ShowSignals)}}
-  <div class="f-section">
-    <div class="label">routing rationale</div>
-    <div class="rationale-box">{{.RoutingRationale}}</div>
-  </div>
-  {{end}}
 
   <div class="f-section">
     <div class="label">tokens &amp; cost</div>

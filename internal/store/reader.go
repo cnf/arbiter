@@ -198,6 +198,8 @@ type RequestRow struct {
 	SentEffort     string `json:"sent_effort,omitempty"`
 	SentThinking   string `json:"sent_thinking,omitempty"`
 	ReasoningNote  string `json:"reasoning_note,omitempty"`
+	// ReasoningShaped: an operator rule's set: made (part of) the change.
+	ReasoningShaped bool `json:"reasoning_shaped,omitempty"`
 	// Billing is "metered" or "subscription" as recorded when the request was
 	// served (#89); "" on rows that never reached an upstream or predate it.
 	// CostUSD on a subscription row is virtual — see RealCostUSD.
@@ -303,7 +305,7 @@ const requestRowColumns = `
     routing_rationale, domain, difficulty, workload, input_tokens, output_tokens,
     cost_usd, latency_ms, status_code, error, stream, config_epoch, kind, request_kind, arrival_ts,
     CAST(arrival_ts AS TEXT), required_capabilities_json, tags_json, client_effort, thread_key,
-    client_thinking, sent_effort, sent_thinking, reasoning_note, billing, ttft_ms, stop_reason`
+    client_thinking, sent_effort, sent_thinking, reasoning_note, billing, ttft_ms, stop_reason, reasoning_shaped`
 
 // ListRequests returns requests newest first, narrowed by f.
 //
@@ -493,7 +495,7 @@ FROM requests WHERE id = ?`
 		&d.RoutingRationale, &domain, &difficulty, &workload, &d.InputTokens, &d.OutputTokens,
 		&d.CostUSD, &d.LatencyMs, &d.StatusCode, &errText, &d.Stream, &epoch, &d.Kind, &reqKind,
 		&arrivalTs, &arrivalTsRaw, &capabilities, &tags, &clientEffort, &thread,
-		&reasoning.clientThinking, &reasoning.sentEffort, &reasoning.sentThinking, &reasoning.note, &reasoning.billing, &reasoning.ttft, &reasoning.stopReason,
+		&reasoning.clientThinking, &reasoning.sentEffort, &reasoning.sentThinking, &reasoning.note, &reasoning.billing, &reasoning.ttft, &reasoning.stopReason, &reasoning.shaped,
 		&conf, &d.CacheReadTokens, &d.CacheWriteTokens, &tools, &client, &headers)
 	if errors.Is(err, sql.ErrNoRows) {
 		return RequestDetail{}, false, nil
@@ -549,6 +551,7 @@ type reasoningColumns struct {
 	clientThinking, sentEffort, sentThinking, note, billing sql.NullString
 	ttft                                                    sql.NullInt64
 	stopReason                                              sql.NullString
+	shaped                                                  sql.NullBool
 }
 
 func (c reasoningColumns) apply(row *RequestRow) {
@@ -559,6 +562,7 @@ func (c reasoningColumns) apply(row *RequestRow) {
 	row.Billing = c.billing.String
 	row.TTFTMs = c.ttft.Int64
 	row.StopReason = c.stopReason.String
+	row.ReasoningShaped = c.shaped.Bool
 }
 
 // RealCostUSD is what the request actually cost: its list price, or 0 when it
@@ -608,7 +612,7 @@ func scanRequestRow(rows *sql.Rows) (RequestRow, error) {
 		&s.InputTokens, &s.OutputTokens, &s.CostUSD, &s.LatencyMs, &s.StatusCode,
 		&errText, &s.Stream, &epoch, &s.Kind, &reqKind, &arrivalTs, &arrivalTsRaw, &capabilities,
 		&tags, &clientEffort, &thread,
-		&reasoning.clientThinking, &reasoning.sentEffort, &reasoning.sentThinking, &reasoning.note, &reasoning.billing, &reasoning.ttft, &reasoning.stopReason); err != nil {
+		&reasoning.clientThinking, &reasoning.sentEffort, &reasoning.sentThinking, &reasoning.note, &reasoning.billing, &reasoning.ttft, &reasoning.stopReason, &reasoning.shaped); err != nil {
 		return RequestRow{}, fmt.Errorf("scan request row: %w", err)
 	}
 	s.Ts = formatTime(tsRaw)

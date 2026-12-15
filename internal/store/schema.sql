@@ -66,7 +66,8 @@ CREATE TABLE IF NOT EXISTS requests (
     reasoning_note        TEXT,                -- what Arbiter changed between client_* and sent_*, and why. NULL = sent as the client asked
     ttft_ms               INTEGER,             -- time to first token (#67): upstream send to first generated content, streaming only. NULL = not measured (non-streaming, or nothing generated)
     billing               TEXT,                -- how the provider was paid for when this was served (#89): 'metered' or 'subscription'. cost_usd is the list price; on 'subscription' it is virtual and real cost is 0. NULL = never reached an upstream (or recorded before #89: treated as metered)
-    stop_reason           TEXT                 -- normalized upstream completion reason; NULL when absent or no terminal reason arrived
+    stop_reason           TEXT,                -- normalized upstream completion reason; NULL when absent or no terminal reason arrived
+    reasoning_shaped      INTEGER              -- 1 when an operator rule's set: made the reasoning_note change; NULL = only a wire-format mapping, or no change
 );
 
 CREATE INDEX IF NOT EXISTS idx_requests_trace ON requests(trace_id);

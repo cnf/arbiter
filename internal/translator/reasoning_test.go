@@ -214,3 +214,23 @@ func TestShapingAppliesBeforeMapping(t *testing.T) {
 		t.Errorf("client effort mutated to %q", req.OutputEffort)
 	}
 }
+
+// Shaped tells a rule's set: apart from a wire-format mapping, so the UI can
+// mark only deliberate changes.
+func TestReasoningShapedOnlyForRuleChanges(t *testing.T) {
+	mapped := ReasoningFor(&types.NormalizedRequest{OriginalFormat: "anthropic",
+		Thinking: &types.AnthropicThinking{Type: "adaptive"}}, "openai")
+	if mapped.Note == "" || mapped.Shaped {
+		t.Errorf("wire mapping: note %q shaped %v, want a note and shaped false", mapped.Note, mapped.Shaped)
+	}
+	shaped := ReasoningFor(&types.NormalizedRequest{OriginalFormat: "openai", OutputEffort: "high",
+		Shaping: &types.ReasoningShaping{Effort: types.ShapeKnob{Set: true, Value: "low", Rule: "r"}}}, "openai")
+	if !shaped.Shaped {
+		t.Errorf("rule set effort: shaped false, want true (note %q)", shaped.Note)
+	}
+	same := ReasoningFor(&types.NormalizedRequest{OriginalFormat: "openai", OutputEffort: "low",
+		Shaping: &types.ReasoningShaping{Effort: types.ShapeKnob{Set: true, Value: "low", Rule: "r"}}}, "openai")
+	if same.Shaped {
+		t.Error("a set: to the value already sent is no change, but was marked shaped")
+	}
+}

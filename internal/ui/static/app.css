@@ -554,7 +554,6 @@ footer.appfoot .spacer {
 }
 .node.shaped::after { position: absolute; top: -5px; right: -5px; z-index: 3; }
 .hint.changed { color: var(--warn); }
-.entry .row .main .badge.shaped { color: var(--warn); }
 .node.sat {
   width: 10px; height: 10px;
   margin-right: 26px; margin-top: -24px;
@@ -867,11 +866,35 @@ footer.appfoot .spacer {
  * one fact on this grid worth noticing, so it is the only value with color. */
 .meta-grid .kv .v.changed { color: var(--warn); }
 
-.rationale-box {
-  background: var(--panel); border: 1px solid var(--border-soft); border-radius: 6px;
-  padding: 10px 12px; font-family: var(--mono); font-size: 11.5px; color: var(--text-dim);
-  white-space: pre-wrap; overflow-wrap: anywhere;
+/* Hover card: a .hc element reveals its .hc-body on hover, or on focus —
+ * which a tap gives a tabindex'd element on touch devices — so long text
+ * (routing rationale, reasoning note) stays off the line until asked for. */
+.hc { position: relative; }
+.hc .hc-body {
+  display: none; position: absolute; top: calc(100% + 4px); left: 0; z-index: 20;
+  width: max-content; max-width: min(520px, 80vw);
+  background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-md);
+  padding: 8px 10px; font-family: var(--mono); font-size: 11.5px; color: var(--text-dim);
+  white-space: pre-wrap; overflow-wrap: anywhere; text-align: left; cursor: auto;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
 }
+.hc:hover .hc-body, .hc:focus .hc-body, .hc:focus-within .hc-body { display: block; }
+.hc:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hc-body .hc-k { display: block; font-size: 10px; color: var(--text-faint); margin-bottom: 2px; }
+.hc-body .hc-v + .hc-k { margin-top: 8px; }
+.hc-body .changed { color: var(--warn); }
+/* #88: ↯ marks a request whose reasoning an operator rule's set: changed;
+ * a wire-format mapping alone shows only in the inspector. Muted accent,
+ * not ⚠ — it is a deliberate change, not an error. */
+.shaped-glyph { color: var(--accent); opacity: 0.75; font-family: var(--sans); }
+.entry .row .main .badge-line { display: inline-flex; align-items: baseline; gap: 2px; }
+.entry .row .main .shaped-glyph { font-size: 11px; cursor: help; }
+.route-line {
+  display: inline-block; font-family: var(--mono); font-size: 12.5px; color: var(--text);
+  margin-bottom: 8px;
+}
+.route-line.hc { cursor: help; }
+.route-line .route-more { color: var(--text-faint); font-size: 10.5px; margin-left: 4px; border-bottom: 1px dotted var(--text-faint); }
 
 .error-block {
   background: rgba(255, 138, 128, 0.08); border: 1px solid var(--err); border-radius: 6px;

@@ -400,6 +400,9 @@ type OutboundReasoning struct {
 	Effort   string
 	Thinking *AnthropicThinking
 	Note     string
+	// Shaped is true when an operator rule's set: changed the reasoning, as
+	// opposed to only a wire-format mapping. The UI marks only these.
+	Shaped bool
 }
 
 // AnthropicSystem is the request's top-level system prompt. Anthropic's wire

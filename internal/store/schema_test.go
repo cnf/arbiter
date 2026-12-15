@@ -798,7 +798,7 @@ func TestReasoningColumnsRoundTrip(t *testing.T) {
 	ev := Event{
 		TraceID: "reasoning-mapped", Format: "openai", Provider: "p", Model: "m", StatusCode: 200,
 		ClientEffort: "none", SentThinking: "disabled",
-		ReasoningNote: "reasoning_effort none → thinking disabled",
+		ReasoningNote: "reasoning_effort none → thinking disabled", ReasoningShaped: true,
 	}
 	plain := Event{
 		TraceID: "reasoning-plain", Format: "anthropic", Provider: "p", Model: "m", StatusCode: 200,
@@ -838,6 +838,9 @@ func TestReasoningColumnsRoundTrip(t *testing.T) {
 				t.Errorf("%s read back %q/%q/%q/%q, want %q/%q/%q/%q", row.TraceID,
 					got.ClientThinking, got.SentEffort, got.SentThinking, got.ReasoningNote,
 					want.ClientThinking, want.SentEffort, want.SentThinking, want.ReasoningNote)
+			}
+			if got.ReasoningShaped != want.ReasoningShaped {
+				t.Errorf("%s read back reasoning_shaped %v, want %v", row.TraceID, got.ReasoningShaped, want.ReasoningShaped)
 			}
 		}
 	}

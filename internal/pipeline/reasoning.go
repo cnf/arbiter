@@ -28,6 +28,7 @@ func (p *Pipeline) stampReasoning(ev *store.Event, req *types.NormalizedRequest,
 	ev.SentEffort = sent.Effort
 	ev.SentThinking = types.ThinkingLabel(sent.Thinking)
 	ev.ReasoningNote = sent.Note
+	ev.ReasoningShaped = sent.Shaped
 }
 
 // recordClient records a client request's event with its reasoning columns

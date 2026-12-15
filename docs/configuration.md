@@ -177,7 +177,7 @@ admin surface, and admin UI are documented in
 
 **[docs/examples/](examples/)** holds one complete, loadable config per
 feature (heuristic/llm/decisions classifiers, `match`/`detect`, tags,
-guardrails, router aliases/group-select/policy rules, session affinity,
-storage/admin) — copy one whole file to try a feature in isolation, rather
+guardrails, router aliases/group-select/policy rules, context windows,
+fallback/retry, session affinity, provider billing/quota, storage/admin) — copy one whole file to try a feature in isolation, rather
 than assembling it from prose fragments. `arbiter.example.yaml` at the
 repository root remains the single everything-in-one-file reference.

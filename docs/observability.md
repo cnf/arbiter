@@ -163,6 +163,10 @@ providers:
 
 No separate key is needed: the source block holds no secret.
 
+A complete, loadable config (`billing`, a `cliproxyapi` and an `openrouter`
+quota source) is in
+**[docs/examples/provider-billing-quota.yaml](examples/provider-billing-quota.yaml)**.
+
 Both are account lookups: no inference is sent. Unlike the CLIProxyAPI card,
 these are live readings ("read N min ago"), not the residue of the last request.
 
@@ -574,6 +578,9 @@ Provider notes:
   402): each retry first waits out the provider's `Retry-After`, but only up to
   `routing.max_retry_wait` (default 10s). A longer wait returns the 429 with
   `Retry-After` to the client at once rather than holding the request.
+  A complete, loadable config (`fallback_providers`, `max_retry_wait`,
+  `retry_max`) is in
+  **[docs/examples/routing-fallback-retry.yaml](examples/routing-fallback-retry.yaml)**.
 - Optional per-provider `cache_ttl` overrides `session_affinity.default_ttl`
   for conversations pinned to that provider (e.g. to match its prompt-cache
   expiry).

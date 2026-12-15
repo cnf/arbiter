@@ -62,7 +62,8 @@ providers:
 #   alias/model:  exactly one — where the classification call goes.
 #     alias:      a configured alias (resolved like any client-named alias, so
 #                 a group alias's fallback siblings apply to it too).
-#     model:      a declared provider model name ("provider/model"), addressed
+#     model:      a bare model name listed in some provider's `models:` (not
+#                 "provider/model"), addressed
 #                 directly with no alias at all — the form a classifier uses
 #                 when it is itself reached as a fallback from another
 #                 classifier, where a client-facing alias would be wrong.
@@ -72,14 +73,17 @@ providers:
 #                 "code_generation" tells the model nothing about where it ends
 #                 and "reasoning" begins. Both shapes may be mixed in one list.
 #   escape:       optional — the label name meaning "none of these apply". Its
-#                 verdict fills NO axis, so a policy router's rules simply don't
-#                 match and a chained router takes over. Without one, "nothing
+#                 verdict fills the axis with the reserved value "unmatched"
+#                 (on capabilities/tags it adds nothing), so rules naming a
+#                 real label don't match, `when: {domain: "unmatched"}` can
+#                 catch it, and otherwise a chained router takes over. Without one, "nothing
 #                 fits" can only be a wrong label or an off-list reply, and an
 #                 off-list reply counts as a FAILURE that falls back.
 #   instructions: optional — replaces the default framing sentence. The
 #                 single-word reply contract is always appended and is not
 #                 configurable.
-#   fallback:     required — another (non-llm) classifier to defer to whenever
+#   fallback:     required — another classifier that is not itself
+#                 model-backed (not llm or decisions) to defer to whenever
 #                 the call fails outright.
 #   timeout:      optional — Go duration, defaults to 10s.
 #   set:          optional — reasoning settings for the classification call
@@ -106,14 +110,16 @@ providers:
 #   question:     required — the typed questions it asks, ALL in ONE call:
 #     <name>:
 #                   axis:         which Signals axis it fills (required; two
-#                                 questions may not share an axis)
+#                                 questions may not share an axis, except the
+#                                 additive capabilities and tags)
 #                   type:         "choice", "noul" or "score"
 #                   labels:       "choice" only — the option set, same shapes
 #                                 as `labels:` above
 #                   escape:       "choice" only — optional, names the label
 #                                 meaning "no option fits". It is sent under
 #                                 ITS OWN NAME (it is already one of `labels`),
-#                                 and choosing it fills no axis. With no escape
+#                                 and choosing it fills the axis with
+#                                 "unmatched" (nothing on capabilities/tags). With no escape
 #                                 configured, an `other` option is added instead.
 #                   value:        "noul" only — the axis value applied when the
 #                                 model answers yes (probability > 0.5); "no"
@@ -162,7 +168,7 @@ providers:
 #     pattern:    the text to look for.
 #   value:        the axis value a hit fills. One of value/request_kind is
 #                 required.
-#   request_kind: the request KIND a hit records — "title", later "subagent".
+#   request_kind: the request KIND a hit records — "title" or "subagent".
 #                 Not an axis: it is what the request IS, not what it is about,
 #                 so it carries no confidence, no force-alias can target it, and
 #                 a kind-only matcher (no `value`) fills no axis at all. That is

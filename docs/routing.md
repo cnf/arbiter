@@ -249,6 +249,7 @@ A `group` alias's `select:` decides which member becomes the primary:
 | `cheapest_input` | lowest `input_cost_per_mtok` |
 | `cheapest_output` | lowest `output_cost_per_mtok` |
 | `fastest` | lowest `latency_ms_p50` |
+| `ordered` | always the first-listed member |
 
 A complete, loadable config (three members, `model_catalog` with cost and
 capability fields) is in
@@ -493,6 +494,10 @@ uses), never a tokenizer count.
   unnoticed. Start a new conversation or compact this one.
 - **Nothing fits:** a 400 lists each model that was skipped and why.
 
+A complete, loadable config (catalog windows, a `fit` and a `strict` force
+alias, a rule skipped for size with a catch-all reaching the full window) is in
+**[docs/examples/router-context-window.yaml](examples/router-context-window.yaml)**.
+
 ### Promising a window: `context_window`
 
 Clients size their context from `/models`. An alias has no window of its own,
@@ -687,20 +692,24 @@ prompt text and one call's prompt can be diffed against the next. (That is for
 comparability only: a prompt this short is below every provider's minimum
 cacheable length, so it is never cached either way.)
 
-`escape` names the label meaning "no category fits" and **fills no axis at
-all** — the axis is left empty, so a policy router's `when: {domain: ...}` rules
-simply don't match and a chained router takes over. That is the point: without
+`escape` names the label meaning "no category fits". Its verdict fills the
+axis with the reserved value `unmatched` (on the additive `capabilities` and
+`tags` axes it adds nothing), so `when: {domain: ...}` rules naming a real
+category don't match, a `when: {domain: "unmatched"}` rule can catch it
+explicitly, and otherwise a chained router takes over. A real value from any
+other classifier always outranks `unmatched` in the merge. That is the point: without
 an escape label, "nothing fits" can only be expressed as a wrong category or an
 off-list reply, and an off-list reply counts as a *failure* that falls back to
 the heuristic — so the model's honest uncertainty is indistinguishable from a
 broken call. The verdict is still recorded as a successful call with confidence
-1.0; it just carries no value. A bare `none` reply is also accepted as escape
+1.0. A bare `none` reply is also accepted as escape
 whenever an escape label is configured.
 
 `alias` is resolved exactly the way a client-named alias is — a group alias's
 member selection and its unselected siblings (tried in order on failure) work
-the same way here as they do for real traffic. The alternative `model:`
-(`"provider/model"`) addresses a declared model directly, with no alias at all —
+the same way here as they do for real traffic. The alternative `model:` (a
+bare model name listed in some provider's `models:`, not `"provider/model"`)
+addresses a declared model directly, with no alias at all —
 the form a classifier uses when it is itself reached as a fallback from another
 classifier, where a client-facing alias would be wrong. Exactly one of `alias`
 or `model` must be set. `fallback` names another
@@ -712,8 +721,9 @@ upstream error, or a reply that doesn't match any configured label exactly
 itself; `MergedClassifier` aborts its *entire* merge on any sub-classifier
 error, so a bubbled failure here would silently kill every other axis being
 classified alongside it, not just this one — the fallback exists precisely so
-that never happens. A `fallback` naming another `"llm"` classifier is
-rejected at config load — no chained LLM fallbacks.
+that never happens. A `fallback` naming another model-backed classifier
+(`"llm"` or `"decisions"`) is rejected at config load — no chained model
+fallbacks.
 
 `only_if_unset` is the *other* way a model call is avoided: where `fallback`
 handles a model call that *failed*, `only_if_unset` prevents the call from
@@ -723,8 +733,8 @@ cost, no recorded attempt — unless its axis is still empty after every
 classifier declared before it. The pattern it encodes is "cheap first, model
 only if needed": declare a heuristic before the llm classifier, and the model
 call fires only when the heuristic left the axis empty. An escape/"other"
-verdict fills no axis, so it counts as empty and the gated classifier still
-runs. The skip is per axis: a gated `domain` classifier still runs when only
+verdict's `unmatched` counts as still unset here, so the gated classifier
+still runs. The skip is per axis: a gated `domain` classifier still runs when only
 the `difficulty` axis was filled elsewhere. A decisions classifier, whose one call
 answers several axes, is skipped only when *every* axis it would fill is
 already set — any unanswered axis justifies the call. Only model-backed types
@@ -790,7 +800,9 @@ probability per answer, which the LLM classifier can only ever set to `1.0`.
 own probability. That is what makes a decision model fit Arbiter's multi-axis
 `Signals`: several axes, one request. Each question declares its own `axis`
 (there is no classifier-level `axis:`), and two questions may not fill the same
-axis — they would race for it with nothing to break the tie.
+axis — they would race for it with nothing to break the tie. The additive
+`capabilities` and `tags` axes are the exception: they are sets, so several
+questions may each add a value to them.
 
 Because one call answers several axes, a single "how sure was this classifier"
 number would be a lie: a 0.98 domain pick would carry a 0.61 cost_class verdict

@@ -5,16 +5,20 @@
 #   alias/model:  exactly one — where the classification call goes.
 #     alias:      a configured alias (a group alias's fallback siblings apply
 #                 to it too).
-#     model:      a declared "provider/model" name, addressed directly with
+#     model:      a bare model name listed in some provider's `models:`
+#                 (e.g. "claude-3-haiku-20250307"), addressed directly with
 #                 no alias — the form to use when this classifier is ITSELF a
 #                 fallback target for another classifier.
 #   labels:       required — bare names, or a map of name -> description. The
 #                 description is the category's BOUNDARY and is the single
 #                 biggest lever on accuracy.
 #   escape:       optional — the label meaning "none of these apply". Its
-#                 verdict fills NO axis, so a policy router's rules simply
-#                 don't match and a chained router takes over.
-#   fallback:     required — another (non-llm) classifier to defer to
+#                 verdict fills the axis with the sentinel "unmatched" (on
+#                 capabilities/tags it fills nothing), so a rule naming a
+#                 real label doesn't match — `when: {domain: "unmatched"}`
+#                 can catch it — and otherwise a chained router takes over.
+#   fallback:     required — another classifier that is not itself
+#                 model-backed (not llm or decisions) to defer to
 #                 whenever the call fails outright.
 #   timeout:      optional, defaults to 10s.
 #   set:          optional — the classification call's own reasoning request,
@@ -55,7 +59,7 @@ classifiers:
 
   - name: "domain-llm"
     type: "llm"
-    axis: "domain"                      # only "domain" is built today
+    axis: "domain"                      # also: difficulty, cost_class, capabilities, tags
     only_if_unset: true                 # skip unless the heuristic left domain empty
     config:
       alias: "cheap-classifier"

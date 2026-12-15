@@ -1,0 +1,50 @@
+# Cross-router failure handling: the top-level `routing:` block, plus the
+# per-provider retry knob it works with.
+#
+# `routing:`
+#   fallback_providers:  providers to try, in order, when the routed provider
+#                        fails with a retryable error (429/5xx). Each is tried
+#                        once; a provider cooling down after a 429 is skipped,
+#                        and one whose context window is too small for the
+#                        request is not tried.
+#   max_retry_wait:      a request that named an exact model has no fallback,
+#                        so on a 429 a retry (counted against that provider's
+#                        `retry_max`) first waits out its Retry-After, up to
+#                        this long (default 10s). A longer Retry-After returns
+#                        the 429 at once; "0" never waits.
+#
+# Per provider, `retry_max:` retries a 5xx from that provider before moving on
+# to the fallbacks, and bounds the explicit-model 429 retries above
+# (default 0: no retries).
+#
+# Load this file directly to see it work:
+#   go run ./cmd/arbiter --config docs/examples/routing-fallback-retry.yaml
+
+version: "1.0"
+
+providers:
+  claude:
+    type: "anthropic"
+    endpoint: "https://api.anthropic.com"
+    key: "${ANTHROPIC_API_KEY}"
+    models: ["claude-3-haiku-20250307"]
+    retry_max: 2                         # retry a 5xx twice before falling back
+  gpt4:
+    type: "openai"
+    endpoint: "https://api.openai.com/v1"
+    key: "${OPENAI_API_KEY}"
+    models: ["gpt-4o"]
+  local:
+    type: "ollama"
+    endpoint: "http://localhost:11434/v1"
+    models: ["llama2"]
+
+routers:
+  - name: "primary"
+    type: "simple"
+    config:
+      default_provider: "claude"
+
+routing:
+  fallback_providers: ["gpt4", "local"]  # tried in order on 429/5xx
+  max_retry_wait: "10s"                  # explicit model: wait out Retry-After up to this

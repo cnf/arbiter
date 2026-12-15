@@ -13,7 +13,7 @@
 #     pattern:    the text to look for.
 #   value:        the axis value a hit fills. One of value/request_kind is
 #                 required.
-#   request_kind: the request KIND a hit records ("title", later "subagent").
+#   request_kind: the request KIND a hit records ("title" or "subagent").
 #                 Not an axis: no confidence, no force-alias target. Same
 #                 spelling as a policy rule's `when: {request_kind: ...}`.
 #   where:        system | messages | all (default system).

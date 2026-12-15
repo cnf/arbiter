@@ -9,7 +9,8 @@
 #                 (a chat provider there is a config-load error).
 #   question:     required — ALL asked in one call. Each question declares:
 #     axis:         which Signals axis it fills (required; two questions may
-#                   not share an axis).
+#                   not share an axis, except the additive capabilities
+#                   and tags).
 #     type:         "choice", "noul", or "score".
 #     labels:       "choice" only — same shapes as an llm classifier's.
 #     escape:       "choice" only — optional, names the label meaning "no
@@ -66,7 +67,7 @@ classifiers:
     type: "decisions"
     only_if_unset: true              # skip unless every axis it fills is still empty
     config:
-      alias: "jev"                        # routes the decision call (or model: "or-decisions/~typesafe/jev-latest")
+      alias: "jev"                        # routes the decision call (or model: "~typesafe/jev-latest")
       questions:                          # ALL asked in ONE call
         domain:
           axis: "domain"                  # which Signals axis it fills
@@ -76,7 +77,7 @@ classifiers:
             reasoning: "wants something explained or debugged."
             chat: "small talk with no artifact expected."
             none: "none of the other categories apply."
-          escape: "none"                  # sent as the `other` option
+          escape: "none"                  # sent under its own name; no `other` added
           instructions: "Pick the category that best describes the request."
         cost_class:
           axis: "cost_class"

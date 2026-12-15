@@ -9,13 +9,14 @@
 #
 # `when` keys:
 #   domain, difficulty, cost_class, capabilities, tags   — classifier axes
-#   request_kind    — a request's KIND ("title", later "subagent"), not an
+#   request_kind    — a request's KIND ("title" or "subagent"), not an
 #                     axis: no confidence, no force-alias target, but still a
 #                     legitimate routing condition (see
 #                     docs/examples/classifier-request-kind-match.yaml).
 #   effort          — the reasoning-effort knob the CLIENT itself sent
 #                     (Anthropic's output_config.effort, OpenAI's
-#                     reasoning_effort, both read into one signal), matched
+#                     reasoning_effort, the Responses API's reasoning.effort,
+#                     all read into one signal), matched
 #                     by exact string equality against whatever vocabulary
 #                     the client used. Not an axis either.
 #   requires_input_modalities — demands the TARGET accept certain modalities
@@ -27,9 +28,26 @@
 #                     everything else here" work without writing the negative
 #                     case.
 #
+# A rule may also carry `set:` — the reasoning request sent upstream:
+#   effort:   any value, sent verbatim, or `clear` to send none
+#   thinking: disabled | adaptive | between_tools | clear
+# A rule with ONLY `set:` shapes and matching CONTINUES; a rule with a target
+# applies its `set:` with its route. Where two matched rules set the same
+# knob, the earlier wins. `set:` is not allowed on a `stop` rule. The shaping
+# is frozen on the conversation's session pin (see
+# docs/examples/session-affinity.yaml). Full rules: docs/routing.md.
+#
+# Every rule's target is also checked against the request's estimated size:
+# a target whose catalog `max_input_tokens` is too small is SKIPPED, the same
+# way `requires_input_modalities` skips — see
+# docs/examples/router-context-window.yaml.
+#
 # A `stop` rule matches like any other and then refuses the request outright
 # instead of routing it — short-circuits the whole router chain (a later
 # fallback router can't override it), most useful in a catch-all position.
+# One exception: if an earlier rule matched but was skipped because its
+# model's context window is too small, the router returns a CONTEXT_WINDOW
+# error instead of the stop, and a later router may still route the request.
 #
 # Load this file directly to see it work:
 #   go run ./cmd/arbiter --config docs/examples/router-policy-rules.yaml
@@ -89,6 +107,8 @@ routers:
     type: "policy"
     config:
       rules:
+        - when: { request_kind: "title" }  # shape only: no target, matching continues
+          set: { effort: clear, thinking: disabled }
         - when: { domain: "code_generation", difficulty: "hard" }
           target: "cheap-claude"           # a rule target may name an alias
         - when: { domain: "code_generation", tags: ["python"] }
@@ -100,7 +120,8 @@ routers:
         - when: { request_kind: "title" }  # who's asking, not what it's about
           target: "cheap-claude"           # title-gen traffic never needs a big model
         - when: { effort: "high" }         # the client's own reasoning effort
-          target: "cheap-claude"           # route a high-effort ask without overriding it
+          target: "cheap-claude"           # route a high-effort ask...
+          set: { effort: "medium" }        # ...and shape it on the way (route + set)
         - when: { domain: "unmatched" }    # refuse instead of degrading:
           target:
             stop:

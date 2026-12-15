@@ -1,9 +1,11 @@
 # Rate limiting: per-minute / per-day request caps.
 #
 # `type: "rate_limit"` config:
-#   per_minute:  requests allowed per rolling minute. 0 means unlimited, and
-#                a 0 window is not even queried.
-#   per_day:     requests allowed per rolling day. Same 0-means-unlimited rule.
+#   per_minute:  requests allowed per fixed one-minute window (it resets a
+#                minute after the window opened; it does not roll). 0 means
+#                unlimited, and a 0 window is not even queried.
+#   per_day:     requests allowed per fixed one-day window. Same
+#                0-means-unlimited rule.
 #
 # Counting deliberately includes Arbiter's OWN internal requests (classifier
 # and title-generation calls) — a cap that mirrors an upstream's published

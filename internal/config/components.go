@@ -83,6 +83,11 @@ type LLMOptions struct {
 	// Cap on the characters of request text sent to the classifier. Omit
 	// for the built-in default; a negative value means unlimited.
 	MaxInputChars int `yaml:"max_input_chars,omitempty"`
+	// Reasoning settings for the classification call itself, same keys and
+	// values as a policy rule's set. Use it to turn thinking off on a model
+	// that thinks by default, so thinking does not eat the reply's few
+	// output tokens.
+	Set *PolicySetOptions `yaml:"set,omitempty"`
 }
 
 // DecisionsOptions is the config of a "decisions" classifier: several typed

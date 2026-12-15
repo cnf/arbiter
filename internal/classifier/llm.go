@@ -64,7 +64,23 @@ type LLMClassifier struct {
 	// 0 means unlimited; NewLLMClassifierFull applies the default, so a
 	// zero here is only reachable by asking for it.
 	maxInputChars int
+
+	// shaping is the operator's `set:` for the classification call's own
+	// reasoning request (nil: send none). A model that thinks by default
+	// can otherwise spend the whole MaxTokens budget thinking and reply
+	// with no text at all.
+	shaping *types.ReasoningShaping
 }
+
+// WithShaping sets the reasoning shaping applied to every classification
+// call and returns c, so a builder can chain it onto a constructor.
+func (c *LLMClassifier) WithShaping(s *types.ReasoningShaping) *LLMClassifier {
+	c.shaping = s
+	return c
+}
+
+// Shaping is the reasoning shaping applied to every classification call.
+func (c *LLMClassifier) Shaping() *types.ReasoningShaping { return c.shaping }
 
 // NewLLMClassifier creates an LLM-backed classifier with the default input cap.
 // target names where the classification call goes: either a configured alias
@@ -216,6 +232,7 @@ func (c *LLMClassifier) tryClassify(ctx context.Context, req *types.NormalizedRe
 		SystemPrompt: prompt,
 		Messages:     []types.Message{{Role: "user", Content: []types.ContentBlock{types.TextBlock(text)}}},
 		MaxTokens:    16,
+		Shaping:      c.shaping,
 	}
 
 	cctx, cancel := context.WithTimeout(ctx, c.timeout)

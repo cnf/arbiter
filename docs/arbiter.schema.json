@@ -567,6 +567,10 @@
           "description": "The classification call is sent to, as a declared provider model. Set exactly one of alias or model.",
           "type": "string"
         },
+        "set": {
+          "$ref": "#/definitions/PolicySetOptions",
+          "description": "Reasoning settings for the classification call itself, same keys and values as a policy rule's set. Use it to turn thinking off on a model that thinks by default, so thinking does not eat the reply's few output tokens."
+        },
         "timeout": {
           "description": "How long to wait for the model (Go duration, for example \"5s\").",
           "type": "string"

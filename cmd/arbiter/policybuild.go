@@ -271,21 +271,28 @@ var thinkingSetValues = []string{"disabled", "adaptive", "between_tools", setCle
 // would silently leave the client's value in place while the config reads as
 // if it changed it.
 func parseSet(ruleIndex int, raw interface{}) (*types.ReasoningShaping, error) {
+	return parseShaping(fmt.Sprintf("rule %d", ruleIndex), raw)
+}
+
+// parseShaping parses a `set: {effort, thinking}` block wherever it appears
+// (a policy rule, an llm classifier). where prefixes every error, so the
+// operator is told which block is wrong.
+func parseShaping(where string, raw interface{}) (*types.ReasoningShaping, error) {
 	if raw == nil {
 		return nil, nil
 	}
 	m, ok := raw.(map[string]interface{})
 	if !ok {
-		return nil, fmt.Errorf("rule %d: `set` must be a map ({effort: ..., thinking: ...})", ruleIndex)
+		return nil, fmt.Errorf("%s: `set` must be a map ({effort: ..., thinking: ...})", where)
 	}
 	if len(m) == 0 {
-		return nil, fmt.Errorf("rule %d: `set` is empty; set effort and/or thinking, or remove it", ruleIndex)
+		return nil, fmt.Errorf("%s: `set` is empty; set effort and/or thinking, or remove it", where)
 	}
 	var out types.ReasoningShaping
 	for key, v := range m {
 		val, isString := v.(string)
 		if !isString || val == "" {
-			return nil, fmt.Errorf("rule %d: set.%s must be a non-empty string (use %q to send no field)", ruleIndex, key, setClear)
+			return nil, fmt.Errorf("%s: set.%s must be a non-empty string (use %q to send no field)", where, key, setClear)
 		}
 		knob := types.ShapeKnob{Set: true, Value: val}
 		if val == setClear {
@@ -297,11 +304,11 @@ func parseSet(ruleIndex int, raw interface{}) (*types.ReasoningShaping, error) {
 			out.Effort = knob
 		case "thinking":
 			if !containsString(thinkingSetValues, val) {
-				return nil, fmt.Errorf("rule %d: set.thinking %q is not one of %s", ruleIndex, val, strings.Join(thinkingSetValues, ", "))
+				return nil, fmt.Errorf("%s: set.thinking %q is not one of %s", where, val, strings.Join(thinkingSetValues, ", "))
 			}
 			out.Thinking = knob
 		default:
-			return nil, fmt.Errorf("rule %d: unknown `set` key %q; recognized keys are effort, thinking", ruleIndex, key)
+			return nil, fmt.Errorf("%s: unknown `set` key %q; recognized keys are effort, thinking", where, key)
 		}
 	}
 	return &out, nil

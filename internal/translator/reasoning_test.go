@@ -127,6 +127,35 @@ func TestReasoningForWithoutOriginalFormatPassesThrough(t *testing.T) {
 	}
 }
 
+// A classifier call's own `set: {thinking: disabled}` (no OriginalFormat)
+// must reach both wires: Anthropic as `thinking: {type: disabled}` — Haiku
+// 5.5 thinks by default and would otherwise spend the 16-token reply budget
+// thinking — and OpenAI as reasoning_effort none.
+func TestClassifierShapingReachesBothWires(t *testing.T) {
+	norm := &types.NormalizedRequest{
+		Model: "m", MaxTokens: 16,
+		Messages: []types.Message{{Role: "user", Content: []types.ContentBlock{types.TextBlock("hi")}}},
+		Shaping: &types.ReasoningShaping{
+			Thinking: types.ShapeKnob{Set: true, Value: "disabled", Rule: `classifier "c"`},
+			Effort:   types.ShapeKnob{Set: true, Value: "low", Rule: `classifier "c"`},
+		},
+	}
+	a := wireOf(t, normalizedToAnthropicRequest(norm))
+	if th, ok := a["thinking"].(map[string]any); !ok || th["type"] != "disabled" {
+		t.Errorf("anthropic thinking = %v, want {type: disabled}", a["thinking"])
+	}
+	if oc, ok := a["output_config"].(map[string]any); !ok || oc["effort"] != "low" {
+		t.Errorf("anthropic output_config = %v, want effort low", a["output_config"])
+	}
+
+	onlyThinking := *norm
+	onlyThinking.Shaping = &types.ReasoningShaping{Thinking: norm.Shaping.Thinking}
+	o := wireOf(t, normalizedToOpenAIRequest(&onlyThinking))
+	if o["reasoning_effort"] != "none" {
+		t.Errorf("openai reasoning_effort = %v, want none", o["reasoning_effort"])
+	}
+}
+
 // #88 phase 2: a rule's shaping replaces the client's values before the
 // wire-format mapping, and the note names the rule and the change.
 func TestShapingAppliesBeforeMapping(t *testing.T) {

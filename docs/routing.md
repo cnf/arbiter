@@ -112,6 +112,10 @@ rules:
   disabled` on an OpenAI-format upstream is sent as `reasoning_effort: none`.
 - Only requests that reach the rules are shaped: a concrete model name or a
   pinned/group alias goes out as the client sent it.
+- An `llm` classifier takes the same `set:` in its `config:` for its own
+  classification call (rules never see that call). Its reply budget is 16
+  tokens, so a model that thinks by default needs `set: { thinking: disabled,
+  effort: low }` or it can spend the budget thinking and return no label.
 - The shaping is decided on a conversation's first turn and **frozen on its
   session pin**: later turns skip routing and reuse it, so effort/thinking stay
   stable for the whole conversation (no prompt-cache invalidation). A config

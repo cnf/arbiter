@@ -252,7 +252,14 @@ func buildLLMClassifier(cc config.ClassifierConfig, resolver *router.AliasResolv
 		}
 		timeout = d
 	}
-	return classifier.NewLLMClassifierFull(cc.Name, cc.Axis, resolver, target, u, providers, labels, escape, instructions, fallback, timeout, maxInputChars(cc), cc.OnlyIfUnset), nil
+	shaping, err := parseShaping(fmt.Sprintf("classifier %q", cc.Name), cc.Config["set"])
+	if err != nil {
+		return nil, err
+	}
+	// Attributed like a rule's set, so the classifier row's reasoning note
+	// names who changed the call.
+	shaping = shaping.WithRule(fmt.Sprintf("classifier %q", cc.Name))
+	return classifier.NewLLMClassifierFull(cc.Name, cc.Axis, resolver, target, u, providers, labels, escape, instructions, fallback, timeout, maxInputChars(cc), cc.OnlyIfUnset).WithShaping(shaping), nil
 }
 
 // buildDecisionsClassifier builds a "decisions" classifier: alias (required)

@@ -82,6 +82,11 @@ providers:
 #   fallback:     required — another (non-llm) classifier to defer to whenever
 #                 the call fails outright.
 #   timeout:      optional — Go duration, defaults to 10s.
+#   set:          optional — reasoning settings for the classification call
+#                 itself, same keys/values as a policy rule's `set:`. The reply
+#                 budget is 16 tokens, so a model that thinks by default
+#                 (Claude Haiku 5.5) needs `set: { thinking: disabled,
+#                 effort: low }` or it can return no label at all.
 #   max_input_chars: optional — caps the classified text in characters
 #                 (default 8192, ~2K tokens at the char/4 heuristic this repo
 #                 documents). The cap truncates the tail and marks the cut. A

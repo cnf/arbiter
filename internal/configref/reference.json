@@ -636,6 +636,14 @@
           "value": {
             "kind": "int"
           }
+        },
+        {
+          "name": "set",
+          "doc": "Reasoning settings for the classification call itself, same keys and values as a policy rule's set. Use it to turn thinking off on a model that thinks by default, so thinking does not eat the reply's few output tokens.",
+          "value": {
+            "kind": "object",
+            "ref": "PolicySetOptions"
+          }
         }
       ]
     },

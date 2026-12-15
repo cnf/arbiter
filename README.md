@@ -87,6 +87,9 @@ reader does not discover them as surprises.
   it, give it a provider, send a request, see the row it left.
 - **Running the container image:** **[CONTAINER.md](docs/CONTAINER.md)** — image
   behavior, environment variables, and the Compose quick start.
+- **Installing with an LLM agent:** **[docs/agent-install.md](docs/agent-install.md)** —
+  point your agent at this file; it is the step-by-step install and verify
+  procedure written for agents.
 - **Pointing a client at it:** **[docs/clients.md](docs/clients.md)** — endpoints,
   streaming, attachments, session affinity, prompt caching.
 - **Deciding where requests go:** **[docs/routing.md](docs/routing.md)** —

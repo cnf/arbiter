@@ -69,6 +69,9 @@ func (p *Pipeline) recordClassifierCalls(req *types.NormalizedRequest, sig types
 			if sig.Difficulty != "" {
 				axes[classifier.AxisDifficulty] = sig.Difficulty
 			}
+			if sig.Workload != "" {
+				axes[classifier.AxisWorkload] = sig.Workload
+			}
 		}
 		p.record(store.Event{
 			TraceID:          req.TraceID,
@@ -81,6 +84,7 @@ func (p *Pipeline) recordClassifierCalls(req *types.NormalizedRequest, sig types
 			RoutingRationale: rationale,
 			Domain:           axes[classifier.AxisDomain],
 			Difficulty:       axes[classifier.AxisDifficulty],
+			Workload:         axes[classifier.AxisWorkload],
 			Confidence:       confidence,
 			Usage:            call.Usage,
 			LatencyMs:        call.LatencyMs,
@@ -198,6 +202,7 @@ func (p *Pipeline) recordFailed(ctx context.Context, traceID, sessionKey, thread
 		AliasUsed:            p.aliasName(model),
 		Domain:               sig.Domain,
 		Difficulty:           sig.Difficulty,
+		Workload:             sig.Workload,
 		Confidence:           sig.Confidence,
 		RequestKind:          sig.RequestKind,
 		RequiredCapabilities: sig.RequiredCapabilities,

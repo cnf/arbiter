@@ -167,7 +167,7 @@ func (s signalState) HasValues() bool { return s == signalPresent }
 // was how a capability-only classification rendered as "no signals matched"
 // and hid the capability it had found.
 func signalStateFor(row store.RequestRow, confidence float64) signalState {
-	if row.Domain != "" || row.Difficulty != "" || row.CostClass != "" ||
+	if row.Domain != "" || row.Difficulty != "" || row.Workload != "" ||
 		len(row.RequiredCapabilities) > 0 || len(row.Tags) > 0 {
 		return signalPresent
 	}
@@ -194,7 +194,7 @@ type transcriptInspector struct {
 	// except for the rationale, which every request carries.
 	Domain               string
 	Difficulty           string
-	CostClass            string
+	Workload             string
 	RequiredCapabilities []string
 	// Tags is the freeform operator-owned label set (see types.Signals.Tags).
 	// Rendered in the same axes span as the other classifier verdicts: like
@@ -704,7 +704,7 @@ func (h *Handler) buildTurn(r *http.Request, row store.RequestRow, seq int, page
 			IsClassifier:         row.Kind != "client",
 			Domain:               row.Domain,
 			Difficulty:           row.Difficulty,
-			CostClass:            row.CostClass,
+			Workload:             row.Workload,
 			RequiredCapabilities: row.RequiredCapabilities,
 			Tags:                 row.Tags,
 		},

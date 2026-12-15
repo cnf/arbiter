@@ -400,7 +400,7 @@ func (h *Handler) prefillSupplied(ctx context.Context, cfg *config.Config, trace
 			fellBack = append(fellBack, name)
 			continue
 		}
-		axes := map[string]string{"domain": row.Domain, "difficulty": row.Difficulty}
+		axes := map[string]string{"domain": row.Domain, "difficulty": row.Difficulty, "workload": row.Workload}
 		if cc := classifierNamed(cfg, name); cc != nil && cc.Type == "llm" {
 			// An llm call records no axes of its own: its row's axis columns
 			// hold the request's MERGED labels, which another classifier may

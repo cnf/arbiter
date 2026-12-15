@@ -186,7 +186,7 @@ type RequestRow struct {
 	RoutingRationale string `json:"routing_rationale"`
 	Domain           string `json:"domain,omitempty"`
 	Difficulty       string `json:"difficulty,omitempty"`
-	CostClass        string `json:"cost_class,omitempty"`
+	Workload         string `json:"workload,omitempty"`
 	// ClientEffort is the reasoning effort the client requested
 	// (output_config.effort), recorded as a request fact (#79). Empty means
 	// the client asked for none.
@@ -258,7 +258,7 @@ type RequestRow struct {
 // classification output, and a title request is recorded by the stamp alone.
 func (r RequestRow) HasClassification() bool {
 	return r.RequiredCapabilities != nil ||
-		r.Domain != "" || r.Difficulty != "" || r.CostClass != ""
+		r.Domain != "" || r.Difficulty != "" || r.Workload != ""
 }
 
 // RequestDetail is the full record for one request. Unlike RequestRow it
@@ -300,7 +300,7 @@ type RequestDetail struct {
 // GetRequest so the two cannot drift into returning differently-shaped rows.
 const requestRowColumns = `
     id, trace_id, ts, CAST(ts AS TEXT), session_key, format, provider, model, actual_model, alias_used,
-    routing_rationale, domain, difficulty, cost_class, input_tokens, output_tokens,
+    routing_rationale, domain, difficulty, workload, input_tokens, output_tokens,
     cost_usd, latency_ms, status_code, error, stream, config_epoch, kind, request_kind, arrival_ts,
     CAST(arrival_ts AS TEXT), required_capabilities_json, tags_json, client_effort, thread_key,
     client_thinking, sent_effort, sent_thinking, reasoning_note, billing, ttft_ms, stop_reason`
@@ -472,7 +472,7 @@ FROM requests WHERE id = ?`
 		alias        sql.NullString
 		domain       sql.NullString
 		difficulty   sql.NullString
-		costCl       sql.NullString
+		workload     sql.NullString
 		capabilities sql.NullString
 		tags         sql.NullString
 		clientEffort sql.NullString
@@ -490,7 +490,7 @@ FROM requests WHERE id = ?`
 	)
 	err := r.db.QueryRowContext(ctx, q, id).Scan(
 		&d.ID, &d.TraceID, &tsRaw, &d.TsRaw, &session, &d.Format, &d.Provider, &d.Model, &actual, &alias,
-		&d.RoutingRationale, &domain, &difficulty, &costCl, &d.InputTokens, &d.OutputTokens,
+		&d.RoutingRationale, &domain, &difficulty, &workload, &d.InputTokens, &d.OutputTokens,
 		&d.CostUSD, &d.LatencyMs, &d.StatusCode, &errText, &d.Stream, &epoch, &d.Kind, &reqKind,
 		&arrivalTs, &arrivalTsRaw, &capabilities, &tags, &clientEffort, &thread,
 		&reasoning.clientThinking, &reasoning.sentEffort, &reasoning.sentThinking, &reasoning.note, &reasoning.billing, &reasoning.ttft, &reasoning.stopReason,
@@ -510,7 +510,7 @@ FROM requests WHERE id = ?`
 	d.AliasUsed = alias.String
 	d.Domain = domain.String
 	d.Difficulty = difficulty.String
-	d.CostClass = costCl.String
+	d.Workload = workload.String
 	d.ClientEffort = clientEffort.String
 	reasoning.apply(&d.RequestRow)
 	if capabilities.Valid {
@@ -591,7 +591,7 @@ func scanRequestRow(rows *sql.Rows) (RequestRow, error) {
 		alias        sql.NullString
 		domain       sql.NullString
 		difficulty   sql.NullString
-		costCl       sql.NullString
+		workload     sql.NullString
 		errText      sql.NullString
 		epoch        sql.NullString
 		reqKind      sql.NullString
@@ -604,7 +604,7 @@ func scanRequestRow(rows *sql.Rows) (RequestRow, error) {
 		reasoning    reasoningColumns
 	)
 	if err := rows.Scan(&s.ID, &s.TraceID, &tsRaw, &s.TsRaw, &session, &s.Format, &s.Provider,
-		&s.Model, &actual, &alias, &s.RoutingRationale, &domain, &difficulty, &costCl,
+		&s.Model, &actual, &alias, &s.RoutingRationale, &domain, &difficulty, &workload,
 		&s.InputTokens, &s.OutputTokens, &s.CostUSD, &s.LatencyMs, &s.StatusCode,
 		&errText, &s.Stream, &epoch, &s.Kind, &reqKind, &arrivalTs, &arrivalTsRaw, &capabilities,
 		&tags, &clientEffort, &thread,
@@ -619,7 +619,7 @@ func scanRequestRow(rows *sql.Rows) (RequestRow, error) {
 	s.AliasUsed = alias.String
 	s.Domain = domain.String
 	s.Difficulty = difficulty.String
-	s.CostClass = costCl.String
+	s.Workload = workload.String
 	s.ClientEffort = clientEffort.String
 	reasoning.apply(&s)
 	if capabilities.Valid {

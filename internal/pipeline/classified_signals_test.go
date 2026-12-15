@@ -25,8 +25,8 @@ func TestExecuteRecordsClassifiedSignals(t *testing.T) {
 	if !ok {
 		t.Fatal("no event recorded")
 	}
-	if ev.Domain != "discovery" || ev.Difficulty != "hard" || ev.Confidence != 0.91 {
-		t.Errorf("recorded axes/confidence = %q/%q/%v", ev.Domain, ev.Difficulty, ev.Confidence)
+	if ev.Domain != "discovery" || ev.Difficulty != "hard" || ev.Workload != "agentic" || ev.Confidence != 0.91 {
+		t.Errorf("recorded axes/confidence = %q/%q/%q/%v", ev.Domain, ev.Difficulty, ev.Workload, ev.Confidence)
 	}
 	if len(ev.RequiredCapabilities) != 2 || ev.RequiredCapabilities[0] != "vision" || ev.RequiredCapabilities[1] != "tool_use" {
 		t.Errorf("recorded capabilities = %v", ev.RequiredCapabilities)
@@ -75,8 +75,8 @@ func TestStoppedRequestKeepsClassifiedSignals(t *testing.T) {
 	}
 
 	// …and the classification that led to it must not have been dropped.
-	if ev.Domain != "discovery" || ev.Difficulty != "hard" {
-		t.Errorf("axes = %q/%q, want discovery/hard", ev.Domain, ev.Difficulty)
+	if ev.Domain != "discovery" || ev.Difficulty != "hard" || ev.Workload != "agentic" {
+		t.Errorf("axes = %q/%q/%q, want discovery/hard/agentic", ev.Domain, ev.Difficulty, ev.Workload)
 	}
 	if ev.Confidence != 0.91 {
 		t.Errorf("Confidence = %v, want 0.91", ev.Confidence)

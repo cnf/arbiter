@@ -39,7 +39,8 @@ CREATE TABLE IF NOT EXISTS requests (
     routing_rationale     TEXT NOT NULL,
     domain                TEXT,
     difficulty            TEXT,
-    cost_class            TEXT,
+    cost_class            TEXT,                -- legacy: the removed cost_class axis; no longer written or read
+    workload              TEXT,                -- one of types.KnownWorkloads, or "unmatched"
     confidence            REAL,
     required_capabilities_json TEXT,
     tags_json             TEXT,                -- JSON array of freeform operator-owned tags (see types.Signals.Tags). NULL = classification never ran, [] = ran and found none.

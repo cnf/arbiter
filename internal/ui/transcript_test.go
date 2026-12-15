@@ -668,7 +668,7 @@ func TestTranscriptShowsClassifierSignals(t *testing.T) {
 	events := []store.Event{
 		{TraceID: "classified", SessionKey: "classifier-signals", Kind: "client", Provider: "p", Model: "m", StatusCode: 200,
 			Ts: now, RoutingRationale: `policy router "test": domain=discovery -> provider "p"`,
-			Domain: "discovery", Difficulty: "hard", CostClass: "free", Confidence: 0.91,
+			Domain: "discovery", Difficulty: "hard", Workload: "agentic", Confidence: 0.91,
 			RequiredCapabilities: []string{"vision", "tool_use"}},
 		{TraceID: "no-match", SessionKey: "classifier-signals", Kind: "client", Provider: "p", Model: "m", StatusCode: 200,
 			Ts: now.Add(time.Second), RequiredCapabilities: []string{}},
@@ -686,7 +686,7 @@ func TestTranscriptShowsClassifierSignals(t *testing.T) {
 	if !strings.Contains(body, `policy router &#34;test&#34;: domain=discovery -&gt; provider &#34;p&#34;`) {
 		t.Error("matched routing predicate not found in rationale")
 	}
-	for _, empty := range []string{`difficulty=""`, `cost_class=""`, "capabilities=[]", "request_kind=\"\""} {
+	for _, empty := range []string{`difficulty=""`, `workload=""`, "capabilities=[]", "request_kind=\"\""} {
 		if strings.Contains(body, empty) {
 			t.Errorf("rationale contains unused predicate %q", empty)
 		}
@@ -732,7 +732,7 @@ func TestTranscriptShowsTagAxis(t *testing.T) {
 
 // #79 phase 4: the effort the CLIENT requested is a request FACT and belongs
 // in the "routing & model" meta-grid next to alias/model/provider — NOT in the
-// classifier-verdict `axes` span (domain=/difficulty=/cost_class=), which is
+// classifier-verdict `axes` span (domain=/difficulty=/workload=), which is
 // classification output only. Both halves are asserted: the value renders in
 // the grid, and `effort=` never appears as an axis on the pane.
 func TestTranscriptShowsClientEffortAsRequestFact(t *testing.T) {

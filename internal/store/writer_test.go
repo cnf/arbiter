@@ -154,7 +154,7 @@ func TestRecordPersistsFullEvent(t *testing.T) {
 		RoutingRationale: "policy rule matched domain=code_generation",
 		Domain:           "code_generation",
 		Difficulty:       "easy",
-		CostClass:        "budget",
+		Workload:         "agentic",
 		Confidence:       0.82,
 		Usage:            types.Usage{InputTokens: 1200, OutputTokens: 340, CacheRead: 100, CostUSD: 0.000725},
 		LatencyMs:        910,

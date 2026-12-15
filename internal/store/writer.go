@@ -36,7 +36,7 @@ const (
 // value type so the pipeline can build one without holding a DB handle.
 //
 // Empty strings in the nullable fields (SessionKey, ClientID, AliasUsed,
-// Domain, Difficulty, CostClass, Error) are written as SQL NULL — an absent
+// Domain, Difficulty, Workload, Error) are written as SQL NULL — an absent
 // value and an empty one are the same thing here.
 type Event struct {
 	TraceID    string
@@ -71,7 +71,7 @@ type Event struct {
 
 	Domain     string
 	Difficulty string
-	CostClass  string
+	Workload   string
 	Confidence float64
 	// RequiredCapabilities is nil when classification is unavailable and an
 	// empty non-nil slice when it ran but detected none.
@@ -221,7 +221,7 @@ func NewSQLiteWriter(path string, logger logging.Logger) (*SQLiteWriter, error) 
 	// added to schema.sql after a database was first created never appears on
 	// it. Add the ones we know about explicitly; an insert referencing a
 	// missing column fails every time, which would silently lose events.
-	for _, col := range []string{"config_epoch TEXT", "headers_json TEXT", "actual_model TEXT", "kind TEXT NOT NULL DEFAULT 'client'", "request_kind TEXT", "arrival_ts TIMESTAMP", "required_capabilities_json TEXT", "client_effort TEXT", "tags_json TEXT", "thread_key TEXT", "client_thinking TEXT", "sent_effort TEXT", "sent_thinking TEXT", "reasoning_note TEXT", "billing TEXT", "ttft_ms INTEGER", "stop_reason TEXT"} {
+	for _, col := range []string{"config_epoch TEXT", "headers_json TEXT", "actual_model TEXT", "kind TEXT NOT NULL DEFAULT 'client'", "request_kind TEXT", "arrival_ts TIMESTAMP", "required_capabilities_json TEXT", "client_effort TEXT", "tags_json TEXT", "thread_key TEXT", "client_thinking TEXT", "sent_effort TEXT", "sent_thinking TEXT", "reasoning_note TEXT", "billing TEXT", "ttft_ms INTEGER", "stop_reason TEXT", "workload TEXT"} {
 		if err := addColumnIfMissing(db, "requests", col); err != nil {
 			_ = db.Close()
 			return nil, fmt.Errorf("migrate event store schema: %w", err)
@@ -546,7 +546,7 @@ func insertRequestTx(ctx context.Context, db execer, ev Event) (int64, error) {
 	const q = `
 INSERT INTO requests (
     trace_id, session_key, client_id, ts, arrival_ts, format, provider, model, actual_model,
-    alias_used, routing_rationale, domain, difficulty, cost_class, confidence, required_capabilities_json,
+    alias_used, routing_rationale, domain, difficulty, workload, confidence, required_capabilities_json,
     tags_json,
     input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
     cost_usd, latency_ms, status_code, error, stream, tool_calls_json,
@@ -586,7 +586,7 @@ INSERT INTO requests (
 		ev.RoutingRationale,
 		nullStr(ev.Domain),
 		nullStr(ev.Difficulty),
-		nullStr(ev.CostClass),
+		nullStr(ev.Workload),
 		ev.Confidence,
 		jsonList(ev.RequiredCapabilities),
 		jsonList(ev.Tags),

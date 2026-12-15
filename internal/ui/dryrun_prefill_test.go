@@ -113,6 +113,7 @@ classifiers:
       fallback: kw
       questions:
         level: { type: score, axis: difficulty, levels: [low, high] }
+        load: { axis: workload, labels: [one-shot, agentic] }
 routers:
   - name: r
     type: simple
@@ -132,7 +133,7 @@ routers:
 	rec(store.Event{TraceID: "a", Kind: "classifier", Provider: "claude", Model: "haiku", StatusCode: 200,
 		Domain: "debug", RoutingRationale: `LLM classifier replied "Code" — input "write it"`})
 	rec(store.Event{TraceID: "a", Kind: "classifier", Provider: "dec", Model: "judge", StatusCode: 200,
-		Difficulty: "high", RoutingRationale: "decisions classifier answered ..."})
+		Difficulty: "high", Workload: "agentic", RoutingRationale: "decisions classifier answered ..."})
 	// Request 2: the llm call failed, so its fallback answered then.
 	rec(store.Event{TraceID: "b", Kind: "client", Provider: "claude", Model: "opus", StatusCode: 200})
 	rec(store.Event{TraceID: "b", Kind: "classifier", Provider: "claude", Model: "haiku", StatusCode: 502,
@@ -158,7 +159,7 @@ routers:
 
 	f, note := h.prefillFrom(t.Context(), 1)
 	got := picked(f)
-	if got["domain-llm/domain"] != "code" || got["decide/difficulty"] != "high" {
+	if got["domain-llm/domain"] != "code" || got["decide/difficulty"] != "high" || got["decide/workload"] != "agentic" {
 		t.Errorf("picks = %v (note %q)", got, note)
 	}
 	if !strings.Contains(note, "classifier answers as recorded") {

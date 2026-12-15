@@ -62,7 +62,7 @@ func TestSchemaAppliesAndRoundTrips(t *testing.T) {
 		RoutingRationale: "policy rule matched domain=code_generation",
 		Domain:           "code_generation",
 		Difficulty:       "easy",
-		CostClass:        "budget",
+		Workload:         "agentic",
 		Confidence:       0.82,
 		Usage:            types.Usage{InputTokens: 1200, OutputTokens: 340, CacheRead: 100, CacheWrite: 0, CostUSD: 0.000725},
 		LatencyMs:        910,
@@ -304,6 +304,13 @@ func TestMigrationAddsRequestKindToAnExistingTable(t *testing.T) {
 	if stopReasonColumns != 1 {
 		t.Fatal("stop_reason column missing after migrating an existing requests table")
 	}
+	var workloadColumns int
+	if err := r.db.QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info('requests') WHERE name = 'workload'`).Scan(&workloadColumns); err != nil {
+		t.Fatalf("check workload migration: %v", err)
+	}
+	if workloadColumns != 1 {
+		t.Fatal("workload column missing after migrating an existing requests table")
+	}
 }
 
 // TestMigrationRenamesEffortToDifficulty is the upgrade path for #79: the
@@ -495,7 +502,7 @@ func TestEmptyStringsBecomeNull(t *testing.T) {
 		t.Fatalf("insertRequest: %v", err)
 	}
 
-	for _, col := range []string{"session_key", "client_id", "alias_used", "domain", "difficulty", "cost_class", "error", "tool_calls_json", "config_epoch"} {
+	for _, col := range []string{"session_key", "client_id", "alias_used", "domain", "difficulty", "workload", "error", "tool_calls_json", "config_epoch"} {
 		var isNull int
 		q := `SELECT ` + col + ` IS NULL FROM requests WHERE trace_id = 'trace-nulls'`
 		if err := db.QueryRowContext(ctx, q).Scan(&isNull); err != nil {

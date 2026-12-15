@@ -209,8 +209,10 @@ const (
 )
 
 // KnownCapabilities is the set a `detect:` block may name, in the order an
-// error message should list them.
-var KnownCapabilities = []string{CapToolUse, CapAttachment, CapVision, CapLongContext}
+// error message should list them. CapVision is deliberately absent: it is a
+// guess from the request's text (keywords), with no structural predicate, so a
+// `detect: [vision]` could never fire — CapAttachment is its structural form.
+var KnownCapabilities = []string{CapToolUse, CapAttachment, CapLongContext}
 
 // Axis names. Canonical, and the source of truth KnownAxes is built from, so
 // the config package can name an axis without importing internal/classifier

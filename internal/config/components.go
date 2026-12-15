@@ -51,7 +51,7 @@ type HeuristicOptions struct {
 	Decisive bool `yaml:"decisive,omitempty"`
 
 	// Capabilities proven from the request's structure rather than its
-	// words: vision, tool_use, long_context. Capabilities axis only.
+	// words: tool_use, attachment, long_context. Capabilities axis only.
 	Detect []string `yaml:"detect,omitempty"`
 	// Token threshold for detect: long_context. Required when long_context
 	// is detected.
@@ -236,7 +236,7 @@ type PromptRewriteOptions struct {
 	Action string `yaml:"action,omitempty"`
 	// The text a replace action puts in place of the match.
 	Replacement string `yaml:"replacement,omitempty"`
-	// The paragraph separator strip_paragraph uses (default a blank line).
+	// The paragraph separator strip_paragraph uses (default a newline, "\n").
 	ParagraphBoundary string `yaml:"paragraph_boundary,omitempty"`
 	// HTTP status a block action refuses with (default 403).
 	BlockStatus int `yaml:"block_status,omitempty"`

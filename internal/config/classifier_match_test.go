@@ -168,6 +168,22 @@ classifiers:
 	}
 }
 
+// vision has no structural predicate (it is a keyword guess; attachment is its
+// structural form), so detecting it could never fire. Reject it at load rather
+// than accept a classifier that silently never matches.
+func TestCapabilityDetectRejectsVision(t *testing.T) {
+	err := loadConfig(t, baseConfig+`
+classifiers:
+  - name: "capability"
+    type: "capability_detector"
+    config:
+      detect: ["vision"]
+`)
+	if err == nil || !strings.Contains(err.Error(), "unknown capability") {
+		t.Fatalf("want detect: [vision] rejected as an unknown capability, got %v", err)
+	}
+}
+
 // detect fills the capabilities axis, so it is meaningless anywhere else — the
 // structural hit would be discarded by the axis it is written to.
 func TestCapabilityDetectRejectsWrongAxis(t *testing.T) {

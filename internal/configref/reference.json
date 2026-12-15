@@ -560,7 +560,7 @@
         },
         {
           "name": "detect",
-          "doc": "Capabilities proven from the request's structure rather than its words: vision, tool_use, long_context. Capabilities axis only.",
+          "doc": "Capabilities proven from the request's structure rather than its words: tool_use, attachment, long_context. Capabilities axis only.",
           "value": {
             "kind": "list",
             "elem": {
@@ -975,7 +975,7 @@
         },
         {
           "name": "paragraph_boundary",
-          "doc": "The paragraph separator strip_paragraph uses (default a blank line).",
+          "doc": "The paragraph separator strip_paragraph uses (default a newline, \"\\n\").",
           "value": {
             "kind": "string"
           }

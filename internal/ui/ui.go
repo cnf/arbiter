@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -109,6 +110,16 @@ type Handler struct {
 	// costs one atomic load and no store query.
 	shellGen atomic.Uint64
 
+	// discoveryUnseen is the nav's Discovery "N new" count, kept in memory
+	// rather than queried per page load (#113): it changes only when the
+	// rollup folds new content in (DiscoveryChanged) or a pattern is marked
+	// (DiscoverySetStateHandler), never with the passage of time. -1 means
+	// not yet known (or the last count failed), and the next read computes
+	// it. discoveryMu serialises recounts so a slow stale one cannot
+	// overwrite a newer result.
+	discoveryUnseen atomic.Int64
+	discoveryMu     sync.Mutex
+
 	// discoveryCache holds the Discovery ledger's expensive query result
 	// per parameter combination — see discovery.go's discoveryCache doc
 	// comment for why a TTL cache is the right shape here.
@@ -126,7 +137,7 @@ func New(reader *store.Reader, l logging.Logger) *Handler {
 	if err != nil {
 		panic("ui: embedded static tree: " + err.Error())
 	}
-	return &Handler{
+	h := &Handler{
 		reader:         reader,
 		logger:         l,
 		pages:          parseTemplates(),
@@ -135,6 +146,8 @@ func New(reader *store.Reader, l logging.Logger) *Handler {
 		assetVersion:   versionOf(assets),
 		discoveryCache: newDiscoveryCache(),
 	}
+	h.discoveryUnseen.Store(-1)
+	return h
 }
 
 // SetCaptureContent records whether storage.capture_content is on, so the
@@ -485,20 +498,15 @@ func (h *Handler) base(ctx context.Context, active string) viewBase {
 		overviewStat, overviewUnit = cost, "/24h"
 	}
 	discoveryStat, discoveryErrVal := "—", false
-	if h.reader != nil {
-		n, err := h.reader.UnseenDiscoveryCount(ctx, discoveryDefaultMinSessions)
-		if err != nil {
-			h.logger.LogError(ctx, "warn", err, map[string]interface{}{"phase": "admin_ui_nav_discovery_unseen"})
-		} else {
-			discoveryStat = strconv.FormatInt(n, 10)
-			discoveryErrVal = n > 0
-		}
+	if n, ok := h.discoveryCount(ctx); ok {
+		discoveryStat = strconv.FormatInt(n, 10)
+		discoveryErrVal = n > 0
 	}
 	return viewBase{
 		Nav: []navItem{
 			{Name: "Overview", Key: "overview", Href: "/admin/ui/overview", Stat: overviewStat, Unit: overviewUnit},
 			{Name: "Sessions", Key: "sessions", Href: "/admin/ui/sessions", Stat: sessionsStat, Unit: "active"},
-			{Name: "Discovery", Href: "/admin/ui/content/repeated", Stat: discoveryStat, Unit: "new", ErrVal: discoveryErrVal,
+			{Name: "Discovery", Key: "discovery", Href: "/admin/ui/content/repeated", Stat: discoveryStat, Unit: "new", ErrVal: discoveryErrVal,
 				StatHref: "/admin/ui/content/repeated?unseen=1"},
 			// Models reads the config, not the store, so its stat is always
 			// available: how many models the providers declare.

@@ -16,10 +16,13 @@ type shellStateResponse struct {
 	// currently rejected.
 	Banner string `json:"banner"`
 	// Stats maps a nav stat's data-nav-stat key to its new value. Only
-	// in-memory stats are here; the store-backed ones (Overview spend,
-	// Discovery's unseen count) stay page-load only, because refreshing them
-	// would put a query on every poll.
+	// in-memory stats are here (Models from the config, Discovery's unseen
+	// count, which is kept in memory and recounted on change); the Overview
+	// spend stays with the Overview's own refresh and Sessions with its tail.
 	Stats map[string]string `json:"stats"`
+	// Attention says, per stat key, whether the stat carries the errval
+	// highlight (Discovery's badge when anything is unseen).
+	Attention map[string]bool `json:"attention,omitempty"`
 }
 
 // ShellStateHandler serves GET /admin/ui/shell?gen=N, polled by shell.js on
@@ -46,9 +49,11 @@ func (h *Handler) ShellStateHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusInternalServerError, "rendering failed")
 		return
 	}
-	h.writeJSON(w, r, shellStateResponse{
-		Gen:    gen,
-		Banner: banner.String(),
-		Stats:  map[string]string{"models": strconv.Itoa(configuredModelCount(h.cfg.Load()))},
-	})
+	stats := map[string]string{"models": strconv.Itoa(configuredModelCount(h.cfg.Load()))}
+	h.discoveryStats(stats)
+	resp := shellStateResponse{Gen: gen, Banner: banner.String(), Stats: stats}
+	if v, ok := stats["discovery"]; ok {
+		resp.Attention = map[string]bool{"discovery": v != "0"}
+	}
+	h.writeJSON(w, r, resp)
 }

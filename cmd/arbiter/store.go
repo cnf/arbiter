@@ -94,7 +94,7 @@ const sweepInterval = time.Hour
 // One goroutine, not several: all of these are cheap, indexed operations on
 // the same database, and a separate ticker per concern would only add
 // contention for no benefit.
-func startSweeper(ctx context.Context, path, ttlSpec string, logger logging.Logger) {
+func startSweeper(ctx context.Context, path, ttlSpec string, logger logging.Logger, onRollup func(context.Context)) {
 	if path == "" {
 		return
 	}
@@ -153,6 +153,11 @@ func startSweeper(ctx context.Context, path, ttlSpec string, logger logging.Logg
 				}
 			} else if folded > 0 {
 				slog.Info("rolled up content hash stats", "requests_folded", folded)
+				// The nav's Discovery count reads these stats (#113):
+				// recount it now rather than on every page load.
+				if onRollup != nil {
+					onRollup(ctx)
+				}
 			}
 
 			pins, err := reader.SweepPins(ctx)

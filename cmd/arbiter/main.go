@@ -139,7 +139,7 @@ func main() {
 	// deleting data.
 	sweepCtx, stopSweeper := context.WithCancel(context.Background())
 	defer stopSweeper()
-	startSweeper(sweepCtx, cfg.Storage.Path, cfg.Storage.ContentTTL, logger)
+	startSweeper(sweepCtx, cfg.Storage.Path, cfg.Storage.ContentTTL, logger, adminUI.DiscoveryChanged)
 
 	r := newRouter(handler, admin, stats, adminUI, cfg.Admin.ForwardAuthHeader)
 

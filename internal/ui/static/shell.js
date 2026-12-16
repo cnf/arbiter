@@ -1,5 +1,6 @@
 // shell.js keeps the page chrome current without a reload (#113): the
-// rejected-config banner and the in-memory nav stats (Models). It polls
+// rejected-config banner and the in-memory nav stats (Models, and
+// Discovery's unseen count, which the server recounts only on change). It polls
 // /admin/ui/shell with the generation the page was rendered at; the server
 // answers 204 until a reload (or a rejected one) moves that generation, so an
 // idle check is one atomic load server-side and no store query.
@@ -72,6 +73,13 @@
       stat.textContent = stats[key];
       if (unit) {
         stat.appendChild(unit);
+      }
+    });
+    var attention = p.attention || {};
+    Object.keys(attention).forEach(function (key) {
+      var stat = document.querySelector('[data-nav-stat="' + key + '"]');
+      if (stat) {
+        stat.classList.toggle("errval", !!attention[key]);
       }
     });
   }

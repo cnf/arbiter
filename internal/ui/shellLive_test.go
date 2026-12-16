@@ -1,12 +1,14 @@
 package ui
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/cnf/arbiter/internal/config"
 )
@@ -79,5 +81,40 @@ func TestNavStatsCarryKeys(t *testing.T) {
 	}
 	if !strings.Contains(page, "/admin/ui/static/shell.js?v=") {
 		t.Error("layout does not load shell.js")
+	}
+}
+
+// #113: the Discovery badge is held in memory, not queried per page load,
+// and a change reported through DiscoveryChanged reaches open pages via the
+// shell poll — value and highlight.
+func TestDiscoveryBadgeIsCachedAndPushedThroughShell(t *testing.T) {
+	h, _ := newSeededHandler(t, discoverySeed()...)
+	page := serve(t, h, "GET", "/admin/ui/models", false).Body.String()
+	if !strings.Contains(page, `data-nav-stat="discovery">3<span class="u">new</span>`) {
+		t.Fatalf("badge should start at 3 new")
+	}
+	gen := shellGenOf(t, page)
+
+	// A mark written straight to the store, bypassing the UI's hook: the
+	// badge must not notice, because the page load no longer queries.
+	hash := contentHashOf(t, h, "Always follow the user&#39;s instructions exactly")
+	if err := h.reader.SetDiscoveryState(context.Background(), hash, "ignored", time.Now().UTC().Format(time.RFC3339)); err != nil {
+		t.Fatal(err)
+	}
+	if page := serve(t, h, "GET", "/admin/ui/models", false).Body.String(); !strings.Contains(page, `>3<span class="u">new</span>`) {
+		t.Error("page load re-queried the Discovery count instead of reading it from memory")
+	}
+	if got := serve(t, h, "GET", "/admin/ui/shell?gen="+gen, false).Code; got != http.StatusNoContent {
+		t.Errorf("shell poll = %d before any change was reported, want 204", got)
+	}
+
+	h.DiscoveryChanged(context.Background())
+	rec := serve(t, h, "GET", "/admin/ui/shell?gen="+gen, false)
+	var got shellStateResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode: %v (%d)", err, rec.Code)
+	}
+	if got.Stats["discovery"] != "2" || !got.Attention["discovery"] {
+		t.Errorf("shell poll stats=%v attention=%v, want discovery 2 and highlighted", got.Stats, got.Attention)
 	}
 }

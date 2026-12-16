@@ -106,7 +106,7 @@ type RequestFilter struct {
 	SessionKey string // "none" is not special-cased — see ListRequests
 	Alias      string
 	StatusCode int
-	ErrorsOnly bool // status_code >= 400
+	ErrorsOnly bool // errorStatusSQL: >= 400, minus client hang-ups (#115)
 	Limit      int  // clamped to [1, maxRequestListLimit]; 0 means the default
 
 	// Kind filters to an exact requests.kind value ("client", "classifier",
@@ -340,7 +340,7 @@ func (r *Reader) ListRequests(ctx context.Context, f RequestFilter) ([]RequestRo
 		args = append(args, f.StatusCode)
 	}
 	if f.ErrorsOnly {
-		where = append(where, "status_code >= 400")
+		where = append(where, errorStatusSQL)
 	}
 	if f.Kind != "" {
 		where = append(where, "kind = ?")
@@ -664,3 +664,15 @@ func formatTime(v interface{}) string {
 		return fmt.Sprint(t)
 	}
 }
+
+// StatusClientClosed is the status recorded when the client hung up before
+// the response finished (nginx's 499, #115). It is not a failure, so it is
+// left out of every error count and the errors-only filter.
+const StatusClientClosed = 499
+
+// errorStatusSQL is the one definition of "this row is an error" for every
+// count and filter in the store, so the rule can't drift between views.
+const errorStatusSQL = "(status_code >= 400 AND status_code <> 499)"
+
+// IsErrorStatus is errorStatusSQL for code that holds a row in memory.
+func IsErrorStatus(code int64) bool { return code >= 400 && code != StatusClientClosed }

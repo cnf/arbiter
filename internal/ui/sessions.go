@@ -215,7 +215,7 @@ func splitThreads(rows []store.RequestRow) (main []store.RequestRow, threads []l
 				continue
 			}
 			t.Turns++
-			if row.StatusCode >= 400 {
+			if store.IsErrorStatus(row.StatusCode) {
 				t.Errors++
 			}
 		}

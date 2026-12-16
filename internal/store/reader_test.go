@@ -601,3 +601,32 @@ func TestSessionTurnForRequestNoSessionKey(t *testing.T) {
 		t.Errorf("SessionTurnForRequest(no session key) reported ok, want false")
 	}
 }
+
+// #115: a client hang-up (499) is not an error. It must stay out of the error
+// count and the errors-only filter, while Arbiter's own 504 and an upstream
+// 502 stay in.
+func TestClientClosedIsNotAnError(t *testing.T) {
+	r, q := newTestReader(t)
+	now := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
+	for i, code := range []int{200, StatusClientClosed, 502, 504} {
+		insertRow(t, q, Event{Ts: now.Add(time.Duration(i) * time.Minute), StatusCode: code})
+	}
+
+	stats, err := r.Overall(context.Background(), Window{Since: now.Add(-time.Hour)})
+	if err != nil {
+		t.Fatalf("Overall: %v", err)
+	}
+	if stats.Errors != 2 {
+		t.Errorf("Errors = %d, want 2 (502 and 504, not the 499)", stats.Errors)
+	}
+	rows, err := r.ListRequests(context.Background(), RequestFilter{ErrorsOnly: true})
+	if err != nil {
+		t.Fatalf("ListRequests: %v", err)
+	}
+	if len(rows) != 2 {
+		t.Errorf("errors-only returned %d rows, want 2", len(rows))
+	}
+	if IsErrorStatus(StatusClientClosed) || !IsErrorStatus(504) || IsErrorStatus(200) {
+		t.Error("IsErrorStatus disagrees with errorStatusSQL")
+	}
+}

@@ -461,7 +461,7 @@ func (p *Pipeline) executeStream(ctx context.Context, traceID string, route type
 // one (#115). 499 is nginx's "client closed request"; 504 is a gateway
 // timeout, which is what Arbiter's idle watchdog is.
 const (
-	statusClientClosed   = 499
+	statusClientClosed   = store.StatusClientClosed
 	statusGatewayTimeout = http.StatusGatewayTimeout
 )
 

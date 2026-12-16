@@ -776,6 +776,9 @@ footer.appfoot .spacer {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%;
 }
 .entry .row .main .u-preview { color: var(--user-text); }
+/* « marks a summary that is the reply (#116), mirroring » on sent text.
+ * Faint, so it reads as a direction cue, not as part of the text. */
+.entry .row .main .summary .dir-in { color: var(--text-faint); }
 .entry .row .main .badge { color: var(--text-faint); font-size: 12px; font-family: var(--fixed); }
 .entry .row .side { display: flex; gap: 8px; justify-content: flex-end; color: var(--text-faint); font-size: 12px; align-self: center; }
 .entry .row.error-row .main .summary { color: var(--err); }

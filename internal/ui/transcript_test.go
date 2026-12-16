@@ -1181,3 +1181,37 @@ func TestTranscriptListColumnIsResizable(t *testing.T) {
 		t.Errorf("listResize.js is not embedded: %v", err)
 	}
 }
+
+// Received text gets « beside it, mirroring » on sent text (#116) — but only
+// when the summary really is the reply. A turn with no reply content falls
+// back to its own user preview as summary, and a « there would label sent
+// text as received.
+func TestTranscriptListMarksReplyDirection(t *testing.T) {
+	now := time.Now().UTC()
+	key := "sess-dir"
+	replied := store.Event{
+		TraceID: "tr-replied", SessionKey: key, Kind: "client",
+		Provider: "anthropic", Model: "claude-sonnet", StatusCode: 200, Ts: now,
+		Content: &store.CapturedContent{
+			Request:  []store.Block{{MsgIndex: 0, Position: 0, Role: "user", Kind: "text", Body: []byte("what does the router do")}},
+			Response: []store.Block{{MsgIndex: 0, Position: 0, Role: "assistant", Kind: "reasoning", Body: []byte("thinking about routing")}},
+		},
+	}
+	userOnly := store.Event{
+		TraceID: "tr-useronly", SessionKey: key, Kind: "client",
+		Provider: "anthropic", Model: "claude-sonnet", StatusCode: 200, Ts: now.Add(time.Second),
+		Content: &store.CapturedContent{
+			Request: []store.Block{{MsgIndex: 0, Position: 0, Role: "user", Kind: "text", Body: []byte("a question with no captured reply")}},
+		},
+	}
+	h, _ := newSeededHandler(t, replied, userOnly)
+	body := serve(t, h, "GET", "/admin/ui/session?key="+key, false).Body.String()
+
+	chevron := `<span class="dir-in" aria-label="received">« </span>`
+	if !strings.Contains(body, chevron+"thinking about routing") {
+		t.Errorf("a reply summary lost its « marker:\n--- body ---\n%s", body)
+	}
+	if n := strings.Count(body, chevron); n != 1 {
+		t.Errorf("got %d « markers, want 1: a user-only turn's summary is sent text, not a reply", n)
+	}
+}

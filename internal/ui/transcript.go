@@ -111,6 +111,13 @@ type transcriptTurnView struct {
 	Badge   string
 	Summary string
 
+	// SummaryIsReply is true when Summary describes what came back (the
+	// assistant's reasoning or tool calls) rather than echoing the user
+	// preview. The row marks it with « to mirror the » on sent text (#116);
+	// a user-only turn falls back to its own preview, and a chevron there
+	// would label sent text as received.
+	SummaryIsReply bool
+
 	// UserPreview is the first user message's opening text, for the list row.
 	UserPreview string
 
@@ -818,12 +825,15 @@ func (h *Handler) splitBlocks(turn *transcriptTurnView, blocks []store.ContentBl
 // kind the request had been categorised by. The summary is still filled, so
 // the line reads "subagent — <what it did>" rather than a bare kind.
 func (h *Handler) summarizeTurn(turn *transcriptTurnView) {
+	hasReply := len(turn.Inspector.Reasoning) > 0 || len(turn.Inspector.Calls) > 0
 	if turn.RequestKind != "" {
 		if turn.Summary == "" {
 			turn.Summary = turn.contentSummary()
+			turn.SummaryIsReply = hasReply
 		}
 		return
 	}
+	turn.SummaryIsReply = hasReply
 	if len(turn.Inspector.Reasoning) > 0 {
 		turn.Badge = "reasoning"
 		turn.Summary = oneLine(turn.Inspector.Reasoning[0].Body, 110)

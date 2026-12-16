@@ -24,6 +24,7 @@ var funcs = stdhtml.FuncMap{
 	"ts":          fmtTs,
 	"clock":       fmtClock,
 	"statusClass": statusClass,
+	"outcome":     outcomeLabel,
 	"trunc":       truncBody,
 	"wasCut":      wasCut,
 	"clampLong":   visualClampLen,
@@ -296,9 +297,12 @@ func parseTS(s string) (time.Time, bool) {
 
 // statusClass maps an HTTP status to a CSS class. It returns an identifier
 // (never a body), which is the one kind of stored-ish value a template may use
-// in a class attribute.
+// in a class attribute. A client hang-up (499, #115) is not a failure and gets
+// its own neutral class rather than the 4xx warn colour.
 func statusClass(code int64) string {
 	switch {
+	case code == store.StatusClientClosed:
+		return "s-cancel"
 	case code >= 500:
 		return "s-err"
 	case code >= 400:
@@ -310,6 +314,28 @@ func statusClass(code int64) string {
 	default:
 		return "s-none"
 	}
+}
+
+// outcomeLabel says, in words, who ended a request that did not succeed
+// (#115). Arbiter must not let a status number imply something that didn't
+// happen: a 502 reads as "upstream failed", so a row whose origin is known is
+// labelled by that origin, and a pre-#115 "context canceled" 502, whose cause
+// can no longer be told, says so instead of guessing. Empty for a success or a
+// failure with nothing to add beyond its status.
+func outcomeLabel(code int64, errText, origin string) string {
+	switch {
+	case code == store.StatusClientClosed:
+		return "Cancelled by client"
+	case origin == "arbiter" && code == 504:
+		return "Arbiter stopped the stream: no data from upstream"
+	case origin == "arbiter":
+		return "Arbiter error"
+	case origin == "upstream":
+		return "Upstream error"
+	case origin == "" && code == 502 && strings.Contains(errText, "context canceled"):
+		return "Cause unknown (recorded before #115)"
+	}
+	return ""
 }
 
 // truncBody cuts a stored body to the preview cap on a rune boundary, so a

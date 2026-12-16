@@ -218,9 +218,12 @@ type RequestRow struct {
 	TTFTMs int64 `json:"ttft_ms,omitempty"`
 	// StopReason is the normalized upstream completion reason; empty when
 	// none arrived.
-	StopReason  string `json:"stop_reason,omitempty"`
-	StatusCode  int64  `json:"status_code"`
-	Error       string `json:"error,omitempty"`
+	StopReason string `json:"stop_reason,omitempty"`
+	StatusCode int64  `json:"status_code"`
+	Error      string `json:"error,omitempty"`
+	// ErrorOrigin is who caused a failed outcome: "upstream", "arbiter" or
+	// "client" (#115). Empty on success and on rows recorded before #115.
+	ErrorOrigin string `json:"error_origin,omitempty"`
 	Stream      bool   `json:"stream"`
 	ConfigEpoch string `json:"config_epoch,omitempty"`
 	// Kind is "client" (real traffic, the default) or one of Arbiter's own
@@ -305,7 +308,8 @@ const requestRowColumns = `
     routing_rationale, domain, difficulty, workload, input_tokens, output_tokens,
     cost_usd, latency_ms, status_code, error, stream, config_epoch, kind, request_kind, arrival_ts,
     CAST(arrival_ts AS TEXT), required_capabilities_json, tags_json, client_effort, thread_key,
-    client_thinking, sent_effort, sent_thinking, reasoning_note, billing, ttft_ms, stop_reason, reasoning_shaped`
+    client_thinking, sent_effort, sent_thinking, reasoning_note, billing, ttft_ms, stop_reason, reasoning_shaped,
+    error_origin`
 
 // ListRequests returns requests newest first, narrowed by f.
 //
@@ -489,13 +493,14 @@ FROM requests WHERE id = ?`
 		tools        sql.NullString
 		client       sql.NullString
 		headers      sql.NullString
+		errOrigin    sql.NullString
 	)
 	err := r.db.QueryRowContext(ctx, q, id).Scan(
 		&d.ID, &d.TraceID, &tsRaw, &d.TsRaw, &session, &d.Format, &d.Provider, &d.Model, &actual, &alias,
 		&d.RoutingRationale, &domain, &difficulty, &workload, &d.InputTokens, &d.OutputTokens,
 		&d.CostUSD, &d.LatencyMs, &d.StatusCode, &errText, &d.Stream, &epoch, &d.Kind, &reqKind,
 		&arrivalTs, &arrivalTsRaw, &capabilities, &tags, &clientEffort, &thread,
-		&reasoning.clientThinking, &reasoning.sentEffort, &reasoning.sentThinking, &reasoning.note, &reasoning.billing, &reasoning.ttft, &reasoning.stopReason, &reasoning.shaped,
+		&reasoning.clientThinking, &reasoning.sentEffort, &reasoning.sentThinking, &reasoning.note, &reasoning.billing, &reasoning.ttft, &reasoning.stopReason, &reasoning.shaped, &errOrigin,
 		&conf, &d.CacheReadTokens, &d.CacheWriteTokens, &tools, &client, &headers)
 	if errors.Is(err, sql.ErrNoRows) {
 		return RequestDetail{}, false, nil
@@ -528,6 +533,7 @@ FROM requests WHERE id = ?`
 		}
 	}
 	d.Error = errText.String
+	d.ErrorOrigin = errOrigin.String
 	d.ConfigEpoch = epoch.String
 	d.RequestKind = reqKind.String
 	d.ThreadKey = thread.String
@@ -606,13 +612,14 @@ func scanRequestRow(rows *sql.Rows) (RequestRow, error) {
 		clientEffort sql.NullString
 		thread       sql.NullString
 		reasoning    reasoningColumns
+		errOrigin    sql.NullString
 	)
 	if err := rows.Scan(&s.ID, &s.TraceID, &tsRaw, &s.TsRaw, &session, &s.Format, &s.Provider,
 		&s.Model, &actual, &alias, &s.RoutingRationale, &domain, &difficulty, &workload,
 		&s.InputTokens, &s.OutputTokens, &s.CostUSD, &s.LatencyMs, &s.StatusCode,
 		&errText, &s.Stream, &epoch, &s.Kind, &reqKind, &arrivalTs, &arrivalTsRaw, &capabilities,
 		&tags, &clientEffort, &thread,
-		&reasoning.clientThinking, &reasoning.sentEffort, &reasoning.sentThinking, &reasoning.note, &reasoning.billing, &reasoning.ttft, &reasoning.stopReason, &reasoning.shaped); err != nil {
+		&reasoning.clientThinking, &reasoning.sentEffort, &reasoning.sentThinking, &reasoning.note, &reasoning.billing, &reasoning.ttft, &reasoning.stopReason, &reasoning.shaped, &errOrigin); err != nil {
 		return RequestRow{}, fmt.Errorf("scan request row: %w", err)
 	}
 	s.Ts = formatTime(tsRaw)
@@ -637,6 +644,7 @@ func scanRequestRow(rows *sql.Rows) (RequestRow, error) {
 		}
 	}
 	s.Error = errText.String
+	s.ErrorOrigin = errOrigin.String
 	s.ConfigEpoch = epoch.String
 	s.RequestKind = reqKind.String
 	s.ThreadKey = thread.String

@@ -533,6 +533,8 @@ footer.appfoot .spacer {
 .node.client.s-err { border-color: var(--err); }
 .node.client.s-warn { border-color: var(--warn); }
 .node.client.s-note { border-color: var(--note); }
+/* #115: a client hang-up is not a failure — neutral, never err/warn. */
+.node.client.s-cancel { border-color: var(--text-faint); border-style: dashed; }
 .node.client.is-selected { background: var(--ok); }
 .node.client.s-err.is-selected { background: var(--err); }
 .node.client.s-warn.is-selected { background: var(--warn); }
@@ -748,6 +750,7 @@ footer.appfoot .spacer {
 .entry .row .dot.err { background: var(--err); }
 .entry .row .dot.user { background: var(--user); }
 .entry .row .dot.warn { background: var(--warn); }
+.entry .row .dot.cancel { background: var(--text-faint); }
 .entry .row .dot.title { background: var(--kind-title); }
 .entry .row .dot.subagent { background: var(--kind-subagent); }
 /* Deliberately stacked (not the mockup's cascade-collision version — see
@@ -839,6 +842,7 @@ tr.more-row > td { padding: 12px 1rem; text-align: center; }
   border: 1px solid var(--border); color: var(--text-dim);
 }
 .f-head .chip.err { border-color: var(--err); color: var(--err); }
+.f-head .chip.cancel { border-color: var(--border-strong); color: var(--text-dim); }
 .f-head .chip.kind { border-color: var(--warn); color: var(--warn); }
 /* Config epoch: dim context at the right end of the header line, not a
    headline tile. margin-left:auto pushes it right even when the row does not
@@ -906,6 +910,7 @@ tr.more-row > td { padding: 12px 1rem; text-align: center; }
   white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: 14px;
 }
 .error-block b {  font-size: 12px; }
+.error-block.cancel { background: transparent; border-color: var(--border-strong); color: var(--text-dim); }
 
 /* classifier verdict: the axes a classifier call decided, plus its words —
  * always --purple, matching the classifier color used in the Sessions lane

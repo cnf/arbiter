@@ -143,12 +143,12 @@
     var tag = (ev.target.tagName || "").toLowerCase();
     if (tag === "input" || tag === "textarea" || ev.target.isContentEditable) return;
 
-    if (ev.key === "ArrowDown" || ev.key === "j" || ev.key === "n") {
+    if (ev.key === "ArrowDown") {
       ev.preventDefault();
       move(1);
       return;
     }
-    if (ev.key === "ArrowUp" || ev.key === "k" || ev.key === "p") {
+    if (ev.key === "ArrowUp") {
       ev.preventDefault();
       move(-1);
       return;

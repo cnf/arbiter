@@ -46,8 +46,8 @@
 
   /* ---- text ---- */
   --text: #e6e8ec;
-  --text-dim: #9aa1ac;
-  --text-faint: #6b7280;
+  --text-dim: #c9ced6;
+  --text-faint: #aab1bc;
 
   /* ---- brand / accent ---- */
   --primary: #ff6700;
@@ -105,8 +105,8 @@ html[data-theme="light"] {
   --border-strong: #d2cfc6;
 
   --text: #17181b;
-  --text-dim: #6e6a61;
-  --text-faint: #a5a196;
+  --text-dim: #45423c;
+  --text-faint: #5e5a52;
 
   --accent: #0072cc;
   --accent-strong: #0072cc;

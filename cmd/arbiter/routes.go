@@ -84,12 +84,18 @@ func newRouter(handler *arbiterhttp.Handler, admin *arbiterhttp.AdminHandler, st
 	// `/` or a `:` in one would break the route. This mirrors /admin/stats/session.
 	r.HandleFunc("/admin/ui/sessions", arbiterhttp.Gate(forwardAuthHeader, adminUI.SessionsHandler)).Methods("GET")
 	r.HandleFunc("/admin/ui/sessions/tail", arbiterhttp.Gate(forwardAuthHeader, adminUI.SessionsTailHandler)).Methods("GET")
+	// Shell state (#113): the banner and in-memory nav stats, polled by
+	// shell.js; a 204 until a reload changes them.
+	r.HandleFunc("/admin/ui/shell", arbiterhttp.Gate(forwardAuthHeader, adminUI.ShellStateHandler)).Methods("GET")
 	r.HandleFunc("/admin/ui/session", arbiterhttp.Gate(forwardAuthHeader, adminUI.SessionHandler)).Methods("GET")
 
 	// Overview (#54): the routing-flow page. The old pivot explorer and its
 	// series.json chart endpoint were deleted with it — the rebuild is
 	// greenfield, so nothing of that page survives to route to.
 	r.HandleFunc("/admin/ui/overview", arbiterhttp.Gate(forwardAuthHeader, adminUI.OverviewHandler)).Methods("GET")
+	// Live KPI/quota refresh (#113): 204 unless a request or a quota poll
+	// landed since the caller's markers; never re-runs the flow query.
+	r.HandleFunc("/admin/ui/overview/live", arbiterhttp.Gate(forwardAuthHeader, adminUI.OverviewLiveHandler)).Methods("GET")
 	// The per-node drawer, fetched on click. Registered before nothing in
 	// particular, but kept adjacent to its page: it is a fragment-only endpoint
 	// and has no full-page form.

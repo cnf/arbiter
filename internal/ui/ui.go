@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -102,6 +103,23 @@ type Handler struct {
 	// Same concurrency as cfg: written by a reload, read by every render.
 	rejected atomic.Pointer[RejectedConfig]
 
+	// shellGen counts changes to the in-memory state the shell shows on
+	// every page (the rejected-config banner, the Models nav stat): bumped
+	// by SetConfig and SetRejected. shell.js polls with the generation its
+	// page was rendered at and gets a 204 until it moves (#113), so a check
+	// costs one atomic load and no store query.
+	shellGen atomic.Uint64
+
+	// discoveryUnseen is the nav's Discovery "N new" count, kept in memory
+	// rather than queried per page load (#113): it changes only when the
+	// rollup folds new content in (DiscoveryChanged) or a pattern is marked
+	// (DiscoverySetStateHandler), never with the passage of time. -1 means
+	// not yet known (or the last count failed), and the next read computes
+	// it. discoveryMu serialises recounts so a slow stale one cannot
+	// overwrite a newer result.
+	discoveryUnseen atomic.Int64
+	discoveryMu     sync.Mutex
+
 	// discoveryCache holds the Discovery ledger's expensive query result
 	// per parameter combination — see discovery.go's discoveryCache doc
 	// comment for why a TTL cache is the right shape here.
@@ -119,7 +137,7 @@ func New(reader *store.Reader, l logging.Logger) *Handler {
 	if err != nil {
 		panic("ui: embedded static tree: " + err.Error())
 	}
-	return &Handler{
+	h := &Handler{
 		reader:         reader,
 		logger:         l,
 		pages:          parseTemplates(),
@@ -128,6 +146,8 @@ func New(reader *store.Reader, l logging.Logger) *Handler {
 		assetVersion:   versionOf(assets),
 		discoveryCache: newDiscoveryCache(),
 	}
+	h.discoveryUnseen.Store(-1)
+	return h
 }
 
 // SetCaptureContent records whether storage.capture_content is on, so the
@@ -151,12 +171,16 @@ func (h *Handler) SetVersion(v string) {
 // once at wiring time and again on every reload — see cfg's field comment.
 func (h *Handler) SetConfig(cfg *config.Config) {
 	h.cfg.Store(cfg)
+	h.shellGen.Add(1)
 }
 
 // QuotaSource is what the Overview reads quota windows from (#90);
 // *quota.Tracker in production.
 type QuotaSource interface {
 	Snapshots() []quota.Snapshot
+	// Gen moves whenever Snapshots may return something new, so the
+	// Overview's live refresh (#113) can skip re-rendering an unchanged card.
+	Gen() uint64
 }
 
 // SetQuota installs the quota source. Called once at wiring time; nil (the
@@ -211,6 +235,7 @@ func NewRejectedConfig(path string, raw []byte, msg string, line int) *RejectedC
 // SetRejected records (or, with nil, clears) a failed config load.
 func (h *Handler) SetRejected(r *RejectedConfig) {
 	h.rejected.Store(r)
+	h.shellGen.Add(1)
 }
 
 // SetTracer installs the dry-run function (#106). Called once at wiring
@@ -417,6 +442,9 @@ type viewBase struct {
 	StoreDisabledReason string
 	// Rejected is the last failed config load, if any (#107).
 	Rejected *RejectedConfig
+	// ShellGen is the shell-state generation this page was rendered at;
+	// shell.js polls from it (#113).
+	ShellGen uint64
 	Now      time.Time
 }
 
@@ -428,6 +456,8 @@ type viewBase struct {
 // placeholder-but-intentional value the accepted mockups carry, not a live
 // query: see design/REDESIGN.md §8 item 5.
 type navItem struct {
+	// Key names the stat for scripts that refresh it (data-nav-stat).
+	Key    string
 	Name   string
 	Href   string
 	Stat   string
@@ -450,6 +480,10 @@ type navItem struct {
 // absent" rule for the other two — the mockup's "$18/24h"/"2 gaps" were
 // placeholders that are no longer needed once every stat has a query.
 func (h *Handler) base(ctx context.Context, active string) viewBase {
+	// Read the generation before the state it covers: a change landing in
+	// between then shows as a newer generation on the next poll, never as
+	// a stale page that claims to be current.
+	gen := h.shellGen.Load()
 	sessionsStat := "—"
 	if h.reader != nil {
 		n, err := h.reader.ActiveSessionCount(ctx)
@@ -464,27 +498,23 @@ func (h *Handler) base(ctx context.Context, active string) viewBase {
 		overviewStat, overviewUnit = cost, "/24h"
 	}
 	discoveryStat, discoveryErrVal := "—", false
-	if h.reader != nil {
-		n, err := h.reader.UnseenDiscoveryCount(ctx, discoveryDefaultMinSessions)
-		if err != nil {
-			h.logger.LogError(ctx, "warn", err, map[string]interface{}{"phase": "admin_ui_nav_discovery_unseen"})
-		} else {
-			discoveryStat = strconv.FormatInt(n, 10)
-			discoveryErrVal = n > 0
-		}
+	if n, ok := h.discoveryCount(ctx); ok {
+		discoveryStat = strconv.FormatInt(n, 10)
+		discoveryErrVal = n > 0
 	}
 	return viewBase{
 		Nav: []navItem{
-			{Name: "Overview", Href: "/admin/ui/overview", Stat: overviewStat, Unit: overviewUnit},
-			{Name: "Sessions", Href: "/admin/ui/sessions", Stat: sessionsStat, Unit: "active"},
-			{Name: "Discovery", Href: "/admin/ui/content/repeated", Stat: discoveryStat, Unit: "new", ErrVal: discoveryErrVal,
+			{Name: "Overview", Key: "overview", Href: "/admin/ui/overview", Stat: overviewStat, Unit: overviewUnit},
+			{Name: "Sessions", Key: "sessions", Href: "/admin/ui/sessions", Stat: sessionsStat, Unit: "active"},
+			{Name: "Discovery", Key: "discovery", Href: "/admin/ui/content/repeated", Stat: discoveryStat, Unit: "new", ErrVal: discoveryErrVal,
 				StatHref: "/admin/ui/content/repeated?unseen=1"},
 			// Models reads the config, not the store, so its stat is always
 			// available: how many models the providers declare.
-			{Name: "Models", Href: "/admin/ui/models", Stat: strconv.Itoa(configuredModelCount(h.cfg.Load())), Unit: "declared"},
+			{Name: "Models", Key: "models", Href: "/admin/ui/models", Stat: strconv.Itoa(configuredModelCount(h.cfg.Load())), Unit: "declared"},
 		},
 		Active:        active,
 		Rejected:      h.rejected.Load(),
+		ShellGen:      gen,
 		AssetVersion:  h.assetVersion,
 		Version:       h.version,
 		Now:           time.Now().UTC(),

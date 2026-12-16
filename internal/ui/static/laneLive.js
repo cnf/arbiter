@@ -79,6 +79,10 @@
 
           applyLanes(payload.lanes || []);
           applyActiveCount(payload.active_count);
+          // The shell (banner, Models stat) rides on this poll (#113).
+          if (window.ArbiterShell && typeof payload.shell_gen === "number") {
+            window.ArbiterShell.seen(payload.shell_gen);
+          }
         })
         .catch(function () {
           inFlight = false;

@@ -100,8 +100,12 @@ type Tracker struct {
 
 	mu        sync.Mutex
 	snapshots map[string][]Snapshot // by provider
-	stop      context.CancelFunc
-	onError   func(provider string, err error)
+	// gen counts snapshot changes (every poll result, good or failed, and
+	// every reconfigure), so a reader can tell "anything new?" without
+	// copying the snapshots. Read under mu.
+	gen     uint64
+	stop    context.CancelFunc
+	onError func(provider string, err error)
 }
 
 // NewTracker returns an idle tracker. onError (may be nil) is told about
@@ -131,6 +135,7 @@ func (t *Tracker) Configure(sources []Source) {
 		}
 	}
 	t.snapshots = keep
+	t.gen++
 	t.mu.Unlock()
 
 	for _, s := range sources {
@@ -162,6 +167,13 @@ func (t *Tracker) Snapshots() []Snapshot {
 	return out
 }
 
+// Gen is a counter that moves whenever Snapshots' result may have changed.
+func (t *Tracker) Gen() uint64 {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.gen
+}
+
 func (t *Tracker) run(ctx context.Context, s Source) {
 	tick := time.NewTicker(s.PollEvery)
 	defer tick.Stop()
@@ -190,6 +202,7 @@ func (t *Tracker) poll(ctx context.Context, s Source) {
 	now := time.Now()
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.gen++
 	if err != nil {
 		// Keep the last good values, marked with the failure, rather than
 		// blanking what is still the best information available.

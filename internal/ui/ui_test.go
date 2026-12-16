@@ -68,8 +68,10 @@ func serve(t *testing.T, h *Handler, method, target string, hx bool) *httptest.R
 	r.HandleFunc("/admin/ui/requests/{id}/guardrail-diff", h.GuardrailDiffHandler).Methods("GET")
 	r.HandleFunc("/admin/ui/sessions", h.SessionsHandler).Methods("GET")
 	r.HandleFunc("/admin/ui/sessions/tail", h.SessionsTailHandler).Methods("GET")
+	r.HandleFunc("/admin/ui/shell", h.ShellStateHandler).Methods("GET")
 	r.HandleFunc("/admin/ui/session", h.SessionHandler).Methods("GET")
 	r.HandleFunc("/admin/ui/overview", h.OverviewHandler).Methods("GET")
+	r.HandleFunc("/admin/ui/overview/live", h.OverviewLiveHandler).Methods("GET")
 	r.HandleFunc("/admin/ui/overview/node", h.OverviewNodeHandler).Methods("GET")
 	r.HandleFunc("/admin/ui/overview/node/close", h.OverviewNodeCloseHandler).Methods("GET")
 	r.HandleFunc("/admin/ui/config", h.ConfigHandler).Methods("GET")
@@ -201,6 +203,8 @@ var pageViews = map[string]viewEntry{
 // entry are the nested ones exercised through their page.
 var fragmentViews = map[string]viewEntry{
 	"overview-body":  {view: func(h *Handler, n string) interface{} { return overviewView{} }},
+	"overview-kpis":  {view: func(h *Handler, n string) interface{} { return []kpi(nil) }},
+	"overview-quota": {view: func(h *Handler, n string) interface{} { return []quotaRow(nil) }},
 	"overview-node":  {view: func(h *Handler, n string) interface{} { return flowNodeDetail{} }},
 	"session-rows":   {view: func(h *Handler, n string) interface{} { return sessionsView{} }},
 	"session-turns":  {view: func(h *Handler, n string) interface{} { return sessionView{} }},

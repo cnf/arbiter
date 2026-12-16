@@ -65,6 +65,11 @@ type sessionTailResponse struct {
 	// numbers for the same instant.
 	ActiveCount int64 `json:"active_count"`
 
+	// ShellGen is the shell-state generation (#113). laneLive.js hands it
+	// to shell.js, which fetches /admin/ui/shell only when it moved, so the
+	// Sessions page keeps one poll instead of gaining a second.
+	ShellGen uint64 `json:"shell_gen"`
+
 	// Error carries a query failure in the body rather than as an HTTP
 	// status: a poll fails, retries a few seconds later, and a 500 per
 	// poll would spam the console without telling the page anything a
@@ -132,7 +137,7 @@ func (h *Handler) SessionsTailHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	sinceTime := now.UTC().Add(-since)
-	resp := sessionTailResponse{ActiveCount: int64(len(activePins))}
+	resp := sessionTailResponse{ActiveCount: int64(len(activePins)), ShellGen: h.shellGen.Load()}
 	for key := range activePins {
 		s, ok, err := h.reader.SessionSummaryFor(ctx, key, sinceTime)
 		if err != nil {

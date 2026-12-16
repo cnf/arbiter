@@ -1,0 +1,32 @@
+{{/* overviewLive.html — the Overview's two live-refreshed strips (#113): the
+KPI strip and the quota card. Partials rather than inline in overview.html so
+the page and /admin/ui/overview/live render the same markup. Each takes its
+slice as dot. The wrappers carry the ids the refresh swaps into; the quota
+wrapper is always rendered so a card that appears after load has a home. */}}
+{{define "overview-kpis"}}{{range .}}
+      <div class="kpi">
+        <div class="l">{{.Label}}{{with .Note}} <span class="qual">{{.}}</span>{{end}}</div>
+        <div class="v">{{.Value}}{{if .HasDelta}}<span class="delta v{{.Verdict}}">{{.Delta}}</span>{{end}}</div>
+      </div>
+      {{end}}{{end}}
+
+{{define "overview-quota"}}{{with .}}
+    <div class="quota-strip" title="Subscription quota windows, as the upstream last reported them (via the provider's quota source), and metered credit read from the provider's account.">
+      {{range .}}
+      <div class="quota-row{{if .Stale}} stale{{end}}">
+        <span class="q-who"{{with .Credential}} title="credential: {{.}}"{{end}}>{{.Provider}}{{with .Upstream}} <span class="q-cred">{{.}}</span>{{end}}</span>
+        {{if .Metered}}<span class="q-kind" title="pay-per-use credit, not a subscription window">metered credit</span>{{end}}
+        {{with .Balance}}<span class="q-money">{{.}}</span>{{end}}
+        {{with .Today}}<span class="q-money">{{.}}</span>{{end}}
+        {{range .Windows}}
+        <span class="q-win {{.Level}}{{if .Limiting}} limiting{{end}}"{{if .Limiting}} title="the window currently limiting this account"{{end}}>
+          <b>{{.Name}}</b> {{with .Pct}}<span class="q-pct">{{.}}</span>{{end}} <span class="q-reset">{{.Reset}}</span>
+        </span>
+        {{else}}{{if not .Metered}}<span class="q-none">no quota data yet</span>{{end}}
+        {{end}}
+        {{with .AsOf}}<span class="q-asof">{{.}}</span>{{end}}
+        {{with .Err}}<span class="q-err" title="{{.}}">poll failed</span>{{end}}
+      </div>
+      {{end}}
+    </div>
+{{end}}{{end}}

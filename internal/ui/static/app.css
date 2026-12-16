@@ -705,8 +705,15 @@ footer.appfoot .spacer {
  * overrides that default. This is a latent bug in the mockup's own CSS too
  * (same omission there); it only surfaces with real data long enough to
  * overflow, which the mockup's static content never was. */
-.transcript .body { display: grid; grid-template-columns: 420px 1fr; flex: 1; min-height: 0; }
+.transcript .body { display: grid; grid-template-columns: var(--list-w, 420px) 5px 1fr; flex: 1; min-height: 0; }
 .list-pane { border-right: 1px solid var(--border-soft); overflow-y: auto; background: var(--bg); min-height: 0; }
+/* The list column's drag handle (#116): its own 5px track, so it never sits
+ * over either pane's scrollbar. --list-w is set by listResize.js. While a
+ * drag is on, text selection is off so the drag does not paint a selection
+ * across the list. */
+.list-resize { cursor: col-resize; background: transparent; touch-action: none; }
+.list-resize:hover, .transcript .body.resizing .list-resize { background: var(--accent); }
+.transcript .body.resizing { user-select: none; cursor: col-resize; }
 .list-toolbar {
   position: sticky; top: 0; z-index: 10; background: var(--bg);
   border-bottom: 1px solid var(--border-soft); padding: 8px 10px; display: flex; gap: 6px; align-items: center;
@@ -769,6 +776,9 @@ footer.appfoot .spacer {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%;
 }
 .entry .row .main .u-preview { color: var(--user-text); }
+/* « marks a summary that is the reply (#116), mirroring » on sent text.
+ * Faint, so it reads as a direction cue, not as part of the text. */
+.entry .row .main .summary .dir-in { color: var(--text-faint); }
 .entry .row .main .badge { color: var(--text-faint); font-size: 12px; font-family: var(--fixed); }
 .entry .row .side { display: flex; gap: 8px; justify-content: flex-end; color: var(--text-faint); font-size: 12px; align-self: center; }
 .entry .row.error-row .main .summary { color: var(--err); }
@@ -789,9 +799,16 @@ footer.appfoot .spacer {
  * while the base treatment paints nothing. Whoever adds a colour must
  * re-assert those four states (see the test that guards this). */
 
-/* internal calls a turn spawned (classifier/title/subagent today), indented
- * under their parent — one row each, own selectable inspector. */
-.entry .children { margin-left: 34px; border-left: 1px dashed var(--border); }
+/* Nesting depth (#116): a sub-query (title/subagent — the rows the thread
+ * picker selects) is one step in from the main thread, and a classifier call
+ * is one step in from whichever row spawned it. The indent sits on the whole
+ * .entry, so a sub-query's own classifier children move with it and stay one
+ * level deeper. Visual only: rows keep their chronological place in the list
+ * and are not regrouped under a parent (title→session attribution is
+ * inferred, see the 2026-09-27 regression). The rule is the neutral border
+ * token, not a kind colour — the internal-row palette is still undecided. */
+.entry.sub-entry { margin-left: 24px; border-left: 2px solid var(--border-strong); }
+.entry .children { margin-left: 46px; border-left: 1px dashed var(--border-strong); }
 .entry .child-row {
   display: grid; grid-template-columns: 14px 1fr 70px;
   gap: 8px; align-items: center; padding: 5px 10px 5px 12px; cursor: pointer;

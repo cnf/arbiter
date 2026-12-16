@@ -73,6 +73,12 @@ it is defined here and rendered as the whole content region. */}}
       </div>
     </div>
 
+    {{/* Drag to resize the list column (#116, listResize.js); double-click
+    resets it. Its own grid track, so it never overlaps either pane's
+    scrollbar. */}}
+    <div class="list-resize" id="list-resize" role="separator" aria-orientation="vertical"
+         title="drag to resize · double-click to reset"></div>
+
     <div class="focus-pane" id="focus-pane">
       <div class="empty-state">select a request to inspect it</div>
     </div>

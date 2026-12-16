@@ -1022,6 +1022,15 @@ func TestTranscriptListBadgesInternalRequestKinds(t *testing.T) {
 		t.Errorf("the ordinary user turn lost its plain row class:\n--- body ---\n%s", body)
 	}
 
+	// #116: the whole entry of a sub-query carries the nesting class, so its
+	// own classifier children indent with it; the main-thread turn does not.
+	if n := strings.Count(body, `class="entry sub-entry"`); n != 2 {
+		t.Errorf("got %d entries marked sub-entry, want 2 (title + subagent):\n--- body ---\n%s", n, body)
+	}
+	if !strings.Contains(body, `class="entry" data-thread=`) {
+		t.Errorf("the main-thread turn must stay a plain entry:\n--- body ---\n%s", body)
+	}
+
 	// The content label no longer replaces the kind — the exact regression.
 	// Scoped to the internal rows: an ordinary turn legitimately badges its own
 	// reasoning, so a page-wide Contains would fail on a correct page.
@@ -1132,5 +1141,77 @@ func TestTranscriptShowsChangedReasoning(t *testing.T) {
 	plain := serve(t, h, "GET", "/admin/ui/session?key=plain", false).Body.String()
 	if strings.Contains(plain, "sent upstream") {
 		t.Error("an unchanged request rendered a sent-upstream row")
+	}
+}
+
+// The list column is resizable (#116): the page ships the handle in its own
+// grid track, the layout loads the script that drives it, and the grid reads
+// its width from --list-w so the script never has to rewrite the template.
+func TestTranscriptListColumnIsResizable(t *testing.T) {
+	now := time.Now().UTC()
+	key := "sess-resize"
+	h, _ := newSeededHandler(t, store.Event{
+		TraceID: "tr-r", SessionKey: key, Kind: "client",
+		Provider: "anthropic", Model: "claude-sonnet", StatusCode: 200, Ts: now,
+	})
+	body := serve(t, h, "GET", "/admin/ui/session?key="+key, false).Body.String()
+
+	for _, want := range []string{
+		`id="list-resize" role="separator"`,
+		`/admin/ui/static/listResize.js?v=`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("session page missing %q", want)
+		}
+	}
+	// The handle sits between the two panes, or the grid tracks misalign.
+	list, handle, focus := strings.Index(body, `class="list-pane"`), strings.Index(body, `id="list-resize"`), strings.Index(body, `id="focus-pane"`)
+	if list >= handle || handle >= focus {
+		t.Errorf("resize handle must sit between .list-pane and .focus-pane (got %d, %d, %d)", list, handle, focus)
+	}
+
+	css, err := assets.ReadFile("static/app.css")
+	if err != nil {
+		t.Fatalf("read embedded CSS: %v", err)
+	}
+	if !strings.Contains(string(css), "grid-template-columns: var(--list-w, 420px) 5px 1fr;") {
+		t.Error("the transcript grid must take its list width from --list-w, with a track for the handle")
+	}
+	if _, err := assets.ReadFile("static/listResize.js"); err != nil {
+		t.Errorf("listResize.js is not embedded: %v", err)
+	}
+}
+
+// Received text gets « beside it, mirroring » on sent text (#116) — but only
+// when the summary really is the reply. A turn with no reply content falls
+// back to its own user preview as summary, and a « there would label sent
+// text as received.
+func TestTranscriptListMarksReplyDirection(t *testing.T) {
+	now := time.Now().UTC()
+	key := "sess-dir"
+	replied := store.Event{
+		TraceID: "tr-replied", SessionKey: key, Kind: "client",
+		Provider: "anthropic", Model: "claude-sonnet", StatusCode: 200, Ts: now,
+		Content: &store.CapturedContent{
+			Request:  []store.Block{{MsgIndex: 0, Position: 0, Role: "user", Kind: "text", Body: []byte("what does the router do")}},
+			Response: []store.Block{{MsgIndex: 0, Position: 0, Role: "assistant", Kind: "reasoning", Body: []byte("thinking about routing")}},
+		},
+	}
+	userOnly := store.Event{
+		TraceID: "tr-useronly", SessionKey: key, Kind: "client",
+		Provider: "anthropic", Model: "claude-sonnet", StatusCode: 200, Ts: now.Add(time.Second),
+		Content: &store.CapturedContent{
+			Request: []store.Block{{MsgIndex: 0, Position: 0, Role: "user", Kind: "text", Body: []byte("a question with no captured reply")}},
+		},
+	}
+	h, _ := newSeededHandler(t, replied, userOnly)
+	body := serve(t, h, "GET", "/admin/ui/session?key="+key, false).Body.String()
+
+	chevron := `<span class="dir-in" aria-label="received">« </span>`
+	if !strings.Contains(body, chevron+"thinking about routing") {
+		t.Errorf("a reply summary lost its « marker:\n--- body ---\n%s", body)
+	}
+	if n := strings.Count(body, chevron); n != 1 {
+		t.Errorf("got %d « markers, want 1: a user-only turn's summary is sent text, not a reply", n)
 	}
 }

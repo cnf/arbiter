@@ -165,6 +165,9 @@ func (h *Handler) SetConfig(cfg *config.Config) {
 // *quota.Tracker in production.
 type QuotaSource interface {
 	Snapshots() []quota.Snapshot
+	// Gen moves whenever Snapshots may return something new, so the
+	// Overview's live refresh (#113) can skip re-rendering an unchanged card.
+	Gen() uint64
 }
 
 // SetQuota installs the quota source. Called once at wiring time; nil (the
@@ -493,7 +496,7 @@ func (h *Handler) base(ctx context.Context, active string) viewBase {
 	}
 	return viewBase{
 		Nav: []navItem{
-			{Name: "Overview", Href: "/admin/ui/overview", Stat: overviewStat, Unit: overviewUnit},
+			{Name: "Overview", Key: "overview", Href: "/admin/ui/overview", Stat: overviewStat, Unit: overviewUnit},
 			{Name: "Sessions", Key: "sessions", Href: "/admin/ui/sessions", Stat: sessionsStat, Unit: "active"},
 			{Name: "Discovery", Href: "/admin/ui/content/repeated", Stat: discoveryStat, Unit: "new", ErrVal: discoveryErrVal,
 				StatHref: "/admin/ui/content/repeated?unseen=1"},

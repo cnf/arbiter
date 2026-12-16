@@ -93,6 +93,9 @@ func newRouter(handler *arbiterhttp.Handler, admin *arbiterhttp.AdminHandler, st
 	// series.json chart endpoint were deleted with it — the rebuild is
 	// greenfield, so nothing of that page survives to route to.
 	r.HandleFunc("/admin/ui/overview", arbiterhttp.Gate(forwardAuthHeader, adminUI.OverviewHandler)).Methods("GET")
+	// Live KPI/quota refresh (#113): 204 unless a request or a quota poll
+	// landed since the caller's markers; never re-runs the flow query.
+	r.HandleFunc("/admin/ui/overview/live", arbiterhttp.Gate(forwardAuthHeader, adminUI.OverviewLiveHandler)).Methods("GET")
 	// The per-node drawer, fetched on click. Registered before nothing in
 	// particular, but kept adjacent to its page: it is a fragment-only endpoint
 	// and has no full-page form.

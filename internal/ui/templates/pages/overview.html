@@ -106,36 +106,12 @@ JS: it is the one piece of real arithmetic on this page, so it belongs somewhere
     <p class="empty">{{.StoreDisabledReason}}</p>
   {{else}}
 
-  <div class="page-body">
-    <div class="kpi-strip">
-      {{range .KPIs}}
-      <div class="kpi">
-        <div class="l">{{.Label}}{{with .Note}} <span class="qual">{{.}}</span>{{end}}</div>
-        <div class="v">{{.Value}}{{if .HasDelta}}<span class="delta v{{.Verdict}}">{{.Delta}}</span>{{end}}</div>
-      </div>
-      {{end}}
-    </div>
+  {{/* data-live-* drive overviewLive.js (#113): only a single window that
+  runs to now is refreshed — a compare or a fixed past window cannot change. */}}
+  <div class="page-body"{{if and (ne .Mode "compare") .LiveSrc}} data-live-src="{{.LiveSrc}}" data-live-req="{{.LatestReq}}" data-live-quota="{{.QuotaGen}}"{{end}}>
+    <div class="kpi-strip" id="overview-kpis">{{template "overview-kpis" .KPIs}}</div>
 
-    {{with .Quota}}
-    <div class="quota-strip" title="Subscription quota windows, as the upstream last reported them (via the provider's quota source), and metered credit read from the provider's account.">
-      {{range .}}
-      <div class="quota-row{{if .Stale}} stale{{end}}">
-        <span class="q-who"{{with .Credential}} title="credential: {{.}}"{{end}}>{{.Provider}}{{with .Upstream}} <span class="q-cred">{{.}}</span>{{end}}</span>
-        {{if .Metered}}<span class="q-kind" title="pay-per-use credit, not a subscription window">metered credit</span>{{end}}
-        {{with .Balance}}<span class="q-money">{{.}}</span>{{end}}
-        {{with .Today}}<span class="q-money">{{.}}</span>{{end}}
-        {{range .Windows}}
-        <span class="q-win {{.Level}}{{if .Limiting}} limiting{{end}}"{{if .Limiting}} title="the window currently limiting this account"{{end}}>
-          <b>{{.Name}}</b> {{with .Pct}}<span class="q-pct">{{.}}</span>{{end}} <span class="q-reset">{{.Reset}}</span>
-        </span>
-        {{else}}{{if not .Metered}}<span class="q-none">no quota data yet</span>{{end}}
-        {{end}}
-        {{with .AsOf}}<span class="q-asof">{{.}}</span>{{end}}
-        {{with .Err}}<span class="q-err" title="{{.}}">poll failed</span>{{end}}
-      </div>
-      {{end}}
-    </div>
-    {{end}}
+    <div id="overview-quota">{{template "overview-quota" .Quota}}</div>
 
     <div class="card flow-card">
       <div class="flow-head">

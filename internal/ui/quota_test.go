@@ -12,6 +12,8 @@ type fixedQuota []quota.Snapshot
 
 func (f fixedQuota) Snapshots() []quota.Snapshot { return f }
 
+func (f fixedQuota) Gen() uint64 { return 1 }
+
 // #90: the Overview shows each credential's windows with their level, which
 // one is limiting, when they reset, and how old the numbers are. A window
 // whose reset time has passed shows no percentage — it describes a window

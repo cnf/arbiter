@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 
@@ -200,6 +201,14 @@ type overviewView struct {
 	// flow is visibly capped.
 	EdgeCount    int
 	FoldedRoutes int
+
+	// LiveSrc, LatestReq and QuotaGen seed overviewLive.js (#113): the
+	// refresh URL for this window, and the request id and quota generation
+	// the strips were rendered at. LiveSrc is empty when nothing can refresh
+	// (compare mode, store disabled).
+	LiveSrc   string
+	LatestReq int64
+	QuotaGen  uint64
 }
 
 // epochChoice is one anchor in the picker.
@@ -338,6 +347,17 @@ func (h *Handler) OverviewHandler(w http.ResponseWriter, r *http.Request) {
 		// applying is exactly the confusion this round is fixing.
 		view.SpanIgnoresWindow = view.Span == spanToNow
 	default:
+		// Read the change markers before the summary, so a request landing
+		// in between shows up as "changed" on the first refresh rather than
+		// being missed.
+		latest, lerr := h.reader.LatestRequestID(r.Context())
+		if lerr == nil {
+			view.LatestReq = latest
+			view.LiveSrc = "/admin/ui/overview/live?since=" + url.QueryEscape(since.String())
+			if h.quota != nil {
+				view.QuotaGen = h.quota.Gen()
+			}
+		}
 		flowWindow = store.Window{Since: time.Now().UTC().Add(-since)}
 		sum, serr := h.reader.SummarizeWindow(r.Context(), flowWindow)
 		if serr != nil {
@@ -398,5 +418,10 @@ func (h *Handler) overviewCostFor24h(ctx context.Context) (string, bool) {
 	}
 	// Whole dollars: the nav is a glance, and cents there are noise.
 	// Real cost only (#89): the nav must not present virtual spend as paid.
-	return "$" + strconv.FormatInt(int64(sum.RealCostUSD), 10), true
+	return navCost(sum), true
+}
+
+// navCost formats the Overview nav stat; shared with the live refresh.
+func navCost(sum store.WindowSummary) string {
+	return "$" + strconv.FormatInt(int64(sum.RealCostUSD), 10)
 }

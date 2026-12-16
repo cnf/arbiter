@@ -74,6 +74,19 @@ WHERE ` + where + ` AND kind = 'client'`
 	return s, nil
 }
 
+// LatestRequestID is the highest requests.id, 0 for an empty store. requests
+// rows are only ever inserted, never updated, so an unchanged value means
+// nothing a window summary reads has changed either. The Overview's live
+// refresh (#113) asks this before re-running SummarizeWindow: MAX over the
+// integer primary key is a single b-tree seek, not a scan.
+func (r *Reader) LatestRequestID(ctx context.Context) (int64, error) {
+	var id int64
+	if err := r.db.QueryRowContext(ctx, `SELECT COALESCE(MAX(id), 0) FROM requests`).Scan(&id); err != nil {
+		return 0, fmt.Errorf("latest request id: %w", err)
+	}
+	return id, nil
+}
+
 // Delta is one metric's movement between two windows, carrying both readings so
 // a caller never has to re-derive either.
 //

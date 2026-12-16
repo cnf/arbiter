@@ -15,6 +15,7 @@
 <script src="/admin/ui/static/transcript.js?v={{.AssetVersion}}" defer></script>
 <script src="/admin/ui/static/discovery.js?v={{.AssetVersion}}" defer></script>
 <script src="/admin/ui/static/configview.js?v={{.AssetVersion}}" defer></script>
+<script src="/admin/ui/static/shell.js?v={{.AssetVersion}}" defer></script>
 </head>
 <body>
 <div class="app">
@@ -26,7 +27,7 @@
     <nav>
       {{range .Nav}}<a href="{{.Href}}"{{if eq .Name $.Active}} class="on"{{end}}>
         <span class="lbl">{{.Name}}</span>
-        <span class="stat{{if .ErrVal}} errval{{end}}"{{if .StatHref}} data-stat-href="{{.StatHref}}"{{end}}{{if eq .Name "Sessions"}} data-nav-stat="sessions"{{end}}>{{.Stat}}<span class="u">{{.Unit}}</span></span>
+        <span class="stat{{if .ErrVal}} errval{{end}}"{{if .StatHref}} data-stat-href="{{.StatHref}}"{{end}}{{if .Key}} data-nav-stat="{{.Key}}"{{end}}>{{.Stat}}<span class="u">{{.Unit}}</span></span>
       </a>{{end}}
     </nav>
     <div class="actions">
@@ -37,7 +38,7 @@
     </div>
   </header>
   {{if .StoreDisabled}}<p class="banner">{{.StoreDisabledReason}}</p>{{end}}
-  {{with .Rejected}}<p class="banner banner-err">the last config change was rejected{{if .Line}} (line {{.Line}}){{end}}; the previous config is still serving · <a href="/admin/ui/config#rejected">see why</a></p>{{end}}
+  <div id="shell-banner" data-shell-gen="{{.ShellGen}}">{{template "shellBanner" .}}</div>
   {{template "content" .}}
   <footer class="appfoot">
     <a class="viewconfig" href="/admin/ui/config">view config</a>

@@ -51,6 +51,10 @@ CREATE TABLE IF NOT EXISTS requests (
     cost_usd              REAL NOT NULL DEFAULT 0,
     latency_ms            INTEGER NOT NULL,
     status_code           INTEGER NOT NULL,
+    -- error_origin (#115): who ended the request in failure — 'upstream',
+    -- 'arbiter' (e.g. its idle watchdog) or 'client' (hung up). NULL on
+    -- success and on rows written before the column existed.
+    error_origin          TEXT,
     error                 TEXT,
     stream                BOOLEAN NOT NULL,
     tool_calls_json       TEXT,                -- JSON array of tool names used

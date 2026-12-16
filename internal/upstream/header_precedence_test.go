@@ -69,7 +69,9 @@ func TestClientBetaWinsOverProviderStaticHeader(t *testing.T) {
 		if err != nil {
 			t.Fatalf("SendStream: %v", err)
 		}
-		<-errCh
+		if err := <-errCh; err != nil {
+			t.Logf("stream read ended with %v (expected: non-SSE body)", err)
+		}
 		if got := seen.Get("anthropic-beta"); got != clientBeta {
 			t.Errorf("anthropic-beta = %q, want the client's %q on the streaming path too",
 				got, clientBeta)

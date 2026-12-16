@@ -5,6 +5,7 @@ package upstream
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -114,7 +115,7 @@ func (c *HTTPClient) SendStream(ctx context.Context, route types.Route, req *typ
 	// arbitrary wall-clock point, and a slow answer is not a failed one. It
 	// bounds time-to-headers and then the idle gap between events instead —
 	// see streamWatchdog.
-	ctx, cancel := context.WithCancel(ctx)
+	ctx, cancel := context.WithCancelCause(ctx)
 	watchdog := newStreamWatchdog(route.Config.Timeout, cancel)
 
 	wf, ok := wireFor(route.Config.Type)
@@ -139,6 +140,12 @@ func (c *HTTPClient) SendStream(ctx context.Context, route types.Route, req *typ
 	return eventChan, errChan, nil
 }
 
+// ErrStreamIdle is the cause a stream is cancelled with when Arbiter's own
+// idle watchdog fires. It lets callers tell "Arbiter gave up on a silent
+// upstream" apart from "the client hung up" and from a genuine upstream
+// failure — the three used to collapse into one "context canceled" (#115).
+var ErrStreamIdle = errors.New("no data from upstream within the idle timeout")
+
 // streamWatchdog bounds a stream by *silence* rather than total duration.
 // It arms a timer for idle; every event read pushes the deadline out
 // again, so a stream that keeps producing runs as long as it likes, while
@@ -149,15 +156,15 @@ func (c *HTTPClient) SendStream(ctx context.Context, route types.Route, req *typ
 // A zero or negative idle means "no watchdog" — the stream is bounded only
 // by the upstream finishing or the client disconnecting.
 type streamWatchdog struct {
-	cancel context.CancelFunc
+	cancel context.CancelCauseFunc
 	idle   time.Duration
 	timer  *time.Timer // nil when no idle timeout is configured
 }
 
-func newStreamWatchdog(idle time.Duration, cancel context.CancelFunc) *streamWatchdog {
+func newStreamWatchdog(idle time.Duration, cancel context.CancelCauseFunc) *streamWatchdog {
 	w := &streamWatchdog{cancel: cancel}
 	if idle > 0 {
-		w.timer = time.AfterFunc(idle, cancel)
+		w.timer = time.AfterFunc(idle, func() { cancel(ErrStreamIdle) })
 		w.idle = idle
 	}
 	return w
@@ -176,7 +183,7 @@ func (w *streamWatchdog) stop() {
 	if w.timer != nil {
 		w.timer.Stop()
 	}
-	w.cancel()
+	w.cancel(nil)
 }
 
 // upstreamErrorFrom builds an UpstreamError from an HTTP error response,

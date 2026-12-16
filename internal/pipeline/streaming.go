@@ -3,6 +3,7 @@ package pipeline
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"time"
 
@@ -396,10 +397,9 @@ func (p *Pipeline) executeStream(ctx context.Context, traceID string, route type
 		// a clean finish; non-nil means the SSE read failed after the event
 		// channel closed.
 		streamErr := <-errChan
-		status := http.StatusOK
+		status, errOrigin := streamOutcome(ctx, streamErr)
 		errMsg := ""
 		if streamErr != nil {
-			status = http.StatusBadGateway
 			errMsg = streamErr.Error()
 		}
 		p.logger.LogUpstream(ctx, served.Provider, status, time.Since(streamStart), usage)
@@ -443,6 +443,7 @@ func (p *Pipeline) executeStream(ctx context.Context, traceID string, route type
 			TTFTMs:           ttftMs(served.SentAt, start, firstTokenAt),
 			StatusCode:       status,
 			Error:            errMsg,
+			ErrorOrigin:      errOrigin,
 			Stream:           true,
 			Content:          contentOrNil(respContent),
 			StopReason:       stopReason,
@@ -453,4 +454,29 @@ func (p *Pipeline) executeStream(ctx context.Context, traceID string, route type
 
 	// The HTTP handler consumes this and flushes events as SSE.
 	return &upstream.StreamResponse{EventChan: out}, nil
+}
+
+// Status codes for a stream that ended early without upstream sending an
+// error. Arbiter must not record a 502 for these: nothing upstream returned
+// one (#115). 499 is nginx's "client closed request"; 504 is a gateway
+// timeout, which is what Arbiter's idle watchdog is.
+const (
+	statusClientClosed   = 499
+	statusGatewayTimeout = http.StatusGatewayTimeout
+)
+
+// streamOutcome sorts a stream's terminal error by cause and origin. The
+// order matters: the client's request context is checked first, because a
+// hang-up also cancels the stream and would otherwise read as a failure.
+func streamOutcome(ctx context.Context, streamErr error) (status int, origin string) {
+	switch {
+	case streamErr == nil:
+		return http.StatusOK, ""
+	case ctx.Err() != nil:
+		return statusClientClosed, "client"
+	case errors.Is(streamErr, upstream.ErrStreamIdle):
+		return statusGatewayTimeout, "arbiter"
+	default:
+		return http.StatusBadGateway, "upstream"
+	}
 }

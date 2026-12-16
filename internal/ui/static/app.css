@@ -705,8 +705,15 @@ footer.appfoot .spacer {
  * overrides that default. This is a latent bug in the mockup's own CSS too
  * (same omission there); it only surfaces with real data long enough to
  * overflow, which the mockup's static content never was. */
-.transcript .body { display: grid; grid-template-columns: 420px 1fr; flex: 1; min-height: 0; }
+.transcript .body { display: grid; grid-template-columns: var(--list-w, 420px) 5px 1fr; flex: 1; min-height: 0; }
 .list-pane { border-right: 1px solid var(--border-soft); overflow-y: auto; background: var(--bg); min-height: 0; }
+/* The list column's drag handle (#116): its own 5px track, so it never sits
+ * over either pane's scrollbar. --list-w is set by listResize.js. While a
+ * drag is on, text selection is off so the drag does not paint a selection
+ * across the list. */
+.list-resize { cursor: col-resize; background: transparent; touch-action: none; }
+.list-resize:hover, .transcript .body.resizing .list-resize { background: var(--accent); }
+.transcript .body.resizing { user-select: none; cursor: col-resize; }
 .list-toolbar {
   position: sticky; top: 0; z-index: 10; background: var(--bg);
   border-bottom: 1px solid var(--border-soft); padding: 8px 10px; display: flex; gap: 6px; align-items: center;

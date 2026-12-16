@@ -1143,3 +1143,41 @@ func TestTranscriptShowsChangedReasoning(t *testing.T) {
 		t.Error("an unchanged request rendered a sent-upstream row")
 	}
 }
+
+// The list column is resizable (#116): the page ships the handle in its own
+// grid track, the layout loads the script that drives it, and the grid reads
+// its width from --list-w so the script never has to rewrite the template.
+func TestTranscriptListColumnIsResizable(t *testing.T) {
+	now := time.Now().UTC()
+	key := "sess-resize"
+	h, _ := newSeededHandler(t, store.Event{
+		TraceID: "tr-r", SessionKey: key, Kind: "client",
+		Provider: "anthropic", Model: "claude-sonnet", StatusCode: 200, Ts: now,
+	})
+	body := serve(t, h, "GET", "/admin/ui/session?key="+key, false).Body.String()
+
+	for _, want := range []string{
+		`id="list-resize" role="separator"`,
+		`/admin/ui/static/listResize.js?v=`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("session page missing %q", want)
+		}
+	}
+	// The handle sits between the two panes, or the grid tracks misalign.
+	list, handle, focus := strings.Index(body, `class="list-pane"`), strings.Index(body, `id="list-resize"`), strings.Index(body, `id="focus-pane"`)
+	if list >= handle || handle >= focus {
+		t.Errorf("resize handle must sit between .list-pane and .focus-pane (got %d, %d, %d)", list, handle, focus)
+	}
+
+	css, err := assets.ReadFile("static/app.css")
+	if err != nil {
+		t.Fatalf("read embedded CSS: %v", err)
+	}
+	if !strings.Contains(string(css), "grid-template-columns: var(--list-w, 420px) 5px 1fr;") {
+		t.Error("the transcript grid must take its list width from --list-w, with a track for the handle")
+	}
+	if _, err := assets.ReadFile("static/listResize.js"); err != nil {
+		t.Errorf("listResize.js is not embedded: %v", err)
+	}
+}

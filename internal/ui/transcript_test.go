@@ -1022,6 +1022,15 @@ func TestTranscriptListBadgesInternalRequestKinds(t *testing.T) {
 		t.Errorf("the ordinary user turn lost its plain row class:\n--- body ---\n%s", body)
 	}
 
+	// #116: the whole entry of a sub-query carries the nesting class, so its
+	// own classifier children indent with it; the main-thread turn does not.
+	if n := strings.Count(body, `class="entry sub-entry"`); n != 2 {
+		t.Errorf("got %d entries marked sub-entry, want 2 (title + subagent):\n--- body ---\n%s", n, body)
+	}
+	if !strings.Contains(body, `class="entry" data-thread=`) {
+		t.Errorf("the main-thread turn must stay a plain entry:\n--- body ---\n%s", body)
+	}
+
 	// The content label no longer replaces the kind — the exact regression.
 	// Scoped to the internal rows: an ordinary turn legitimately badges its own
 	// reasoning, so a page-wide Contains would fail on a correct page.

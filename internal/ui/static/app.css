@@ -789,9 +789,16 @@ footer.appfoot .spacer {
  * while the base treatment paints nothing. Whoever adds a colour must
  * re-assert those four states (see the test that guards this). */
 
-/* internal calls a turn spawned (classifier/title/subagent today), indented
- * under their parent — one row each, own selectable inspector. */
-.entry .children { margin-left: 34px; border-left: 1px dashed var(--border); }
+/* Nesting depth (#116): a sub-query (title/subagent — the rows the thread
+ * picker selects) is one step in from the main thread, and a classifier call
+ * is one step in from whichever row spawned it. The indent sits on the whole
+ * .entry, so a sub-query's own classifier children move with it and stay one
+ * level deeper. Visual only: rows keep their chronological place in the list
+ * and are not regrouped under a parent (title→session attribution is
+ * inferred, see the 2026-09-27 regression). The rule is the neutral border
+ * token, not a kind colour — the internal-row palette is still undecided. */
+.entry.sub-entry { margin-left: 24px; border-left: 2px solid var(--border-strong); }
+.entry .children { margin-left: 46px; border-left: 1px dashed var(--border-strong); }
 .entry .child-row {
   display: grid; grid-template-columns: 14px 1fr 70px;
   gap: 8px; align-items: center; padding: 5px 10px 5px 12px; cursor: pointer;

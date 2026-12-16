@@ -17,7 +17,8 @@ trip (transcript.js moves the full text into the content modal). */}}
   <div class="f-head">
     <h2>{{if .Seq}}#{{.Seq}} — {{end}}request {{.ID}}</h2>
     <span class="chip">{{.Provider}}/{{.Model}}</span>
-    {{if ge .StatusCode 400}}<span class="chip err">HTTP {{.StatusCode}}</span>{{end}}
+    {{if eq .StatusCode 499}}<span class="chip cancel">{{outcome .StatusCode .Error .ErrorOrigin}}</span>
+    {{else if ge .StatusCode 400}}<span class="chip err">HTTP {{.StatusCode}}{{with outcome .StatusCode .Error .ErrorOrigin}} · {{.}}{{end}}</span>{{end}}
     {{if eq .Kind "client"}}{{if .RequestKind}}<span class="chip kind">{{.RequestKind}}</span>{{end}}
     {{else}}<span class="chip kind">{{.Kind}}</span>{{end}}
     {{if .Inspector.SystemPrompt.Present}}
@@ -41,7 +42,7 @@ trip (transcript.js moves the full text into the content modal). */}}
   </div>
   {{end}}
 
-  {{if .Error}}<div class="error-block"><b>request-level error</b><br>{{.Error}}</div>{{end}}
+  {{if .Error}}<div class="error-block{{if eq .StatusCode 499}} cancel{{end}}"><b>{{or (outcome .StatusCode .Error .ErrorOrigin) "request-level error"}}</b><br>{{.Error}}</div>{{end}}
 
   {{/* ShowSignals and Signals are both derived once in buildTurn (see
   signalStateFor) rather than re-derived here from the row's fields. */}}

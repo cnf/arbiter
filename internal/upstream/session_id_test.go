@@ -49,7 +49,9 @@ func TestSendSessionIDForwardsSessionKey(t *testing.T) {
 		if err != nil {
 			t.Fatalf("SendStream: %v", err)
 		}
-		<-errCh
+		if err := <-errCh; err != nil {
+			t.Logf("stream read ended with %v", err)
+		}
 		if got := seen.Get("X-Session-Id"); got != sessionID {
 			t.Errorf("X-Session-Id = %q, want %q", got, sessionID)
 		}

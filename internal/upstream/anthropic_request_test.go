@@ -85,7 +85,9 @@ func TestClientBetaHeaderReachesAnthropicUpstream(t *testing.T) {
 		if err != nil {
 			t.Fatalf("SendStream: %v", err)
 		}
-		<-errCh
+		if err := <-errCh; err != nil {
+			t.Logf("stream read ended with %v (expected: non-SSE body)", err)
+		}
 		if got := seen.Get("anthropic-beta"); got != beta {
 			t.Errorf("anthropic-beta = %q, want %q", got, beta)
 		}
@@ -227,7 +229,9 @@ func TestCacheControlMarkerReachesAnthropicUpstream(t *testing.T) {
 		if err != nil {
 			t.Fatalf("SendStream: %v", err)
 		}
-		<-errCh
+		if err := <-errCh; err != nil {
+			t.Logf("stream read ended with %v (expected: non-SSE body)", err)
+		}
 		assertCacheMarkerOnUpstreamBody(t, body)
 	})
 }

@@ -36,7 +36,7 @@ SELECT
     provider,
     model,
     COUNT(*),
-    CAST(COALESCE(SUM(CASE WHEN status_code >= 400 THEN 1 ELSE 0 END), 0) AS INTEGER),
+    CAST(COALESCE(SUM(CASE WHEN ` + errorStatusSQL + ` THEN 1 ELSE 0 END), 0) AS INTEGER),
     CAST(COALESCE(SUM(input_tokens), 0)       AS INTEGER),
     CAST(COALESCE(SUM(output_tokens), 0)      AS INTEGER),
     CAST(COALESCE(SUM(cache_read_tokens), 0)  AS INTEGER),

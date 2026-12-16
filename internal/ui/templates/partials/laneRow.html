@@ -160,7 +160,7 @@ fetch — the data is already server-rendered, just not visible until clicked. *
      data-status="{{.Head.StatusCode}}" data-cost="{{cost .Head.CostUSD .Head.RealCostUSD}}" data-latency="{{dur .Head.LatencyMs}}"
      data-trace="{{.Head.TraceID}}" data-open-href="{{.OpenHref}}" data-reasoning="{{if .Head.ReasoningShaped}}{{.Head.ReasoningNote}}{{end}}"
      data-rationale="{{.Head.RoutingRationale}}">
-  <span class="tip">{{index .Head.RoutingChain 0}} · {{dur .Head.LatencyMs}} · {{.Head.StatusCode}}{{if .Head.ReasoningShaped}} · reasoning changed{{end}}</span>
+  <span class="tip">{{index .Head.RoutingChain 0}} · {{dur .Head.LatencyMs}} · {{.Head.StatusCode}}{{with outcome .Head.StatusCode .Head.Error .Head.ErrorOrigin}} · {{.}}{{end}}{{if .Head.ReasoningShaped}} · reasoning changed{{end}}</span>
 </div>
 {{end}}
 {{end}}

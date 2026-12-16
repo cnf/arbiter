@@ -388,7 +388,7 @@ func (r *Reader) SessionTotals(ctx context.Context, key string) (SessionTotals, 
 	const q = `
 SELECT
     CAST(COALESCE(SUM(CASE WHEN kind = 'client' THEN 1 ELSE 0 END), 0) AS INTEGER),
-    CAST(COALESCE(SUM(CASE WHEN kind = 'client' AND status_code >= 400 THEN 1 ELSE 0 END), 0) AS INTEGER),
+    CAST(COALESCE(SUM(CASE WHEN kind = 'client' AND ` + errorStatusSQL + ` THEN 1 ELSE 0 END), 0) AS INTEGER),
     CAST(COALESCE(SUM(input_tokens + output_tokens), 0) AS INTEGER),
     COALESCE(SUM(cost_usd), 0),
     COALESCE(SUM(` + realCostSQL + `), 0)
@@ -449,7 +449,7 @@ SELECT session_key,
     CAST(COALESCE(SUM(output_tokens), 0) AS INTEGER),
     COALESCE(SUM(cost_usd), 0),
     COALESCE(SUM(` + realCostSQL + `), 0),
-    CAST(COALESCE(SUM(CASE WHEN status_code >= 400 THEN 1 ELSE 0 END), 0) AS INTEGER),
+    CAST(COALESCE(SUM(CASE WHEN ` + errorStatusSQL + ` THEN 1 ELSE 0 END), 0) AS INTEGER),
     COALESCE(group_concat(DISTINCT provider), ''),
     COUNT(DISTINCT provider || '/' || model)
 FROM requests
@@ -503,7 +503,7 @@ SELECT session_key,
     CAST(COALESCE(SUM(output_tokens), 0) AS INTEGER),
     COALESCE(SUM(cost_usd), 0),
     COALESCE(SUM(` + realCostSQL + `), 0),
-    CAST(COALESCE(SUM(CASE WHEN status_code >= 400 THEN 1 ELSE 0 END), 0) AS INTEGER),
+    CAST(COALESCE(SUM(CASE WHEN ` + errorStatusSQL + ` THEN 1 ELSE 0 END), 0) AS INTEGER),
     COALESCE(group_concat(DISTINCT provider), ''),
     COUNT(DISTINCT provider || '/' || model)
 FROM requests

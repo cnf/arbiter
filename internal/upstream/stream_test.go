@@ -2,6 +2,7 @@ package upstream
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -107,8 +108,8 @@ func TestStreamCutWhenUpstreamGoesSilent(t *testing.T) {
 		if n != 1 {
 			t.Fatalf("received %d events, want the 1 sent before the silence", n)
 		}
-		if err := <-errCh; err == nil {
-			t.Fatal("stream cut by the watchdog reported a clean finish, want a non-nil error")
+		if err := <-errCh; !errors.Is(err, ErrStreamIdle) {
+			t.Fatalf("stream cut by the watchdog ended with %v, want ErrStreamIdle (#115: Arbiter's own timeout must be identifiable)", err)
 		}
 	case <-time.After(time.Second):
 		t.Fatal("stream did not close after the upstream went silent — watchdog never fired")
@@ -136,5 +137,32 @@ func TestStreamWithoutTimeoutRunsToCompletion(t *testing.T) {
 	}
 	if got != 3 {
 		t.Fatalf("received %d events, want 3", got)
+	}
+}
+
+// #115: a client hang-up must not be reported as the watchdog's doing.
+func TestStreamClientCancelIsNotIdle(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		flusher, _ := w.(http.Flusher)
+		_, _ = fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"tok\"}}]}\n\n")
+		flusher.Flush()
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	c := NewHTTPClient(translator.NewDefaultTranslator())
+	ch, errCh, err := c.SendStream(ctx, streamRoute(srv.URL, 5*time.Second), &types.NormalizedRequest{Stream: true})
+	if err != nil {
+		t.Fatalf("SendStream: %v", err)
+	}
+	<-ch
+	cancel()
+	for range ch {
+	}
+	err = <-errCh
+	if err == nil || errors.Is(err, ErrStreamIdle) {
+		t.Fatalf("client cancel ended with %v, want a non-nil error that is not ErrStreamIdle", err)
 	}
 }

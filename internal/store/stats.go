@@ -58,7 +58,7 @@ SELECT
     CAST(COALESCE(SUM(output_tokens), 0) AS INTEGER),
     COALESCE(SUM(cost_usd), 0),
     CAST(COALESCE(AVG(latency_ms), 0)    AS INTEGER),
-    CAST(COALESCE(SUM(CASE WHEN status_code >= 400 THEN 1 ELSE 0 END), 0) AS INTEGER)
+    CAST(COALESCE(SUM(CASE WHEN ` + errorStatusSQL + ` THEN 1 ELSE 0 END), 0) AS INTEGER)
 FROM requests
 WHERE ts >= ? AND kind = 'client'`
 

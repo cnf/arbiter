@@ -676,6 +676,8 @@ type transcriptPageContent struct {
 // to find; anything else is a plain ok.
 func turnDot(status int64, requestKind string, hasUser bool) string {
 	switch {
+	case status == store.StatusClientClosed:
+		return "cancel"
 	case status >= 500:
 		return "err"
 	case status >= 400:

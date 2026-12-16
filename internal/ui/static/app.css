@@ -803,6 +803,11 @@ footer.appfoot .spacer {
 .entry .child-row .side { text-align: right; }
 
 .more-row { padding: 12px 1rem; text-align: center; }
+/* Discovery's load-more control is a <tr> inside the ledger <tbody> (the
+ * ledger rows are <tr>, so the control must be one too or htmx cannot swap
+ * table fragments into it — see discoveryRow.html). Padding/centering land
+ * on the row's single colspan'd <td>, since <tr> padding is unreliable. */
+tr.more-row > td { padding: 12px 1rem; text-align: center; }
 .more-btn {
   font: 12px var(--sans); font-weight: 600; padding: 7px 14px; cursor: pointer;
   border: 1px solid var(--border-strong); border-radius: var(--radius-md);
@@ -1162,6 +1167,16 @@ footer.appfoot .spacer {
 .state-dot.st-seen::before { opacity: 0.5; }
 .state-dot.st-ignored::before { opacity: 0.22; }
 .repeated-row:has(.state-dot.st-ignored) { opacity: 0.55; }
+
+/* Unseen-only view: a row the operator just marked seen/ignored fades out and
+ * is removed after a short grace window (see discovery.js). The fade is
+ * reversible — clicking the dot back to unseen cancels it — so a transient
+ * opacity transition on the row, not a permanent dim. */
+.repeated-row.unseen-fading {
+  opacity: 0;
+  transition: opacity 0.5s ease;
+  pointer-events: none;
+}
 
 /* ---- detail pane: default/selected/workspace states, ported from the
  * mockup's .detail-pane but reusing .detail-col for the panel chrome

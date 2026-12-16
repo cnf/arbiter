@@ -26,7 +26,7 @@
     <nav>
       {{range .Nav}}<a href="{{.Href}}"{{if eq .Name $.Active}} class="on"{{end}}>
         <span class="lbl">{{.Name}}</span>
-        <span class="stat{{if .ErrVal}} errval{{end}}"{{if eq .Name "Sessions"}} data-nav-stat="sessions"{{end}}>{{.Stat}}<span class="u">{{.Unit}}</span></span>
+        <span class="stat{{if .ErrVal}} errval{{end}}"{{if .StatHref}} data-stat-href="{{.StatHref}}"{{end}}{{if eq .Name "Sessions"}} data-nav-stat="sessions"{{end}}>{{.Stat}}<span class="u">{{.Unit}}</span></span>
       </a>{{end}}
     </nav>
     <div class="actions">
@@ -65,6 +65,21 @@
     document.documentElement.setAttribute("data-theme", next);
     label.textContent = next;
   });
+
+  // A nav stat that carries data-stat-href counts something reachable; make
+  // the value itself click through to it (the "N new" badge -> the unseen
+  // view). The label keeps the item's own href, so the two stay distinct.
+  Array.prototype.forEach.call(
+    document.querySelectorAll("header.top nav .stat[data-stat-href]"),
+    function (el) {
+      el.style.cursor = "pointer";
+      el.addEventListener("click", function (ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        window.location.href = el.getAttribute("data-stat-href");
+      });
+    }
+  );
 })();
 </script>
 </body>

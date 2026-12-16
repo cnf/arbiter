@@ -433,6 +433,9 @@ type navItem struct {
 	Stat   string
 	Unit   string
 	ErrVal bool
+	// StatHref, when set, makes the stat value (and the nav label) link to a
+	// view of exactly what it counts rather than to the plain destination.
+	StatHref string
 }
 
 // base builds the common view state for a page.
@@ -474,7 +477,8 @@ func (h *Handler) base(ctx context.Context, active string) viewBase {
 		Nav: []navItem{
 			{Name: "Overview", Href: "/admin/ui/overview", Stat: overviewStat, Unit: overviewUnit},
 			{Name: "Sessions", Href: "/admin/ui/sessions", Stat: sessionsStat, Unit: "active"},
-			{Name: "Discovery", Href: "/admin/ui/content/repeated", Stat: discoveryStat, Unit: "new", ErrVal: discoveryErrVal},
+			{Name: "Discovery", Href: "/admin/ui/content/repeated", Stat: discoveryStat, Unit: "new", ErrVal: discoveryErrVal,
+				StatHref: "/admin/ui/content/repeated?unseen=1"},
 			// Models reads the config, not the store, so its stat is always
 			// available: how many models the providers declare.
 			{Name: "Models", Href: "/admin/ui/models", Stat: strconv.Itoa(configuredModelCount(h.cfg.Load())), Unit: "declared"},

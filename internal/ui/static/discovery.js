@@ -262,4 +262,55 @@
       }
     }
   });
+
+  // Unseen-only view: clicking a state dot off "unseen" (to seen or ignored)
+  // starts a fade on the row, then removes it — the list is "things I haven't
+  // looked at", so a marked row has outlived its place. The fade is a grace
+  // window, not an animation: if the operator clicks the dot back to unseen
+  // before it completes (they clicked the wrong row), the fade is cancelled
+  // and the row stays. Keyed off the swapped dot's final state rather than a
+  // click, so "unseen -> seen" and "unseen -> seen -> ignored" both fade, while
+  // a dot that returns to unseen (steady state) never does.
+  document.body.addEventListener("htmx:afterSwap", function (ev) {
+    var dot = ev.detail && ev.detail.target;
+    if (!dot || !dot.classList || !dot.classList.contains("state-dot")) {
+      return;
+    }
+    var chips = document.querySelectorAll("#repeated-list .toolbar .chip");
+    var unseenMode = false;
+    for (var i = 0; i < chips.length; i++) {
+      if (chips[i].textContent.indexOf("unseen only") !== -1) {
+        unseenMode = true;
+        break;
+      }
+    }
+    if (!unseenMode) {
+      return;
+    }
+    var tr = dot.closest(".repeated-row");
+    if (!tr) {
+      return;
+    }
+    if (dot.classList.contains("st-unseen")) {
+      // Returned to unseen (or was already there): no fade, and cancel any
+      // pending one from an earlier click.
+      if (tr._unseenFade) {
+        window.clearTimeout(tr._unseenFade);
+        tr._unseenFade = null;
+      }
+      tr.classList.remove("unseen-fading");
+      return;
+    }
+    // Seen or ignored: fade, then drop the row. The removal happens after the
+    // grace window so a mistaken click has a pause to be undone.
+    if (tr._unseenFade) {
+      window.clearTimeout(tr._unseenFade);
+    }
+    tr.classList.add("unseen-fading");
+    tr._unseenFade = window.setTimeout(function () {
+      if (tr && tr.parentNode) {
+        tr.parentNode.removeChild(tr);
+      }
+    }, 3000);
+  });
 })();

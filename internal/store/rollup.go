@@ -234,3 +234,71 @@ FROM content_hash_stats`
 	}
 	return total, matching, nil
 }
+
+// UnseenContentHashStats returns the content-hash-stats rows that are
+// currently "unseen" — the exact set UnseenDiscoveryCount counts, but as full
+// RepeatedContent rows in sessions-DESC order rather than a bare number. It
+// backs the Discovery page's "unseen only" view (?unseen=1), so clicking the
+// nav bar's "N new" badge lands on precisely the N patterns the badge named,
+// not a subset of a ranked list that happens to start with other rows.
+//
+// The three-state derivation mirrors UnseenDiscoveryCount row for row (the two
+// must not drift): a row is unseen when it carries no discovery_state mark, or
+// a 'seen' mark whose marked_at_last_seen has been overtaken by a newer last_ts
+// (the pattern reappeared). An 'ignored' mark is never unseen, and a 'seen'
+// mark still at-or-ahead of last_ts means "already looked at". Same gate as the
+// count — sessions alone, no requests floor (sessions >= 2 already implies
+// requests >= 2) — and, like the count, no limit and no time window: the set
+// is small by definition (only what the operator has not yet looked at), and
+// capping it here would hide some of what the badge promised.
+func (r *Reader) UnseenContentHashStats(ctx context.Context, minSessions int) ([]RepeatedContent, error) {
+	if minSessions < 0 {
+		minSessions = 0
+	}
+	const q = `
+SELECT h.hash, h.block_type, h.role,
+       COALESCE(SUBSTR(c.body, 1, 200), ''),
+       h.requests, h.sessions, h.first_ts, h.last_ts,
+       d.state, d.marked_at_last_seen
+FROM content_hash_stats h
+LEFT JOIN discovery_state d ON d.hash = h.hash
+LEFT JOIN content c ON c.hash = h.hash
+WHERE h.sessions >= ?
+ORDER BY h.sessions DESC`
+
+	rows, err := r.db.QueryContext(ctx, q, minSessions)
+	if err != nil {
+		return nil, fmt.Errorf("unseen content hash stats: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	out := []RepeatedContent{}
+	for rows.Next() {
+		var (
+			rc             RepeatedContent
+			hash           []byte
+			first, lastRaw interface{}
+			state, marked  sql.NullString
+		)
+		if err := rows.Scan(&hash, &rc.BlockType, &rc.Role, &rc.Preview,
+			&rc.Requests, &rc.Sessions, &first, &lastRaw, &state, &marked); err != nil {
+			return nil, fmt.Errorf("scan unseen content hash stats: %w", err)
+		}
+		if state.Valid {
+			if state.String == DiscoveryIgnored {
+				continue
+			}
+			// state == DiscoverySeen: not unseen unless last_ts has overtaken
+			// the mark — the same RFC3339-vs-RFC3339 comparison
+			// UnseenDiscoveryCount makes (both sides are formatTime output).
+			if marked.String >= formatTime(lastRaw) {
+				continue
+			}
+		}
+		rc.Hash = hex.EncodeToString(hash)
+		rc.FirstSeen = formatTime(first)
+		rc.LastSeen = formatTime(lastRaw)
+		out = append(out, rc)
+	}
+	return out, rows.Err()
+}

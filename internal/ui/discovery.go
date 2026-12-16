@@ -80,6 +80,12 @@ type discoveryView struct {
 	MinSessRaw  string
 	LimitRaw    string
 
+	// UnseenOnly is the nav bar's "N new" badge made into its own view:
+	// ?unseen=1 renders only the blocks that are currently unseen, the exact
+	// set UnseenDiscoveryCount counts, so the badge links to the very items it
+	// promises rather than a count with no reachable list behind it.
+	UnseenOnly bool
+
 	// HideIgnored drops ignored rows from the rendered list entirely, rather
 	// than the default of dimming them in place. "Ignored" only means
 	// something if it can get a pattern out of the way — see
@@ -156,6 +162,7 @@ func (h *Handler) DiscoveryHandler(w http.ResponseWriter, r *http.Request) {
 		// unchecked box (which, like any HTML checkbox, submits nothing)
 		// correctly falls through to the hide-by-default here.
 		HideIgnored: !q.Has("show_ignored"),
+		UnseenOnly:  q.Has("unseen"),
 	}
 	view.Title = "discovery"
 
@@ -212,6 +219,15 @@ func (h *Handler) DiscoveryHandler(w http.ResponseWriter, r *http.Request) {
 		offset = n
 	}
 	view.Offset = offset
+
+	// ?unseen=1 is its own read path: the unseen-only list, sized to exactly
+	// what the nav badge counts, with no pagination (there is nothing to page
+	// into — the set IS the answer). Handled before the shared ledger path so
+	// the two shapings cannot entangle.
+	if view.UnseenOnly && h.reader != nil {
+		h.renderUnseen(w, r, view)
+		return
+	}
 
 	if h.reader != nil {
 		w0 := store.Window{Since: time.Now().UTC().Add(-view.Since)}
@@ -369,3 +385,39 @@ func (h *Handler) DiscoveryHandler(w http.ResponseWriter, r *http.Request) {
 // constant computed once for the page.
 
 func shortHash(hash string) string { return shortSessionKey(hash) }
+
+// renderUnseen renders the unseen-only view: the blocks that are currently
+// new, from store.UnseenContentHashStats. It is a full-page render of the same
+// "repeated-rows" fragment shape (toolbar + table) so it reuses every existing
+// template, with the differences a single-purpose view wants: the list is
+// exactly what the nav badge counts, there is no pagination (no "load more" to
+// reach it — it is already complete), and the toolbar carries an "unseen"
+// marker chip plus a "back to all patterns" link so the operator can return to
+// the ranked ledger.
+func (h *Handler) renderUnseen(w http.ResponseWriter, r *http.Request, view discoveryView) {
+	blocks, err := h.reader.UnseenContentHashStats(r.Context(), view.MinSessions)
+	if err != nil {
+		h.logger.LogError(r.Context(), "error", err,
+			map[string]interface{}{"phase": "admin_ui_discovery_unseen"})
+		h.fail(w, r, http.StatusInternalServerError, "query failed: "+err.Error())
+		return
+	}
+	for _, b := range blocks {
+		view.Rows = append(view.Rows, repeatedBlockView{
+			RepeatedContent: b,
+			ShortHash:       shortHash(b.Hash),
+			State:           discoveryUnseen,
+		})
+	}
+	view.Loaded = len(blocks)
+	view.Shown = len(blocks)
+	// Total/Matching read as the unseen count, not the all-blocks totals — the
+	// toolbar's "N patterns · M shown of T in window" caption is describing
+	// THIS view, which is the unseen set, not the whole store.
+	view.Total = int64(len(blocks))
+	view.Matching = int64(len(blocks))
+	// No hasMore by construction: nothing promises a next page, so the
+	// "load more" control never renders.
+	view.HasMore = false
+	h.render(w, r, "discovery", "repeated-rows", view)
+}

@@ -593,3 +593,95 @@ func TestDiscoveryDefaultLimitIsOneHundred(t *testing.T) {
 		t.Errorf("discoveryDefaultLimit = %d, want 100", discoveryDefaultLimit)
 	}
 }
+
+// TestDiscoveryLoadMoreControlLivesInsideTbody pins the shape the "load
+// more" control must have for the ledger: a <tr> inside <tbody
+// id="discoveryBody">, not a <div> sibling below </table>. The ledger rows
+// are <tr>, so the fragment that appends them is <tr>-shaped too; a <div>
+// control below the table left every "load more" swap trying to pour <tr>
+// elements into a div position (invalid — the rows silently vanished) and
+// corrupted the layout: the "clicked load more and can no longer scroll"
+// bug. The control must also target itself with outerHTML so it is replaced,
+// not duplicated, each append.
+func TestDiscoveryLoadMoreControlLivesInsideTbody(t *testing.T) {
+	h, _ := newSeededHandler(t, discoverySeed()...)
+
+	// limit=2 forces a "load more" control on the first page (discoverySeed
+	// has three blocks clearing the default session gate below).
+	body := serve(t, h, "GET", "/admin/ui/content/repeated?limit=2", false).Body.String()
+
+	tbodyOpen := strings.Index(body, `<tbody id="discoveryBody">`)
+	tbodyClose := strings.Index(body, `</tbody>`)
+	more := strings.Index(body, `id="discoveryMoreRow"`)
+	if tbodyOpen < 0 || tbodyClose < 0 {
+		t.Fatal("the ledger rendered no tbody")
+	}
+	if more < 0 {
+		t.Fatal("the first page offers no load-more control")
+	}
+	if more < tbodyOpen || more > tbodyClose {
+		t.Errorf("the load-more control is not inside <tbody> (it must be a <tr> so htmx can swap <tr> fragments into it):\n%s", firstLine(body))
+	}
+	if !strings.Contains(body, `hx-target="#discoveryMoreRow" hx-swap="outerHTML"`) {
+		t.Errorf("the load-more control must target itself with outerHTML so it is replaced, not duplicated:\n%s", firstLine(body))
+	}
+}
+
+// TestDiscoveryUnseenViewMatchesBadge proves the "N new" badge and the view
+// behind it are the same object: ?unseen=1 renders exactly the blocks the
+// badge counts, with the ignored ones (which the badge never counts) excluded.
+// discoverySeed() seeds three cross-session blocks (all unseen) and one
+// single-session block (below the default min_sessions gate). Marking one of
+// the three seen must drop it from the unseen view too, so the list and the
+// badge shrink together rather than the badge promising patterns no view shows.
+func TestDiscoveryUnseenViewMatchesBadge(t *testing.T) {
+	h, _ := newSeededHandler(t, discoverySeed()...)
+
+	unseen := serve(t, h, "GET", "/admin/ui/content/repeated?unseen=1", false)
+	if unseen.Code != http.StatusOK {
+		t.Fatalf("unseen view = %d, want 200", unseen.Code)
+	}
+	unseenBody := unseen.Body.String()
+	// Three cross-session blocks, all initially unseen, all present.
+	if got := strings.Count(unseenBody, "data-hash=\""); got != 3 {
+		t.Fatalf("unseen view rendered %d rows, want 3 (three cross-session unseen blocks)", got)
+	}
+	// It is the unseen-only view: carries the marker chip and no "load more".
+	if !strings.Contains(unseenBody, "unseen only") {
+		t.Error("the unseen view does not mark itself as unseen-only")
+	}
+	if strings.Contains(unseenBody, "load more") {
+		t.Error("the unseen view offers a load-more control; the unseen set is already complete")
+	}
+
+	// Mark one of the three seen, exactly as the state dot would.
+	hash := contentHashOf(t, h, "Always follow the user&#39;s instructions exactly")
+	if hash == "" {
+		t.Fatal("could not find the block's hash on the ledger")
+	}
+	lastSeen := time.Now().UTC().Add(time.Hour).Format(time.RFC3339)
+	if resp := serve(t, h, "POST", "/admin/ui/content/repeated/state?hash="+hash+"&last_seen="+lastSeen, true); resp.Code != http.StatusOK {
+		t.Fatalf("mark seen: status = %d", resp.Code)
+	}
+
+	unseenAgain := serve(t, h, "GET", "/admin/ui/content/repeated?unseen=1", false).Body.String()
+	if got := strings.Count(unseenAgain, "data-hash=\""); got != 2 {
+		t.Errorf("unseen view after marking one seen rendered %d rows, want 2 (the marked block left)", got)
+	}
+	if strings.Contains(unseenAgain, "data-hash=\""+hash+"\"") {
+		t.Error("the seen block is still in the unseen view")
+	}
+}
+
+// TestDiscoveryUnseenNavBadgeLinksToView pins the pairing: the nav bar's
+// Discovery stat carries a StatHref to the unseen-only view, so clicking the
+// "N new" value reaches the very patterns it counts rather than the whole
+// ranked ledger.
+func TestDiscoveryUnseenNavBadgeLinksToView(t *testing.T) {
+	h, _ := newSeededHandler(t, discoverySeed()...)
+
+	body := serve(t, h, "GET", "/admin/ui/overview", false).Body.String()
+	if !strings.Contains(body, `data-stat-href="/admin/ui/content/repeated?unseen=1"`) {
+		t.Fatalf("the Discovery nav badge does not link to the unseen view:\n%s", firstLine(body))
+	}
+}

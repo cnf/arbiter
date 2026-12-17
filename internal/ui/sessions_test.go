@@ -268,6 +268,11 @@ func TestSessionsLaneHotDotReflectsActivePin(t *testing.T) {
 	if strings.Contains(laneSlice(coldIdx), `class="hot"`) {
 		t.Errorf("sess-cold has no live pin and must not carry the hot dot, got:\n%s", laneSlice(coldIdx))
 	}
+	// The live dot carries its pin expiry, so laneLive.js can grey it once
+	// the pin runs out (the tail stops re-rendering inactive lanes).
+	if !strings.Contains(laneSlice(hotIdx), `class="hot" title="active — still within its cache TTL" data-expires="20`) {
+		t.Errorf("sess-hot's dot should carry data-expires, got:\n%s", laneSlice(hotIdx))
+	}
 	// #114: an inactive lane still carries a dot, in its idle form.
 	if !strings.Contains(laneSlice(coldIdx), `class="hot idle"`) {
 		t.Errorf("sess-cold should carry the idle dot, got:\n%s", laneSlice(coldIdx))

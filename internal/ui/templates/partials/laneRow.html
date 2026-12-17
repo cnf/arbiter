@@ -98,7 +98,10 @@ normalises it to exactly time.RFC3339 in UTC, so it is. */}}
       <span class="meta"><b>{{.Turns}}</b> request{{if ne .Turns 1}}s{{end}}{{if gt .SatelliteCount 0}} · <b>{{.SatelliteCount}}</b> satellite{{if ne .SatelliteCount 1}}s{{end}}{{end}}{{with .Threads}} · <b>{{len .}}</b> thread{{if ne (len .) 1}}s{{end}}{{end}} · started <span class="ago">{{ago .FirstSeen}}</span></span>
     </div>
     <div class="lane-head-right">
-      {{if .Preview}}<span class="preview" title="{{.Preview}}">&quot;{{.Preview}}&quot;</span>
+      {{/* #114: the generated title when there is one (opening message in
+      its tooltip), else the opening message itself. */}}
+      {{if .Title}}<span class="preview title" title="{{with .Preview}}opened with: {{.}}{{else}}{{.Title}}{{end}}">{{.Title}}</span>
+      {{else if .Preview}}<span class="preview" title="{{.Preview}}">&quot;{{.Preview}}&quot;</span>
       {{else}}<span class="preview muted">{{.PreviewNote}}</span>{{end}}
       <span class="cost">{{cost2 .CostUSD .RealCostUSD}}</span>
     </div>
@@ -129,6 +132,9 @@ normalises it to exactly time.RFC3339 in UTC, so it is. */}}
     {{end}}
   </details>
   {{end}}
+  {{/* #114: the newest text the user typed, at the bottom of the lane.
+  Omitted when it would repeat the opening message. */}}
+  {{with .LastUserText}}<div class="lane-last" title="{{.}}"><span class="lbl">last</span> &quot;{{.}}&quot;</div>{{end}}
 </div>
 {{end}}
 

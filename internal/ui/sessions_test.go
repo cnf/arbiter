@@ -538,3 +538,67 @@ func TestSessionsLiveOnlyFilter(t *testing.T) {
 		}
 	}
 }
+
+// #114: the lane header shows the generated title (opening message in its
+// tooltip), and the lane's bottom line shows the newest text the user typed —
+// skipping tool results, which are user-role too — from the main thread only.
+func TestSessionsLaneTitleAndLastUserText(t *testing.T) {
+	now := time.Now().UTC()
+	key := "sess-114"
+	user := func(i int, s string) store.Block {
+		return store.Block{MsgIndex: i, Role: "user", Kind: "text", Body: []byte(s)}
+	}
+	events := []store.Event{
+		{TraceID: "t1", SessionKey: key, Kind: "client", Provider: "p", Model: "m",
+			StatusCode: 200, Ts: now, LatencyMs: 1,
+			Content: &store.CapturedContent{Request: []store.Block{user(0, "fix the parser")}}},
+		{TraceID: "t2", SessionKey: key, ThreadKey: key + "/title/abcd1234", RequestKind: "title",
+			Kind: "client", Provider: "p", Model: "m", StatusCode: 200, Ts: now.Add(time.Second), LatencyMs: 1,
+			Content: &store.CapturedContent{
+				Request:  []store.Block{user(0, "fix the parser")},
+				Response: []store.Block{{MsgIndex: 0, Role: "assistant", Kind: "text", Body: []byte(`{"title": "Parser repair"}`)}},
+			}},
+		{TraceID: "t3", SessionKey: key, Kind: "client", Provider: "p", Model: "m",
+			StatusCode: 200, Ts: now.Add(2 * time.Second), LatencyMs: 1,
+			Content: &store.CapturedContent{Request: []store.Block{
+				user(0, "fix the parser"),
+				user(2, "now add tests"),
+				{MsgIndex: 4, Role: "user", Kind: "tool_result", Body: []byte(`{"for_id":"x","content":"ok"}`)},
+			}}},
+	}
+	h, _ := newSeededHandler(t, events...)
+	h.SetCaptureContent(true)
+	body := serve(t, h, "GET", "/admin/ui/sessions?live_only=0", false).Body.String()
+
+	for _, want := range []string{
+		`class="preview title" title="opened with: fix the parser">Parser repair<`,
+		`class="lane-last" title="now add tests"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("sessions page missing %q\n--- body ---\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, `"for_id"`) {
+		t.Errorf("a tool result leaked into the lane text:\n%s", body)
+	}
+}
+
+// A session whose only user text is its opening message gets no "last" line:
+// it would repeat the header.
+func TestSessionsLaneLastUserTextOmittedWhenSameAsOpening(t *testing.T) {
+	now := time.Now().UTC()
+	h, _ := newSeededHandler(t, store.Event{
+		TraceID: "t1", SessionKey: "sess-one-msg", Kind: "client", Provider: "p", Model: "m",
+		StatusCode: 200, Ts: now, LatencyMs: 1,
+		Content: &store.CapturedContent{Request: []store.Block{
+			{MsgIndex: 0, Role: "user", Kind: "text", Body: []byte("only message")}}},
+	})
+	h.SetCaptureContent(true)
+	body := serve(t, h, "GET", "/admin/ui/sessions?live_only=0", false).Body.String()
+	if !strings.Contains(body, "only message") {
+		t.Fatalf("opening message missing:\n%s", body)
+	}
+	if strings.Contains(body, `class="lane-last"`) {
+		t.Errorf("last line repeats the opening message:\n%s", body)
+	}
+}

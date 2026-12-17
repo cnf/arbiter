@@ -478,6 +478,13 @@ footer.appfoot .spacer {
   flex: 1 1 auto;
 }
 .lane-head-right .preview.muted { color: var(--text-faint); font-style: italic; }
+.lane-head-right .preview.title { color: var(--text); font-weight: 600; }
+/* #114: the newest user-typed text, one line under the timeline. */
+.lane-last {
+  font-size: 13.5px; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; min-width: 0;
+}
+.lane-last .lbl { color: var(--text-faint); font-size: 12px; margin-right: 6px; }
 .lane-head-right .cost { font-family: var(--mono); font-weight: 700; font-size: 15px; color: var(--text); flex: 0 0 auto; }
 
 /* Child threads: collapsed under the main timeline, one compact row each —

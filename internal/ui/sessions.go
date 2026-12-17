@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"sort"
@@ -145,6 +146,16 @@ type laneRow struct {
 	// Rendered in place of Preview so an empty lane header reads as
 	// "nothing to show and here is why", not as a blank cell.
 	PreviewNote string
+
+	// Title is the session's generated title (#114): the reply of its newest
+	// title-generation call, when one was captured. Shown in the header in
+	// place of Preview, which then moves to the tooltip.
+	Title string
+
+	// LastUserText is the newest text the user typed in the main thread
+	// (#114), shown on its own line at the bottom of the lane. Empty when it
+	// would only repeat the opening message, or nothing was captured.
+	LastUserText string
 }
 
 // laneThread is one child thread on a lane: its key, a short label for the
@@ -408,6 +419,13 @@ func (h *Handler) buildLane(ctx context.Context, s store.SessionSummary, pinExpi
 		lane.Active = !expiresAt.Before(now)
 	}
 	lane.Preview, lane.PreviewNote = h.lanePreview(ctx, rows)
+	if h.captureContent.Load() {
+		lane.Title = h.laneTitle(ctx, rows)
+		lane.LastUserText = h.laneLastUserText(ctx, rows)
+		if lane.LastUserText == lane.Preview {
+			lane.LastUserText = ""
+		}
+	}
 
 	mainRows, threads, byThread := splitThreads(rows)
 	lane.Lines = h.laneLines(s.Key, lane.ShortKey, mainRows)
@@ -477,4 +495,72 @@ func (h *Handler) lanePreview(ctx context.Context, rows []store.RequestRow) (pre
 		}
 	}
 	return "", noClientBodyPreview
+}
+
+// clipPreview cuts a lane text to previewBytes on a rune boundary, the same
+// limit the opening-message preview uses.
+func clipPreview(s string) string {
+	if len(s) > previewBytes {
+		s = truncBody(s[:min(len(s), previewBytes+1)])
+	}
+	return strings.TrimSpace(s)
+}
+
+// laneTitle is the session's generated title: the captured reply text of the
+// newest title-generation call among rows (ListRequests is newest-first, so
+// the first title row with a captured reply wins). A reply that is a JSON
+// object with a "title" field (how Hermes answers) is unwrapped; any other
+// reply is shown as plain text. "" when no title call was captured.
+func (h *Handler) laneTitle(ctx context.Context, rows []store.RequestRow) string {
+	for _, row := range rows {
+		if row.Kind != "client" || row.RequestKind != "title" || store.IsErrorStatus(row.StatusCode) {
+			continue
+		}
+		blocks, _, err := h.reader.ContentForRequest(ctx, row.ID, false)
+		if err != nil {
+			h.logger.LogError(ctx, "warn", err,
+				map[string]interface{}{"phase": "admin_ui_sessions_title", "request_id": row.ID})
+			return ""
+		}
+		for _, b := range blocks {
+			if b.Direction == "response" && b.BlockType == "text" && b.Captured {
+				if t := titleFromReply(b.Body); t != "" {
+					return clipPreview(t)
+				}
+			}
+		}
+	}
+	return ""
+}
+
+// titleFromReply unwraps a {"title": "..."} reply, else returns the reply
+// itself, collapsed to one line.
+func titleFromReply(body string) string {
+	var wrapped struct {
+		Title string `json:"title"`
+	}
+	if json.Unmarshal([]byte(strings.TrimSpace(body)), &wrapped) == nil && wrapped.Title != "" {
+		body = wrapped.Title
+	}
+	return strings.Join(strings.Fields(body), " ")
+}
+
+// laneLastUserText is the newest text the user typed in the session's main
+// thread: on the newest main-thread client row, the user-role text block of
+// the highest message index (tool results are user-role too, but are not
+// text blocks, so they never qualify). Read through a narrow store query
+// rather than the row's whole history, which every request resends.
+func (h *Handler) laneLastUserText(ctx context.Context, rows []store.RequestRow) string {
+	for _, row := range rows {
+		if row.Kind != "client" || row.ThreadKey != "" || row.RequestKind != "" {
+			continue
+		}
+		text, err := h.reader.LastUserText(ctx, row.ID)
+		if err != nil {
+			h.logger.LogError(ctx, "warn", err,
+				map[string]interface{}{"phase": "admin_ui_sessions_last_user", "request_id": row.ID})
+		}
+		return clipPreview(text)
+	}
+	return ""
 }

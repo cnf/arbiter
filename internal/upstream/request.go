@@ -170,6 +170,7 @@ func (c *HTTPClient) doAndRead(provider string, httpReq *http.Request, readErrCo
 		return nil, nil, arbitererrors.NewUpstreamError(provider, 0, "request failed", err)
 	}
 	c.observeRateLimitHeaders(httpReq.Context(), provider, httpResp)
+	captureReplyHeaders(httpReq.Context(), httpResp)
 	defer func() {
 		_ = httpResp.Body.Close()
 	}()

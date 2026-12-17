@@ -7,6 +7,7 @@ import (
 
 	"github.com/cnf/arbiter/internal/store"
 	"github.com/cnf/arbiter/internal/translator"
+	"github.com/cnf/arbiter/internal/upstream"
 	arbitererrors "github.com/cnf/arbiter/pkg/errors"
 	"github.com/cnf/arbiter/pkg/types"
 )
@@ -20,6 +21,9 @@ func (p *Pipeline) Execute(ctx context.Context, payload []byte, format string, t
 	ctx = p.logger.WithTraceID(ctx, traceID)
 	start := time.Now().UTC()
 	headers := headersFromContext(ctx)
+	// The upstream's reply headers (#117) land here; tryUpstream resets the
+	// slot per attempt, so the recorded set is the deciding attempt's.
+	ctx, _ = upstream.WithReplyHeaders(ctx)
 
 	req, err := p.normalizer.ToNormalized(payload, format)
 	if err != nil {
@@ -178,6 +182,7 @@ func (p *Pipeline) Execute(ctx context.Context, payload []byte, format string, t
 			Error:                err.Error(),
 			Content:              contentOrNil(content),
 			Headers:              headers,
+			ReplyHeaders:         upstream.ReplyHeadersFrom(ctx).Get(),
 		})
 		return nil, err
 	}
@@ -249,6 +254,7 @@ func (p *Pipeline) Execute(ctx context.Context, payload []byte, format string, t
 		ToolCalls:            toolCallNames(resp.Content),
 		StopReason:           stopReason,
 		Headers:              headers,
+		ReplyHeaders:         upstream.ReplyHeadersFrom(ctx).Get(),
 	})
 	return out, nil
 }

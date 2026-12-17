@@ -150,6 +150,12 @@ type Event struct {
 	// nothing was captured.
 	Headers map[string]string
 
+	// ReplyHeaders is the upstream's HTTP reply headers for the attempt
+	// that decided this row's outcome (#117), redacted like Headers. Nil
+	// when no upstream reply arrived (a request that failed before any
+	// upstream answered, or a row recorded before the capture existed).
+	ReplyHeaders map[string]string
+
 	// Content is the request/response body capture (see content.go). Nil when
 	// nothing was captured, so the common case costs the writer no extra work.
 	// It rides on the Event deliberately: the blobs, their references and the
@@ -228,7 +234,7 @@ func NewSQLiteWriter(path string, logger logging.Logger) (*SQLiteWriter, error) 
 	// added to schema.sql after a database was first created never appears on
 	// it. Add the ones we know about explicitly; an insert referencing a
 	// missing column fails every time, which would silently lose events.
-	for _, col := range []string{"config_epoch TEXT", "headers_json TEXT", "actual_model TEXT", "kind TEXT NOT NULL DEFAULT 'client'", "request_kind TEXT", "arrival_ts TIMESTAMP", "required_capabilities_json TEXT", "client_effort TEXT", "tags_json TEXT", "thread_key TEXT", "client_thinking TEXT", "sent_effort TEXT", "sent_thinking TEXT", "reasoning_note TEXT", "billing TEXT", "ttft_ms INTEGER", "stop_reason TEXT", "workload TEXT", "reasoning_shaped INTEGER", "error_origin TEXT"} {
+	for _, col := range []string{"config_epoch TEXT", "headers_json TEXT", "actual_model TEXT", "kind TEXT NOT NULL DEFAULT 'client'", "request_kind TEXT", "arrival_ts TIMESTAMP", "required_capabilities_json TEXT", "client_effort TEXT", "tags_json TEXT", "thread_key TEXT", "client_thinking TEXT", "sent_effort TEXT", "sent_thinking TEXT", "reasoning_note TEXT", "billing TEXT", "ttft_ms INTEGER", "stop_reason TEXT", "workload TEXT", "reasoning_shaped INTEGER", "error_origin TEXT", "reply_headers_json TEXT"} {
 		if err := addColumnIfMissing(db, "requests", col); err != nil {
 			_ = db.Close()
 			return nil, fmt.Errorf("migrate event store schema: %w", err)
@@ -559,7 +565,7 @@ INSERT INTO requests (
     cost_usd, latency_ms, status_code, error, stream, tool_calls_json,
     config_epoch, headers_json, kind, request_kind, client_effort, thread_key,
     client_thinking, sent_effort, sent_thinking, reasoning_note, billing, ttft_ms, stop_reason,
-    reasoning_shaped, error_origin
+    reasoning_shaped, error_origin, reply_headers_json
 ) VALUES (
     ?, ?, ?, ?, ?, ?, ?, ?, ?,
     ?, ?, ?, ?, ?, ?, ?,
@@ -568,7 +574,7 @@ INSERT INTO requests (
     ?, ?, ?, ?, ?, ?,
     ?, ?, ?, ?, ?, ?,
     ?, ?, ?, ?, ?, ?, ?,
-    ?, ?
+    ?, ?, ?
 )`
 
 	// kind is NOT NULL with a schema default, but this INSERT always binds it
@@ -623,7 +629,8 @@ INSERT INTO requests (
 		nullPositive(ev.TTFTMs),
 		nullStr(ev.StopReason),
 		nullTrue(ev.ReasoningShaped),
-		nullStr(ev.ErrorOrigin))
+		nullStr(ev.ErrorOrigin),
+		headersJSON(ev.ReplyHeaders))
 	if err != nil {
 		return 0, fmt.Errorf("insert request: %w", err)
 	}

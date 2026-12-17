@@ -282,6 +282,7 @@ func (p *Pipeline) executeStream(ctx context.Context, traceID string, route type
 			Stream:               true,
 			Content:              contentOrNil(content),
 			Headers:              headers,
+			ReplyHeaders:         upstream.ReplyHeadersFrom(ctx).Get(),
 		})
 		return nil, err
 	}
@@ -449,6 +450,7 @@ func (p *Pipeline) executeStream(ctx context.Context, traceID string, route type
 			StopReason:       stopReason,
 			ToolCalls:        streamedToolCallNames(contentCapture.toolCalls),
 			Headers:          headers,
+			ReplyHeaders:     upstream.ReplyHeadersFrom(ctx).Get(),
 		})
 	}()
 

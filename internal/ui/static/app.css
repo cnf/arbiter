@@ -422,6 +422,10 @@ footer.appfoot .spacer {
   padding: 14px 1.6rem;
   transition: background .1s;
 }
+/* Alternate lanes get a faint tint so neighbouring sessions separate at a
+ * glance (#114). Placed before :hover/.selected, which share its
+ * specificity and must still win. */
+.lane-row:nth-child(even) { background: color-mix(in srgb, var(--text) 3.5%, transparent); }
 .lane-row:hover { background: color-mix(in srgb, var(--accent) 4%, transparent); }
 .lane-row.selected { background: color-mix(in srgb, var(--accent) 7%, transparent); }
 
@@ -432,7 +436,7 @@ footer.appfoot .spacer {
  * — nodes, the threads toggle, the id chip — is lifted above it (z-index
  * below). All of the head's shrink pressure lands here. */
 .lane-open {
-  font-size: 14.5px; color: var(--text-dim); text-decoration: none;
+  font-size: 16px; color: var(--text-dim); text-decoration: none;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   min-width: 0; flex: 1 1 auto;
 }
@@ -443,12 +447,13 @@ footer.appfoot .spacer {
 
 /* Counts and cost read as one summary: muted counts, a hairline, bold cost.
  * Never shrunk — the counts must not be squeezed or truncated. */
-.lane-sum { display: flex; align-items: baseline; gap: 10px; flex: 0 0 auto; }
-.lane-sum .meta { font-size: 13px; color: var(--text-faint); white-space: nowrap; }
+/* margin-left keeps a long title from running right up to the counts. */
+.lane-sum { display: flex; align-items: baseline; gap: 18px; flex: 0 0 auto; margin-left: 48px; }
+.lane-sum .meta { font-size: 14.5px; color: var(--text-faint); white-space: nowrap; }
 .lane-sum .meta b { color: var(--text-dim); font-weight: 600; }
 .lane-sum .cost {
-  font-family: var(--mono); font-weight: 700; font-size: 15px; color: var(--text);
-  border-left: 1px solid var(--border-strong); padding-left: 10px;
+  font-family: var(--mono); font-weight: 700; font-size: 16.5px; color: var(--text);
+  border-left: 1px solid var(--border-strong); padding-left: 18px;
 }
 
 /* .hot marks a lane whose session still has a live affinity pin — i.e. is
@@ -484,16 +489,19 @@ footer.appfoot .spacer {
 .lane-foot { display: flex; align-items: baseline; gap: 14px; min-width: 0; }
 /* #114: the newest user-typed text. */
 .lane-last {
-  font-size: 13.5px; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis;
-  white-space: nowrap; min-width: 0; flex: 1 1 auto;
+  font-size: 15px; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; min-width: 0; flex: 0 1 auto;
+  /* Capped well short of the id chip: a long last message reads as a
+   * wall otherwise (#114). */
+  max-width: 60%;
   /* Indented so the lane's left edge is not one wall of text (title,
    * timeline, last line all starting at the same x). */
   padding-left: 24px;
 }
-.lane-last .lbl { color: var(--text-faint); font-size: 12px; margin-right: 6px; }
+.lane-last .lbl { color: var(--text-faint); font-size: 13px; margin-right: 6px; }
 .lane-row .sid {
   margin-left: auto; flex: 0 0 auto;
-  font-family: var(--mono); font-size: 12px; color: var(--text-faint); text-decoration: none;
+  font-family: var(--mono); font-size: 13px; color: var(--text-faint); text-decoration: none;
   background: color-mix(in srgb, var(--accent) 6%, transparent); padding: 1px 6px;
   border-radius: var(--radius-sm);
 }
@@ -501,7 +509,7 @@ footer.appfoot .spacer {
 
 /* Child threads: collapsed under the main timeline, one compact row each —
  * label, turn count, then the thread's own timeline. */
-.lane-threads > summary { font-size: 13px; color: var(--text-faint); cursor: pointer; width: max-content; }
+.lane-threads > summary { font-size: 14px; color: var(--text-faint); cursor: pointer; width: max-content; }
 .lane-threads[open] > summary { margin-bottom: 6px; }
 .lane-thread { display: grid; grid-template-columns: 160px 70px minmax(0, 1fr); align-items: center; gap: 10px; padding-left: 12px; }
 .lane-thread .thread-label { font-size: 13px; font-family: var(--mono, monospace); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-left: 2px solid var(--border-strong); padding-left: 6px; }
@@ -552,9 +560,18 @@ footer.appfoot .spacer {
 .node.client.s-err { border-color: var(--err); }
 .node.client.s-warn { border-color: var(--warn); }
 .node.client.s-note { border-color: var(--note); }
-/* #115: a client hang-up is not a failure — neutral, never err/warn. */
-.node.client.s-cancel { border-color: var(--text-faint); border-style: dashed; }
+/* #115: a client hang-up is not a failure — neutral, never err/warn. Drawn
+ * as a "no entry" sign (#114): grey ring with a grey slash from top-right
+ * to bottom-left, open (transparent) centre, same size as every other
+ * client node. */
+.node.client.s-cancel, .legend .dot.cancel {
+  border-color: var(--text-faint); border-style: solid;
+  background: linear-gradient(-45deg, transparent 42%, var(--text-faint) 42%, var(--text-faint) 58%, transparent 58%);
+}
 .node.client.is-selected { background: var(--ok); }
+.node.client.s-cancel.is-selected {
+  background: linear-gradient(-45deg, var(--text-faint) 42%, var(--panel) 42%, var(--panel) 58%, var(--text-faint) 58%);
+}
 .node.client.s-err.is-selected { background: var(--err); }
 .node.client.s-warn.is-selected { background: var(--warn); }
 /* Title/subagent calls on the main line take their kind's colour. A failed

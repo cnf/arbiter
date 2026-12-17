@@ -183,24 +183,34 @@ func fmtCost(list, real float64) string {
 // A nonzero amount that would round to $0.00 renders "<$0.01" so it never
 // reads as free. Per-request detail (node tooltips, the detail panel) keeps
 // fmtUSD's full precision.
-func fmtUSD2(v float64) string {
+func fmtUSD2(v float64) string { return fmtMoney2("$", v) }
+
+// fmtMoney2 is fmtUSD2 with the currency sign as a parameter, so the virtual
+// part of a cost can carry ¤ instead of $.
+func fmtMoney2(sign string, v float64) string {
 	if v > 0 && v < 0.005 {
-		return "<$0.01"
+		return "<" + sign + "0.01"
 	}
-	return fmt.Sprintf("$%.2f", v)
+	return fmt.Sprintf("%s%.2f", sign, v)
 }
 
-// fmtCost2 is fmtCost with fmtUSD2 rounding: the real/virtual split is kept,
-// only the precision changes.
+// virtualSign marks a virtual (list-price, not paid) amount in the compact
+// Sessions figures: "¤2.10" instead of "$2.10 virtual" (#114). The word
+// "virtual" lives in the hover title instead (the full fmtCost form).
+const virtualSign = "\u00a4"
+
+// fmtCost2 is fmtCost with fmtUSD2 rounding and the compact virtual form:
+// the real/virtual split is kept, but the virtual part is written in ¤
+// rather than labelled — "$0.40 (+¤2.10)", or "¤2.10" when nothing was paid.
 func fmtCost2(list, real float64) string {
 	virtual := list - real
 	switch {
 	case virtual <= 0:
 		return fmtUSD2(real)
 	case real == 0:
-		return fmtUSD2(virtual) + " virtual"
+		return fmtMoney2(virtualSign, virtual)
 	}
-	return fmtUSD2(real) + " (+" + fmtUSD2(virtual) + " virtual)"
+	return fmtUSD2(real) + " (+" + fmtMoney2(virtualSign, virtual) + ")"
 }
 
 // fmtPct renders a 0–1 ratio as a percentage.

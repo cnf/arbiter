@@ -245,6 +245,10 @@ type transcriptInspector struct {
 	// recorded (an internal call never has any).
 	Headers map[string]string
 
+	// ReplyHeaders is the upstream's reply headers for the attempt that
+	// decided the outcome (#117); nil when none were recorded.
+	ReplyHeaders map[string]string
+
 	// SystemPrompt is this request's own system prompt, in both forms when a
 	// pre-guardrail touched it — the same shape transcriptPreamble builds for
 	// the session opener (see systemPromptFor), but scoped to this request
@@ -736,6 +740,7 @@ func (h *Handler) buildTurn(r *http.Request, row store.RequestRow, seq int, page
 	extra := page.extras[row.ID]
 	turn.Inspector.Confidence = extra.Confidence
 	turn.Inspector.Headers = extra.Headers
+	turn.Inspector.ReplyHeaders = extra.ReplyHeaders
 	turn.Inspector.ContextUsage = buildContextUsage(page.usage[row.ID],
 		promptTokens(h.providerType(row.Provider), row.InputTokens, extra.CacheReadTokens, extra.CacheWriteTokens))
 	// Signals/ShowSignals replace what were three overlapping booleans

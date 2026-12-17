@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/cnf/arbiter/internal/classifier"
+	"github.com/cnf/arbiter/internal/upstream"
 	arbitererrors "github.com/cnf/arbiter/pkg/errors"
 	"github.com/cnf/arbiter/pkg/types"
 )
@@ -150,6 +151,13 @@ func (p *Pipeline) tryUpstream(ctx context.Context, route types.Route, req *type
 	candidates := append([]types.Route{route}, route.Fallbacks...)
 	candidates = append(candidates, p.fallbackRoutes(route, req)...)
 
+	// Reply headers (#117) belong to the attempt that decides the outcome.
+	// Cleared here too, not only per attempt: a classifier call shares ctx
+	// and may have left its own reply in the slot, and a request no
+	// candidate was tried for must not show it.
+	replyHeaders := upstream.ReplyHeadersFrom(ctx)
+	replyHeaders.Reset()
+
 	var lastErr error
 	// Candidates skipped because the request does not fit them (#91), for the
 	// error when nothing else is left.
@@ -215,6 +223,7 @@ candidates:
 
 		for attempt := 1; attempt <= maxAttempts; attempt++ {
 			start := time.Now()
+			replyHeaders.Reset()
 			if req.Stream {
 				eventChan, errChan, err := p.upstream.SendStream(ctx, cand, req)
 				if err == nil {

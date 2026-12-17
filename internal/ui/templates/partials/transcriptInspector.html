@@ -253,6 +253,19 @@ trip (transcript.js moves the full text into the content modal). */}}
   {{else}}
   <div class="f-section"><span class="f-note">no client headers on this request{{if .Inspector.IsClassifier}} — internal call, not client-initiated{{end}}</span></div>
   {{end}}
+  {{/* Upstream reply headers (#117): what the provider answered with, for
+      the attempt that decided the outcome. Absent on rows recorded before
+      the capture existed, and on requests no upstream answered. */}}
+  {{if .Inspector.ReplyHeaders}}
+  <div class="f-section">
+    <button class="headers-toggle" type="button" data-headers-toggle>server reply headers ({{len .Inspector.ReplyHeaders}})</button>
+    <div class="headers-box">
+      {{range $k, $v := .Inspector.ReplyHeaders}}<div class="h-row"><span class="hk">{{$k}}</span><span>{{$v}}</span></div>{{end}}
+    </div>
+  </div>
+  {{else if not .Inspector.IsClassifier}}
+  <div class="f-section"><span class="f-note">no server reply headers recorded — no upstream answered, or the request predates reply-header capture</span></div>
+  {{end}}
 </div>
 {{end}}
 

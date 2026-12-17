@@ -439,7 +439,7 @@ func TestRequestExtrasMatchesGetRequest(t *testing.T) {
 
 	insertRow(t, q, Event{Ts: now, Provider: "a", Model: "m1", SessionKey: "s1",
 		Domain: "code_generation", Confidence: 0.83,
-		Headers: map[string]string{"x-client": "hermes"}})
+		Headers: map[string]string{"x-client": "hermes"}, ReplyHeaders: map[string]string{"request-id": "req_1"}})
 	insertRow(t, q, Event{Ts: now.Add(time.Second), Provider: "a", Model: "m2", SessionKey: "s1"})
 
 	rows, err := r.ListRequests(context.Background(), RequestFilter{})
@@ -454,6 +454,19 @@ func TestRequestExtrasMatchesGetRequest(t *testing.T) {
 	}
 	if _, ok := extras[424242]; ok {
 		t.Error("unknown id present in RequestExtras result, want absent")
+	}
+	// #117: reply headers round-trip on the row that has them, and stay nil
+	// (not an empty map) on the row that has none.
+	var withReply int
+	for _, id := range ids[:2] {
+		if extras[id].ReplyHeaders["request-id"] == "req_1" {
+			withReply++
+		} else if extras[id].ReplyHeaders != nil {
+			t.Errorf("id %d: ReplyHeaders = %v, want nil", id, extras[id].ReplyHeaders)
+		}
+	}
+	if withReply != 1 {
+		t.Errorf("rows with reply headers = %d, want 1", withReply)
 	}
 	for _, id := range ids[:2] {
 		want, ok, err := r.GetRequest(context.Background(), id)

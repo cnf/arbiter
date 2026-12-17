@@ -621,3 +621,56 @@ GROUP BY session_key`
 	}
 	return out, rows.Err()
 }
+
+// likeEscaper escapes LIKE's wildcards so a search needle matches literally
+// (used with ESCAPE '\').
+var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
+// SessionsMatchingUserText returns the session keys, among client requests
+// arriving since `since`, whose main thread carries a user-typed text block
+// containing needle (ASCII case-insensitive, as SQLite's LIKE is). It backs
+// the Sessions page search (#114), which used to see only a lane's opening
+// message.
+//
+// Every request resends the conversation so far, so the same block appears
+// on every later turn. The inner query therefore collects distinct
+// (hash, session) pairs first and the LIKE runs once per distinct block, not
+// once per resend: measured on a 4 GB production store, 0.3s over its whole
+// three-month history versus 1.7s over one week the naive way.
+//
+// Bodies are stored as BLOBs, and SQLite's LIKE does not match a BLOB
+// against a text pattern, hence the CAST.
+//
+// Child threads (title calls, subagent runs) are left out: their user-role
+// text is written by the client or the model, not typed by the user. Tool
+// results are user-role too but are tool_result blocks, so they never match.
+func (r *Reader) SessionsMatchingUserText(ctx context.Context, since time.Time, needle string) (map[string]bool, error) {
+	const q = `
+WITH h AS (
+    SELECT DISTINCT cr.hash, r.session_key
+    FROM requests r
+    JOIN content_refs cr ON cr.owner_kind = 'request' AND cr.owner_id = r.id
+     AND cr.direction = 'request' AND cr.role = 'user' AND cr.block_type = 'text'
+    WHERE r.arrival_ts >= ? AND r.kind = 'client'
+      AND r.session_key IS NOT NULL AND r.session_key <> ''
+      AND (r.thread_key IS NULL OR r.thread_key = '')
+)
+SELECT DISTINCT h.session_key
+FROM h JOIN content c ON c.hash = h.hash
+WHERE CAST(c.body AS TEXT) LIKE ? ESCAPE '\'`
+
+	rows, err := r.db.QueryContext(ctx, q, since, "%"+likeEscaper.Replace(needle)+"%")
+	if err != nil {
+		return nil, fmt.Errorf("sessions matching user text: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string]bool{}
+	for rows.Next() {
+		var key string
+		if err := rows.Scan(&key); err != nil {
+			return nil, fmt.Errorf("scan session key: %w", err)
+		}
+		out[key] = true
+	}
+	return out, rows.Err()
+}

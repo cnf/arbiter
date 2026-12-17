@@ -17,7 +17,7 @@ not just the rows. */}}
   <form class="toolbar" hx-get="/admin/ui/sessions" hx-target="#lane-list" hx-swap="outerHTML"
         hx-push-url="true" hx-indicator="#lanesBusy" hx-trigger="submit, change">
     <input class="search" type="text" name="q" value="{{.Query}}"
-           placeholder="search — session id, provider, first message…">
+           placeholder="search — anything you typed, title, session id, provider…">
     <label class="chip{{if not .ErrorsOnly}} on{{end}}">
       <input type="radio" name="errors" value="" {{if not .ErrorsOnly}}checked{{end}} hidden> all
     </label>

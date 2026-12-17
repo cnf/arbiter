@@ -338,7 +338,13 @@ func (h *Handler) SessionsHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		now := time.Now()
 
-		needle := strings.ToLower(strings.TrimSpace(view.Query))
+		search, err := h.newLaneSearch(ctx, w0.Since, view.Query)
+		if err != nil {
+			h.logger.LogError(ctx, "error", err,
+				map[string]interface{}{"phase": "admin_ui_sessions_search"})
+			h.fail(w, r, http.StatusInternalServerError, "query failed: "+err.Error())
+			return
+		}
 		for _, s := range sessions {
 			if view.ErrorsOnly && s.Errors == 0 {
 				continue
@@ -359,11 +365,8 @@ func (h *Handler) SessionsHandler(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 
-			if needle != "" {
-				haystack := strings.ToLower(s.Key + " " + s.Providers + " " + lane.Preview)
-				if !strings.Contains(haystack, needle) {
-					continue
-				}
+			if !search.matches(lane) {
+				continue
 			}
 
 			view.InViewSessions++
@@ -563,4 +566,35 @@ func (h *Handler) laneLastUserText(ctx context.Context, rows []store.RequestRow)
 		return clipPreview(text)
 	}
 	return ""
+}
+
+// laneSearch is the Sessions search (#114): a lane matches when the needle is
+// in its key, providers, title or opening message, or anywhere in the text
+// the user typed in its main thread (one store query for the whole page, see
+// store.Reader.SessionsMatchingUserText). The page and the live tail share
+// it, so a polled lane passes exactly the filter the page was loaded with.
+type laneSearch struct {
+	needle   string          // lower-cased; "" matches everything
+	textHits map[string]bool // session keys whose user text contains needle
+}
+
+func (h *Handler) newLaneSearch(ctx context.Context, since time.Time, raw string) (laneSearch, error) {
+	s := laneSearch{needle: strings.ToLower(strings.TrimSpace(raw))}
+	if s.needle == "" {
+		return s, nil
+	}
+	hits, err := h.reader.SessionsMatchingUserText(ctx, since, s.needle)
+	if err != nil {
+		return s, err
+	}
+	s.textHits = hits
+	return s, nil
+}
+
+func (s laneSearch) matches(lane laneRow) bool {
+	if s.needle == "" || s.textHits[lane.Key] {
+		return true
+	}
+	haystack := strings.ToLower(lane.Key + " " + lane.Providers + " " + lane.Title + " " + lane.Preview)
+	return strings.Contains(haystack, s.needle)
 }

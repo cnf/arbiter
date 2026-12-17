@@ -121,7 +121,6 @@ func (h *Handler) SessionsTailHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	errorsOnly := q.Get("errors") == "1"
 	clientOnly := q.Has("client_only")
-	needle := strings.ToLower(strings.TrimSpace(q.Get("q")))
 
 	now := time.Now()
 	// since=now, not the liveOnlyGraceWindow floor: this is the "still
@@ -137,6 +136,12 @@ func (h *Handler) SessionsTailHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	sinceTime := now.UTC().Add(-since)
+	search, err := h.newLaneSearch(ctx, sinceTime, q.Get("q"))
+	if err != nil {
+		h.logger.LogError(ctx, "error", err, map[string]interface{}{"phase": "admin_ui_sessions_tail_search"})
+		h.writeJSON(w, r, sessionTailResponse{Error: "query failed: " + err.Error()})
+		return
+	}
 	resp := sessionTailResponse{ActiveCount: int64(len(activePins)), ShellGen: h.shellGen.Load()}
 	for key := range activePins {
 		s, ok, err := h.reader.SessionSummaryFor(ctx, key, sinceTime)
@@ -161,11 +166,8 @@ func (h *Handler) SessionsTailHandler(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 
-		if needle != "" {
-			haystack := strings.ToLower(s.Key + " " + s.Providers + " " + lane.Preview)
-			if !strings.Contains(haystack, needle) {
-				continue
-			}
+		if !search.matches(lane) {
+			continue
 		}
 
 		resp.Lanes = append(resp.Lanes, sessionTailLane{

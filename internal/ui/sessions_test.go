@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"encoding/json"
+	"net/url"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -600,5 +601,49 @@ func TestSessionsLaneLastUserTextOmittedWhenSameAsOpening(t *testing.T) {
 	}
 	if strings.Contains(body, `class="lane-last"`) {
 		t.Errorf("last line repeats the opening message:\n%s", body)
+	}
+}
+
+// #114: search sees every message the user typed in a session, not only the
+// opening one — but not tool results (user-role, not typed) nor child-thread
+// text (title/subagent prompts), and LIKE wildcards in the needle are literal.
+func TestSessionsSearchMatchesAllUserText(t *testing.T) {
+	now := time.Now().UTC()
+	user := func(i int, s string) store.Block {
+		return store.Block{MsgIndex: i, Role: "user", Kind: "text", Body: []byte(s)}
+	}
+	client := func(trace, key string, at time.Duration, blocks ...store.Block) store.Event {
+		return store.Event{TraceID: trace, SessionKey: key, Kind: "client", Provider: "p", Model: "m",
+			StatusCode: 200, Ts: now.Add(at), LatencyMs: 1,
+			Content: &store.CapturedContent{Request: blocks}}
+	}
+	sub := client("t5", "sess-sub", 4*time.Second, user(0, "subagent brief about zebras"))
+	sub.ThreadKey, sub.RequestKind = "sess-sub/subagent/abcd1234", "subagent"
+	h, _ := newSeededHandler(t,
+		// Typed in a later turn, not the opening message.
+		client("t1", "sess-later", 0, user(0, "hello"), user(2, "please fix the Flux capacitor")),
+		// Only inside a tool result.
+		client("t2", "sess-tool", time.Second, user(0, "hi"),
+			store.Block{MsgIndex: 2, Role: "user", Kind: "tool_result", Body: []byte(`{"content":"flux capacitor"}`)}),
+		client("t3", "sess-pct", 2*time.Second, user(0, "costs went up 100% today")),
+		client("t4", "sess-other", 3*time.Second, user(0, "costs went up 100 today")),
+		client("t6", "sess-sub", 3*time.Second, user(0, "main thread text")),
+		sub,
+	)
+	h.SetCaptureContent(true)
+
+	search := func(q string) string {
+		return serve(t, h, "GET", "/admin/ui/sessions?live_only=0&q="+url.QueryEscape(q), false).Body.String()
+	}
+	has := func(body, key string) bool { return strings.Contains(body, `data-session="`+key+`"`) }
+
+	if body := search("flux"); !has(body, "sess-later") || has(body, "sess-tool") {
+		t.Errorf("q=flux: want sess-later only (later user turn, case-insensitive; not a tool result)")
+	}
+	if body := search("100%"); !has(body, "sess-pct") || has(body, "sess-other") {
+		t.Errorf("q=100%%: the %% must match literally, not as a wildcard")
+	}
+	if body := search("zebras"); has(body, "sess-sub") {
+		t.Errorf("q=zebras: child-thread text must not match its session")
 	}
 }

@@ -12,6 +12,34 @@
   "use strict";
 
   var selected = null;
+  // hovered is the .lane-row under the pointer (or holding keyboard focus),
+  // #114: while nothing is selected the panel shows that session's own view
+  // (its hidden .lane-panel-src, server-rendered from lane-session-panel).
+  // A selected node always wins; the In view totals show when neither.
+  var hovered = null;
+
+  // showResting renders whatever the panel shows when no node is selected:
+  // the hovered session, else the In view totals.
+  function showResting() {
+    var col = document.getElementById("detailCol");
+    if (!col) return;
+    var src = hovered && hovered.isConnected ? hovered.querySelector(".lane-panel-src") : null;
+    if (src) {
+      col.innerHTML = src.innerHTML;
+      return;
+    }
+    hovered = null;
+    var def = document.getElementById("lane-detail-default-src");
+    if (def) {
+      col.innerHTML = def.innerHTML;
+    }
+  }
+
+  function setHovered(row) {
+    if (row === hovered) return;
+    hovered = row;
+    if (!selected) showResting();
+  }
 
   function esc(s) {
     var d = document.createElement("div");
@@ -77,10 +105,7 @@
       }
       selected = null;
     }
-    var def = document.getElementById("lane-detail-default-src");
-    if (def) {
-      document.getElementById("detailCol").innerHTML = def.innerHTML;
-    }
+    showResting();
   }
 
   // clearSelectionIfWithin is laneLive.js's hook: a lane it just replaced
@@ -97,6 +122,14 @@
     clearSelectionIfWithin: function (row) {
       if (selected && row.contains(selected)) {
         clearSelection();
+      }
+    },
+    // laneReplaced follows a hovered lane across a live swap, so the panel
+    // shows the fresh copy's figures instead of falling back to In view.
+    laneReplaced: function (oldRow, newRow) {
+      if (hovered === oldRow) {
+        hovered = newRow;
+        if (!selected) showResting();
       }
     },
   };
@@ -133,6 +166,33 @@
     if (!ev.target.closest("#detailCol") && !ev.target.closest(".toolbar")) {
       clearSelection();
     }
+  });
+
+  // Hover: the session under the pointer. The panel only falls back to In
+  // view when the pointer leaves the lane list altogether — not between
+  // rows (they touch, and the list's own padding keeps the last one) — so
+  // it does not flicker while moving down the list, and not on the way
+  // into the panel.
+  document.addEventListener("mouseover", function (ev) {
+    var scroll = document.getElementById("laneScroll");
+    if (!scroll) return;
+    if (scroll.contains(ev.target)) {
+      var row = ev.target.closest(".lane-row");
+      if (row) setHovered(row);
+    } else if (!ev.target.closest("#detailCol")) {
+      // Moving onto the panel itself keeps the session shown, so its
+      // "open transcript" link can be reached.
+      setHovered(null);
+    }
+  });
+  document.documentElement.addEventListener("mouseleave", function () {
+    setHovered(null);
+  });
+  // Keyboard: focusing anything inside a lane (a node, the id chip, the
+  // title link) counts as hovering it.
+  document.addEventListener("focusin", function (ev) {
+    var row = ev.target.closest && ev.target.closest("#laneScroll .lane-row");
+    if (row) setHovered(row);
   });
 
   document.addEventListener("keydown", function (ev) {

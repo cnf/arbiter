@@ -653,7 +653,19 @@ footer.appfoot .spacer {
   padding-top: 14px;
 }
 .default-panel .hint b { color: var(--text); }
-.node-panel .open-link { display: inline-block; margin-top: 14px; font-size: 14px; font-weight: 600; }
+.node-panel .open-link, .session-panel .open-link { display: inline-block; margin-top: 14px; font-size: 14px; font-weight: 600; }
+/* Hovered session's view (#114): same stat grid as the node panel; a .wide
+ * stat takes the full row (cost at full precision, timestamps, the id). */
+.session-panel .session-heading { font-size: 16px; color: var(--text-dim); line-height: 1.4; margin-bottom: 18px; overflow-wrap: anywhere; }
+.session-panel .session-heading.title { color: var(--text); font-weight: 600; }
+.session-panel .session-heading.muted { color: var(--text-faint); font-style: italic; }
+.session-panel .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 10px; }
+.session-panel .stat dt { font-size: 11.5px; color: var(--text-faint); margin-bottom: 3px; }
+.session-panel .stat dd { margin: 0; font-family: var(--mono); font-size: 22px; color: var(--text); font-weight: 700; }
+.session-panel .stat.wide { grid-column: 1 / -1; }
+.session-panel .stat.wide dd { font-size: 18px; overflow-wrap: anywhere; }
+.session-panel .stat.small dd { font-size: 14.5px; font-weight: 600; }
+.session-panel .stat .rel { color: var(--text-faint); font-weight: 400; }
 
 .legend {
   display: flex; gap: 10px; flex-wrap: wrap; font-size: 12px; color: var(--text-faint);
@@ -1668,6 +1680,7 @@ header.top nav a .lbl::first-letter,
 .detail-col h2::first-letter,
 .default-panel .stat dt::first-letter,
 .node-panel .stat dt::first-letter,
+.session-panel .stat dt::first-letter,
 .f-section .label::first-letter,
 #discoveryTableWrap thead th::first-letter,
 .lbl-sub::first-letter,

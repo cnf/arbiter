@@ -131,6 +131,13 @@ normalises it to exactly time.RFC3339 in UTC, so it is. */}}
     <span class="lane-started">started <span class="ago">{{ago .FirstSeen}}</span></span>
     <a class="sid" href="/admin/ui/session?key={{.Key}}" title="{{.Key}} — open transcript">{{.ShortKey}}</a>
   </div>
+  {{/* The session's own detail-panel view, shown in #detailCol while the
+  lane is hovered and nothing is selected (laneDetail.js). Rendered here,
+  hidden, so a lane the live tail replaces brings an up-to-date copy. A
+  plain hidden div rather than <template>: laneLive.js's stableHTML() must
+  reach its .ago span to blank it, and querySelectorAll does not descend
+  into <template> content. */}}
+  <div class="lane-panel-src" hidden>{{template "lane-session-panel" .}}</div>
   {{/* Child threads (title calls, subagent runs) each get their own
   timeline, collapsed by default: they are the session's side work, and
   interleaving them on the main line hid the conversation's own turns.
@@ -148,6 +155,32 @@ normalises it to exactly time.RFC3339 in UTC, so it is. */}}
     {{end}}
   </details>
   {{end}}
+</div>
+{{end}}
+
+{{/* lane-session-panel is one session's view in the detail panel (#114):
+shown on hover while no node is selected. Everything here is already on the
+laneRow; cost is shown at full precision on its own row, since this is the
+detail view, not the summary. */}}
+{{define "lane-session-panel"}}
+<div class="session-panel">
+  <h2>Session</h2>
+  <div class="session-heading{{if .Title}} title{{else if not .Preview}} muted{{end}}">
+    {{- if .Title}}{{.Title}}{{else if .Preview}}&quot;{{.Preview}}&quot;{{else}}{{.PreviewNote}}{{end -}}
+  </div>
+  <div class="stat-grid">
+    <div class="stat"><dt>requests</dt><dd>{{.Turns}}</dd></div>
+    <div class="stat"><dt>side calls</dt><dd>{{.SatelliteCount}}</dd></div>
+    <div class="stat"><dt>threads</dt><dd>{{len .Threads}}</dd></div>
+    <div class="stat"><dt>errors</dt><dd>{{.Errors}}</dd></div>
+    <div class="stat"><dt>tokens in</dt><dd>{{tokens .InputTokens}}</dd></div>
+    <div class="stat"><dt>tokens out</dt><dd>{{tokens .OutputTokens}}</dd></div>
+    <div class="stat wide"><dt>cost</dt><dd>{{cost .CostUSD .RealCostUSD}}</dd></div>
+    <div class="stat wide small"><dt>started</dt><dd>{{clock .FirstSeen}} <span class="rel">(<span class="ago">{{ago .FirstSeen}}</span>)</span></dd></div>
+    <div class="stat wide small"><dt>last active</dt><dd>{{clock .LastSeen}} <span class="rel">(<span class="ago">{{ago .LastSeen}}</span>)</span></dd></div>
+    <div class="stat wide small"><dt>session id</dt><dd title="{{.Key}}">{{.Key}}</dd></div>
+  </div>
+  <a class="open-link" href="/admin/ui/session?key={{.Key}}">open transcript →</a>
 </div>
 {{end}}
 

@@ -204,6 +204,9 @@
         var openNow = replacement.querySelector("details.lane-threads");
         if (wasOpen && openNow) openNow.open = true;
         existing.replaceWith(replacement);
+        if (window.ArbiterLaneDetail && window.ArbiterLaneDetail.laneReplaced) {
+          window.ArbiterLaneDetail.laneReplaced(existing, replacement);
+        }
         swapped = true;
       }
 

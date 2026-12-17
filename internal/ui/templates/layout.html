@@ -4,6 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Arbiter{{with .Title}} — {{.}}{{end}}</title>
+<script>
+/* #125: apply the stored theme before first paint, so a light-mode choice
+   survives loads without a dark flash. Inline and blocking on purpose. */
+try { if (window.localStorage.getItem("arbiter.theme") === "light") { document.documentElement.setAttribute("data-theme", "light"); } } catch (err) { /* private mode */ }
+</script>
 <link rel="icon" href="/admin/ui/static/favicon.svg?v={{.AssetVersion}}">
 <link rel="stylesheet" href="/admin/ui/static/app.css?v={{.AssetVersion}}">
 <script src="/admin/ui/static/htmx.min.js?v={{.AssetVersion}}" defer></script>
@@ -62,11 +67,13 @@
   var btn = document.getElementById("themeToggle");
   var label = document.getElementById("themeLabel");
   if (!btn || !label) { return; }
+  label.textContent = document.documentElement.getAttribute("data-theme");
   btn.addEventListener("click", function () {
     var cur = document.documentElement.getAttribute("data-theme");
     var next = cur === "dark" ? "light" : "dark";
     document.documentElement.setAttribute("data-theme", next);
     label.textContent = next;
+    try { window.localStorage.setItem("arbiter.theme", next); } catch (err) { /* private mode */ }
   });
 
   // A nav stat that carries data-stat-href counts something reachable; make

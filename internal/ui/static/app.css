@@ -418,7 +418,8 @@ footer.appfoot .spacer {
 .lane-row {
   position: relative;
   display: flex; flex-direction: column; gap: 10px;
-  border-bottom: 1px solid var(--border);
+  /* Subtle theme-orange divider between sessions (#114). */
+  border-bottom: 1px solid color-mix(in srgb, var(--primary) 35%, transparent);
   padding: 14px 1.6rem;
   transition: background .1s;
 }

@@ -481,6 +481,9 @@ footer.appfoot .spacer {
 .lane-last {
   font-size: 13.5px; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis;
   white-space: nowrap; min-width: 0; flex: 1 1 auto;
+  /* Indented so the lane's left edge is not one wall of text (title,
+   * timeline, last line all starting at the same x). */
+  padding-left: 24px;
 }
 .lane-last .lbl { color: var(--text-faint); font-size: 12px; margin-right: 6px; }
 .lane-row .sid {

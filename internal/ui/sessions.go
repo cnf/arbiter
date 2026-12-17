@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -536,16 +537,70 @@ func (h *Handler) laneTitle(ctx context.Context, rows []store.RequestRow) string
 	return ""
 }
 
-// titleFromReply unwraps a {"title": "..."} reply, else returns the reply
-// itself, collapsed to one line.
+// titleFromReply pulls the title out of a title-generation reply. Models
+// answer in several loose shapes, so it accepts, in order:
+//   - a markdown code fence around the reply (```json ... ```), stripped first;
+//   - a JSON object with a "title" field (how Hermes answers);
+//   - a JSON-ish object JSON rejects — unquoted or single-quoted key/value,
+//     e.g. { title: "some title" };
+//   - a "Title: some title" line;
+//
+// and otherwise returns the reply itself. Surrounding quotes are dropped and
+// the result is collapsed to one line.
 func titleFromReply(body string) string {
-	var wrapped struct {
-		Title string `json:"title"`
+	body = stripCodeFence(strings.TrimSpace(body))
+	if t, ok := titleField(body); ok {
+		body = t
 	}
-	if json.Unmarshal([]byte(strings.TrimSpace(body)), &wrapped) == nil && wrapped.Title != "" {
-		body = wrapped.Title
+	body = strings.Join(strings.Fields(body), " ")
+	return trimQuotes(body)
+}
+
+// codeFence matches a whole reply wrapped in a markdown fence, with an
+// optional language tag (```json).
+var codeFence = regexp.MustCompile("(?s)^```[A-Za-z0-9_-]*\\s*(.*?)\\s*```$")
+
+func stripCodeFence(s string) string {
+	if m := codeFence.FindStringSubmatch(s); m != nil {
+		return m[1]
 	}
-	return strings.Join(strings.Fields(body), " ")
+	return s
+}
+
+// looseTitle matches a title key in a JSON-ish object or a "Title:" line:
+// the key may be bare, single- or double-quoted, followed by : or =, and
+// the value quoted (either quote) or bare up to a comma, brace or line end.
+var looseTitle = regexp.MustCompile(`(?im)^\s*\{?\s*["']?title["']?\s*[:=]\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^,}\n]+))`)
+
+// titleField finds a title field in s: strict JSON first (so escapes decode
+// properly), then the loose match.
+func titleField(s string) (string, bool) {
+	var obj map[string]any
+	if json.Unmarshal([]byte(s), &obj) == nil {
+		for k, v := range obj {
+			if t, ok := v.(string); ok && strings.EqualFold(k, "title") && strings.TrimSpace(t) != "" {
+				return t, true
+			}
+		}
+	}
+	if m := looseTitle.FindStringSubmatch(s); m != nil {
+		for _, g := range m[1:] {
+			if t := strings.TrimSpace(g); t != "" {
+				return strings.NewReplacer(`\"`, `"`, `\'`, `'`).Replace(t), true
+			}
+		}
+	}
+	return "", false
+}
+
+// trimQuotes drops one pair of matching quotes around a whole title.
+func trimQuotes(s string) string {
+	if len(s) >= 2 {
+		if f, l := s[0], s[len(s)-1]; f == l && (f == '"' || f == '\'') {
+			return strings.TrimSpace(s[1 : len(s)-1])
+		}
+	}
+	return s
 }
 
 // laneLastUserText is the newest text the user typed in the session's main

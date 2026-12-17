@@ -190,10 +190,12 @@ func (t *Tracker) run(ctx context.Context, s Source) {
 func (t *Tracker) poll(ctx context.Context, s Source) {
 	var snaps []Snapshot
 	var err error
+	var cpa bool
 	switch s.Kind {
 	case SourceOpenRouter:
 		snaps, err = FetchOpenRouter(ctx, t.client, s.URL, s.APIKey, s.Provider)
 	default:
+		cpa = true
 		snaps, err = FetchCLIProxyAPI(ctx, t.client, s.URL, s.ManagementKey, s.Provider)
 	}
 	if ctx.Err() != nil {
@@ -218,6 +220,14 @@ func (t *Tracker) poll(ctx context.Context, s Source) {
 			t.onError(s.Provider, err)
 		}
 		return
+	}
+	if len(snaps) == 0 && cpa {
+		// The source is configured and reachable, but CPA reported no quota
+		// signals for it (e.g. it restarted and no request has re-seeded its
+		// in-memory snapshot). Show the provider as tracked with no data
+		// rather than silently dropping it, so a configured-but-idle source
+		// is not indistinguishable from no source at all.
+		snaps = []Snapshot{{Provider: s.Provider, Upstream: "claude"}}
 	}
 	for i := range snaps {
 		snaps[i].PolledAt = now

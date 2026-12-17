@@ -83,6 +83,29 @@ func TestFetchCLIProxyAPIRejectsBadKey(t *testing.T) {
 	}
 }
 
+// A reachable CPA that reports no signals (e.g. restarted and nothing has
+// re-seeded its in-memory snapshot) still shows the provider as tracked, so a
+// configured-but-idle source is not indistinguishable from no source at all.
+func TestTrackerEmitsPlaceholderWithoutSignals(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"files":[{"name":"claude-main.json","provider":"claude","quota":{"signals":{}}}]}`))
+	}))
+	defer srv.Close()
+
+	tr := NewTracker(nil)
+	defer tr.Stop()
+	tr.Configure([]Source{{Provider: "claude", URL: srv.URL, ManagementKey: "k", PollEvery: time.Hour}})
+
+	waitFor(t, func() bool { return len(tr.Snapshots()) == 1 })
+	s := tr.Snapshots()[0]
+	if s.Provider != "claude" || s.Upstream != "claude" || s.Credential != "" {
+		t.Errorf("placeholder snapshot = %+v, want provider claude with no credential", s)
+	}
+	if len(s.Windows) != 0 || s.Err != "" {
+		t.Errorf("placeholder should carry no windows and no error: %+v", s)
+	}
+}
+
 // The tracker polls at once on Configure, keeps the last good values (marked)
 // when a poll fails, and drops a provider that is no longer configured.
 func TestTrackerPollsKeepsLastGoodAndReconfigures(t *testing.T) {

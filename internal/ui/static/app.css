@@ -468,6 +468,11 @@ footer.appfoot .spacer {
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 20%, transparent);
   animation: lane-hot-pulse 2.4s ease-in-out infinite;
 }
+/* The inactive state (#114): same size and place, so titles line up, but
+ * still and neutral — no pulse, no accent colour. */
+.hot.idle {
+  background: var(--border-strong); box-shadow: none; animation: none;
+}
 @keyframes lane-hot-pulse {
   0%, 100% { opacity: 0.55; }
   50% { opacity: 1; }

@@ -268,6 +268,10 @@ func TestSessionsLaneHotDotReflectsActivePin(t *testing.T) {
 	if strings.Contains(laneSlice(coldIdx), `class="hot"`) {
 		t.Errorf("sess-cold has no live pin and must not carry the hot dot, got:\n%s", laneSlice(coldIdx))
 	}
+	// #114: an inactive lane still carries a dot, in its idle form.
+	if !strings.Contains(laneSlice(coldIdx), `class="hot idle"`) {
+		t.Errorf("sess-cold should carry the idle dot, got:\n%s", laneSlice(coldIdx))
+	}
 }
 
 // The lane header's relative "started 12m ago" text must stay inside its own

@@ -582,7 +582,11 @@ func TestSessionsLaneTitleAndLastUserText(t *testing.T) {
 
 	for _, want := range []string{
 		`class="lane-open title" href="/admin/ui/session?key=sess-114"`,
-		`class="lane-last" title="now add tests"`,
+		`class="lane-last"><span class="lbl">last</span> &quot;now add tests&quot;`,
+		// #114: no native tooltip on the lane; the full text is in the
+		// hover panel instead.
+		`<dt>last message</dt><dd>&quot;now add tests&quot;</dd>`,
+		`<dt>opened with</dt><dd>&quot;fix the parser&quot;</dd>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("sessions page missing %q\n--- body ---\n%s", want, body)
@@ -590,6 +594,14 @@ func TestSessionsLaneTitleAndLastUserText(t *testing.T) {
 	}
 	if strings.Contains(body, `"for_id"`) {
 		t.Errorf("a tool result leaked into the lane text:\n%s", body)
+	} // The lane row carries no title= tooltips: the stretched title link made
+	// one pop up anywhere on the row, over the detail panel (#114).
+	// The activity dot keeps its own: it sits under the stretched link, so
+	// it never shows, and TestSessionsLaneHotDotReflectsActivePin pins it.
+	row := body[strings.Index(body, `<div class="lane-row"`):strings.Index(body, `<div class="lane-panel-src"`)]
+	row = regexp.MustCompile(`<span class="hot[^>]*>`).ReplaceAllString(row, "")
+	if strings.Contains(row, " title=") {
+		t.Errorf("lane row still carries a title= tooltip:\n%s", row)
 	}
 }
 

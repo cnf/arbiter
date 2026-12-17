@@ -660,6 +660,11 @@ footer.appfoot .spacer {
 .session-panel .session-heading { font-size: 16px; color: var(--text-dim); line-height: 1.4; margin-bottom: 18px; overflow-wrap: anywhere; }
 .session-panel .session-heading.title { color: var(--text); font-weight: 600; }
 .session-panel .session-heading.muted { color: var(--text-faint); font-style: italic; }
+/* The opening message (when a title replaced it) and the last message, in
+ * full — the lane row no longer carries them as tooltips. */
+.session-panel .session-text { margin: 0 0 16px; }
+.session-panel .session-text dt { font-size: 11.5px; color: var(--text-faint); margin-bottom: 3px; }
+.session-panel .session-text dd { margin: 0; font-size: 14.5px; color: var(--text-dim); line-height: 1.45; overflow-wrap: anywhere; }
 .session-panel .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 10px; }
 .session-panel .stat dt { font-size: 11.5px; color: var(--text-faint); margin-bottom: 3px; }
 .session-panel .stat dd { margin: 0; font-family: var(--mono); font-size: 22px; color: var(--text); font-weight: 700; }
@@ -1682,6 +1687,7 @@ header.top nav a .lbl::first-letter,
 .default-panel .stat dt::first-letter,
 .node-panel .stat dt::first-letter,
 .session-panel .stat dt::first-letter,
+.session-panel .session-text dt::first-letter,
 .f-section .label::first-letter,
 #discoveryTableWrap thead th::first-letter,
 .lbl-sub::first-letter,

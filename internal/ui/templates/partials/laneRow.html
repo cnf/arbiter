@@ -105,13 +105,15 @@ normalises it to exactly time.RFC3339 in UTC, so it is. */}}
     otherwise. data-expires lets laneLive.js grey the dot when the pin runs
     out, since the tail stops re-rendering a lane once it is inactive. */}}
     {{if .Active}}<span class="hot" title="active — still within its cache TTL" data-expires="{{.PinExpiresAt.UTC.Format "2006-01-02T15:04:05Z07:00"}}"></span>{{else}}<span class="hot idle" title="inactive — cache TTL expired"></span>{{end}}
-    <a class="lane-open{{if .Title}} title{{else if not .Preview}} muted{{end}}" href="/admin/ui/session?key={{.Key}}"
-       title="{{if .Title}}{{with .Preview}}opened with: {{.}}{{else}}{{$.Title}}{{end}}{{else if .Preview}}{{.Preview}}{{else}}{{.PreviewNote}}{{end}} — open transcript">
+    {{/* No title= tooltips on the lane (#114): the link is stretched over
+    the whole row, so a native tooltip popped up anywhere on it and covered
+    the detail panel, which now shows the same facts on hover. */}}
+    <a class="lane-open{{if .Title}} title{{else if not .Preview}} muted{{end}}" href="/admin/ui/session?key={{.Key}}">
       {{- if .Title}}{{.Title}}{{else if .Preview}}&quot;{{.Preview}}&quot;{{else}}{{.PreviewNote}}{{end -}}
     </a>
     <span class="lane-sum">
       <span class="meta"><b>{{.Turns}}</b> req{{if gt .SatelliteCount 0}} · <b>{{.SatelliteCount}}</b> sat{{end}}{{with .Threads}} · <b>{{len .}}</b> thread{{if ne (len .) 1}}s{{end}}{{end}}</span>
-      <span class="cost" title="{{cost .CostUSD .RealCostUSD}}">{{cost2 .CostUSD .RealCostUSD}}</span>
+      <span class="cost">{{cost2 .CostUSD .RealCostUSD}}</span>
     </span>
   </div>
   {{/* A session with only child threads has no main line to draw: skip the
@@ -127,9 +129,9 @@ normalises it to exactly time.RFC3339 in UTC, so it is. */}}
   opening message), then on the right the start time and the session id
   chip. */}}
   <div class="lane-foot">
-    {{with .LastUserText}}<span class="lane-last" title="{{.}}"><span class="lbl">last</span> &quot;{{.}}&quot;</span>{{end}}
+    {{with .LastUserText}}<span class="lane-last"><span class="lbl">last</span> &quot;{{.}}&quot;</span>{{end}}
     <span class="lane-started">started <span class="ago">{{ago .FirstSeen}}</span></span>
-    <a class="sid" href="/admin/ui/session?key={{.Key}}" title="{{.Key}} — open transcript">{{.ShortKey}}</a>
+    <a class="sid" href="/admin/ui/session?key={{.Key}}">{{.ShortKey}}</a>
   </div>
   {{/* The session's own detail-panel view, shown in #detailCol while the
   lane is hovered and nothing is selected (laneDetail.js). Rendered here,
@@ -168,6 +170,8 @@ detail view, not the summary. */}}
   <div class="session-heading{{if .Title}} title{{else if not .Preview}} muted{{end}}">
     {{- if .Title}}{{.Title}}{{else if .Preview}}&quot;{{.Preview}}&quot;{{else}}{{.PreviewNote}}{{end -}}
   </div>
+  {{if .Title}}{{with .Preview}}<div class="session-text"><dt>opened with</dt><dd>&quot;{{.}}&quot;</dd></div>{{end}}{{end}}
+  {{with .LastUserText}}<div class="session-text"><dt>last message</dt><dd>&quot;{{.}}&quot;</dd></div>{{end}}
   <div class="stat-grid">
     <div class="stat"><dt>requests</dt><dd>{{.Turns}}</dd></div>
     <div class="stat"><dt>side calls</dt><dd>{{.SatelliteCount}}</dd></div>
@@ -178,7 +182,7 @@ detail view, not the summary. */}}
     <div class="stat wide"><dt>cost</dt><dd>{{cost .CostUSD .RealCostUSD}}</dd></div>
     <div class="stat wide small"><dt>started</dt><dd>{{clock .FirstSeen}} <span class="rel">(<span class="ago">{{ago .FirstSeen}}</span>)</span></dd></div>
     <div class="stat wide small"><dt>last active</dt><dd>{{clock .LastSeen}} <span class="rel">(<span class="ago">{{ago .LastSeen}}</span>)</span></dd></div>
-    <div class="stat wide small"><dt>session id</dt><dd title="{{.Key}}">{{.Key}}</dd></div>
+    <div class="stat wide small"><dt>session id</dt><dd>{{.Key}}</dd></div>
   </div>
   <a class="open-link" href="/admin/ui/session?key={{.Key}}">open transcript →</a>
 </div>

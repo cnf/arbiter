@@ -33,7 +33,7 @@ func TestSessionsLaneCarriesItsOwnSessionPanel(t *testing.T) {
 	if lane == nil {
 		t.Fatalf("alpha lane's session panel not found\n%s", body)
 	}
-	for _, want := range []string{`<dt>session id</dt><dd title="sess-alpha">sess-alpha</dd>`, "<dd>" + fmtUSD(0.123456) + "</dd>", `class="stat wide"><dt>cost</dt>`} {
+	for _, want := range []string{`<dt>session id</dt><dd>sess-alpha</dd>`, "<dd>" + fmtUSD(0.123456) + "</dd>", `class="stat wide"><dt>cost</dt>`} {
 		if !strings.Contains(lane[1], want) {
 			t.Errorf("alpha panel missing %q\n%s", want, lane[1])
 		}

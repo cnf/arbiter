@@ -110,7 +110,7 @@ normalises it to exactly time.RFC3339 in UTC, so it is. */}}
       {{- if .Title}}{{.Title}}{{else if .Preview}}&quot;{{.Preview}}&quot;{{else}}{{.PreviewNote}}{{end -}}
     </a>
     <span class="lane-sum">
-      <span class="meta"><b>{{.Turns}}</b> req{{if gt .SatelliteCount 0}} · <b>{{.SatelliteCount}}</b> sat{{end}}{{with .Threads}} · <b>{{len .}}</b> thread{{if ne (len .) 1}}s{{end}}{{end}} · started <span class="ago">{{ago .FirstSeen}}</span></span>
+      <span class="meta"><b>{{.Turns}}</b> req{{if gt .SatelliteCount 0}} · <b>{{.SatelliteCount}}</b> sat{{end}}{{with .Threads}} · <b>{{len .}}</b> thread{{if ne (len .) 1}}s{{end}}{{end}}</span>
       <span class="cost" title="{{cost .CostUSD .RealCostUSD}}">{{cost2 .CostUSD .RealCostUSD}}</span>
     </span>
   </div>
@@ -124,9 +124,11 @@ normalises it to exactly time.RFC3339 in UTC, so it is. */}}
   </div>
   {{end}}
   {{/* #114: the newest text the user typed (omitted when it would repeat the
-  opening message), and the session id chip, which lives here now. */}}
+  opening message), then on the right the start time and the session id
+  chip. */}}
   <div class="lane-foot">
     {{with .LastUserText}}<span class="lane-last" title="{{.}}"><span class="lbl">last</span> &quot;{{.}}&quot;</span>{{end}}
+    <span class="lane-started">started <span class="ago">{{ago .FirstSeen}}</span></span>
     <a class="sid" href="/admin/ui/session?key={{.Key}}" title="{{.Key}} — open transcript">{{.ShortKey}}</a>
   </div>
   {{/* Child threads (title calls, subagent runs) each get their own

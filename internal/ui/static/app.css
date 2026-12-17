@@ -499,8 +499,11 @@ footer.appfoot .spacer {
   padding-left: 24px;
 }
 .lane-last .lbl { color: var(--text-faint); font-size: 13px; margin-right: 6px; }
+/* Start time sits just left of the id chip; margin-left: auto pushes the
+ * pair to the right edge whether or not a last line is shown. */
+.lane-started { margin-left: auto; flex: 0 0 auto; font-size: 13.5px; color: var(--text-faint); white-space: nowrap; }
 .lane-row .sid {
-  margin-left: auto; flex: 0 0 auto;
+  flex: 0 0 auto;
   font-family: var(--mono); font-size: 13px; color: var(--text-faint); text-decoration: none;
   background: color-mix(in srgb, var(--accent) 6%, transparent); padding: 1px 6px;
   border-radius: var(--radius-sm);

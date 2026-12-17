@@ -103,7 +103,7 @@
     //   * laneTimeline.js's per-node `margin-right` (the fit that compresses
     //     a dense lane's spacing so its whole history fits without scrolling)
     //   * laneDetail.js's `is-selected` / `selected` selection classes
-    //   * the header's relative "started 12m ago" text (.ago), which is a
+    //   * the lane's relative "started 12m ago" text (.ago), which is a
     //     function of the wall clock, not of the session: it re-renders
     //     differently on every poll for any session younger than an hour
     //     ("0s ago", "1m ago", …) with nothing having happened. Left in, it

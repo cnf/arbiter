@@ -279,7 +279,7 @@ func TestSessionsLaneHotDotReflectsActivePin(t *testing.T) {
 	}
 }
 
-// The lane header's relative "started 12m ago" text must stay inside its own
+// The lane's relative "started 12m ago" text must stay inside its own
 // .ago element, in BOTH response shapes the lane is rendered through.
 //
 // This is a coupling between the template and laneLive.js, and it fails

@@ -100,7 +100,7 @@ normalises it to exactly time.RFC3339 in UTC, so it is. */}}
     <div class="lane-head-right">
       {{if .Preview}}<span class="preview" title="{{.Preview}}">&quot;{{.Preview}}&quot;</span>
       {{else}}<span class="preview muted">{{.PreviewNote}}</span>{{end}}
-      <span class="cost">{{cost .CostUSD .RealCostUSD}}</span>
+      <span class="cost">{{cost2 .CostUSD .RealCostUSD}}</span>
     </div>
   </div>
   {{/* A session with only child threads has no main line to draw: skip the
@@ -194,7 +194,7 @@ laneDetail.js's DEFAULT_HTML companion. */}}
     <div class="stat"><dt>sessions</dt><dd>{{.InViewSessions}}</dd></div>
     <div class="stat"><dt>requests</dt><dd>{{.InViewRequests}}</dd></div>
     <div class="stat"><dt>errors</dt><dd>{{.InViewErrors}}</dd></div>
-    <div class="stat"><dt>cost</dt><dd>{{cost .InViewCostUSD .InViewRealUSD}}</dd></div>
+    <div class="stat"><dt>cost</dt><dd>{{cost2 .InViewCostUSD .InViewRealUSD}}</dd></div>
   </div>
   <div class="hint">Click any node — a request, a satellite call, or a collapsed
   stack — to inspect it here. Click a session's id chip to jump into its

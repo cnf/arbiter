@@ -102,3 +102,22 @@ func TestInspectorShowsServerReplyHeaders(t *testing.T) {
 		t.Errorf("got %d 'no server reply headers' notes, want 1 (the turn without any)", n)
 	}
 }
+
+// #117: a streamed turn's inspector carries its own stream section; a
+// non-streamed turn does not.
+func TestInspectorShowsStreamSpan(t *testing.T) {
+	now := time.Now().UTC()
+	h, _ := newSeededHandler(t,
+		store.Event{TraceID: "tr-1", SessionKey: "s-span", Kind: "client", Provider: "p", Model: "m",
+			StatusCode: 200, Ts: now, ArrivalTs: now.Add(-4 * time.Second), LatencyMs: 4000, TTFTMs: 850,
+			Stream: true, StopReason: "end_turn"},
+		store.Event{TraceID: "tr-2", SessionKey: "s-span", Kind: "client", Provider: "p", Model: "m",
+			StatusCode: 200, Ts: now.Add(time.Second), LatencyMs: 900})
+	body := serve(t, h, "GET", "/admin/ui/session?key=s-span", false).Body.String()
+	if n := strings.Count(body, ">stream — this request's reply only</div>"); n != 1 {
+		t.Errorf("got %d stream sections, want 1 (only the streamed turn)", n)
+	}
+	if !strings.Contains(body, "upstream finished (end_turn)") {
+		t.Error("stream section does not say what ended it")
+	}
+}

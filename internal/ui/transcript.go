@@ -245,6 +245,12 @@ type transcriptInspector struct {
 	// recorded (an internal call never has any).
 	Headers map[string]string
 
+	// Stream is this request's own SSE reply, set only on a streamed row
+	// (#117): where it started and ended and what ended it. One request is
+	// one stream — the section exists so a run of streamed turns is not
+	// read as one long stream.
+	Stream *streamSpanView
+
 	// ReplyHeaders is the upstream's reply headers for the attempt that
 	// decided the outcome (#117); nil when none were recorded.
 	ReplyHeaders map[string]string
@@ -680,6 +686,54 @@ type transcriptPageContent struct {
 	contentLoaded  bool
 }
 
+// streamSpanView is one streamed request's span (#117). Start is when the
+// request reached Arbiter (arrival_ts) and End when its row was written (ts),
+// so the span includes routing; FirstTokenMs is measured from the upstream
+// send. EndedBy says in words what closed it.
+type streamSpanView struct {
+	Start, End   string
+	DurationMs   int64
+	FirstTokenMs int64
+	EndedBy      string
+	// NeverStarted marks a streamed request that failed before any data
+	// flowed: there was a request, but no stream.
+	NeverStarted bool
+}
+
+// streamSpanFor builds the span for a streamed row, nil for any other.
+func streamSpanFor(row store.RequestRow) *streamSpanView {
+	if !row.Stream {
+		return nil
+	}
+	v := &streamSpanView{
+		Start:        row.ArrivalTs,
+		End:          row.Ts,
+		DurationMs:   row.LatencyMs,
+		FirstTokenMs: row.TTFTMs,
+	}
+	if v.Start == "" {
+		v.Start = row.Ts
+	}
+	switch {
+	case row.StatusCode == http.StatusOK && row.StopReason != "":
+		v.EndedBy = "upstream finished (" + row.StopReason + ")"
+	case row.StatusCode == http.StatusOK:
+		v.EndedBy = "upstream closed the stream without a stop reason"
+	case outcomeLabel(row.StatusCode, row.Error, row.ErrorOrigin) != "":
+		v.EndedBy = outcomeLabel(row.StatusCode, row.Error, row.ErrorOrigin)
+	case row.ErrorOrigin == "":
+		// A failure with no origin is the synchronous path: it failed
+		// before any SSE data. Who failed it is not recorded there (an
+		// upstream error status, or Arbiter's own cooldown/window refusal),
+		// so the label does not guess.
+		v.NeverStarted = true
+		v.EndedBy = fmt.Sprintf("failed before any data (HTTP %d)", row.StatusCode)
+	default:
+		v.EndedBy = fmt.Sprintf("HTTP %d", row.StatusCode)
+	}
+	return v
+}
+
 // turnDot picks a transcript row's dot. Failure outranks everything (5xx red,
 // 4xx orange, as statusClass colours them on the Sessions page); then an
 // internal call's kind (title teal, subagent pink, as there); then a turn that
@@ -741,6 +795,7 @@ func (h *Handler) buildTurn(r *http.Request, row store.RequestRow, seq int, page
 	turn.Inspector.Confidence = extra.Confidence
 	turn.Inspector.Headers = extra.Headers
 	turn.Inspector.ReplyHeaders = extra.ReplyHeaders
+	turn.Inspector.Stream = streamSpanFor(row)
 	turn.Inspector.ContextUsage = buildContextUsage(page.usage[row.ID],
 		promptTokens(h.providerType(row.Provider), row.InputTokens, extra.CacheReadTokens, extra.CacheWriteTokens))
 	// Signals/ShowSignals replace what were three overlapping booleans

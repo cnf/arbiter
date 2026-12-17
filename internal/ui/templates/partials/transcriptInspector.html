@@ -107,6 +107,21 @@ trip (transcript.js moves the full text into the content modal). */}}
     </div>
   </div>
 
+  {{/* One request's own SSE reply (#117). A stream never spans requests:
+      the next turn is a new request with a new stream, which is why each
+      turn carries its own client headers. */}}
+  {{with .Inspector.Stream}}
+  <div class="f-section stream-span">
+    <div class="label">{{if .NeverStarted}}stream (never started){{else}}stream — this request's reply only{{end}}</div>
+    <div class="meta-grid">
+      <div class="kv"><span class="k" title="when the request reached Arbiter; includes routing">started</span><span class="v">{{clock .Start}}</span></div>
+      <div class="kv"><span class="k" title="when the stream ended and the row was recorded">ended</span><span class="v">{{clock .End}} ({{dur .DurationMs}})</span></div>
+      {{if .FirstTokenMs}}<div class="kv"><span class="k" title="from sending upstream to the first generated content">first data</span><span class="v">+{{dur .FirstTokenMs}}</span></div>{{end}}
+      <div class="kv"><span class="k">ended by</span><span class="v">{{.EndedBy}}</span></div>
+    </div>
+  </div>
+  {{end}}
+
   <div class="f-section">
     <div class="label">tokens &amp; cost</div>
     <div class="meta-grid">

@@ -116,11 +116,17 @@ normalises it to exactly time.RFC3339 in UTC, so it is. */}}
     {{if .Errors}}<span class="axistags"><span class="tag err">{{.Errors}} error{{if ne .Errors 1}}s{{end}}</span></span>{{end}}
   </div>
   {{end}}
+  {{/* #114: the newest text the user typed (omitted when it would repeat the
+  opening message), and the session id chip, which lives here now. */}}
+  <div class="lane-foot">
+    {{with .LastUserText}}<span class="lane-last" title="{{.}}"><span class="lbl">last</span> &quot;{{.}}&quot;</span>{{end}}
+    <a class="sid" href="/admin/ui/session?key={{.Key}}" title="{{.Key}} — open transcript">{{.ShortKey}}</a>
+  </div>
   {{/* Child threads (title calls, subagent runs) each get their own
   timeline, collapsed by default: they are the session's side work, and
   interleaving them on the main line hid the conversation's own turns.
   A session with no main thread (e.g. only subagent runs) opens the block,
-  or the lane would read as empty (#93). */}}
+  or the lane would read as empty (#93). Placed below the foot line (#114). */}}
   {{with .Threads}}
   <details class="lane-threads"{{if not $.Lines}} open{{end}}>
     <summary>{{len .}} child thread{{if ne (len .) 1}}s{{end}}</summary>
@@ -133,12 +139,6 @@ normalises it to exactly time.RFC3339 in UTC, so it is. */}}
     {{end}}
   </details>
   {{end}}
-  {{/* #114: the newest text the user typed (omitted when it would repeat the
-  opening message), and the session id chip, which lives here now. */}}
-  <div class="lane-foot">
-    {{with .LastUserText}}<span class="lane-last" title="{{.}}"><span class="lbl">last</span> &quot;{{.}}&quot;</span>{{end}}
-    <a class="sid" href="/admin/ui/session?key={{.Key}}" title="{{.Key}} — open transcript">{{.ShortKey}}</a>
-  </div>
 </div>
 {{end}}
 

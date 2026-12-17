@@ -571,7 +571,7 @@ func TestSessionsLaneTitleAndLastUserText(t *testing.T) {
 	body := serve(t, h, "GET", "/admin/ui/sessions?live_only=0", false).Body.String()
 
 	for _, want := range []string{
-		`class="preview title" title="opened with: fix the parser">Parser repair<`,
+		`class="lane-open title" href="/admin/ui/session?key=sess-114"`,
 		`class="lane-last" title="now add tests"`,
 	} {
 		if !strings.Contains(body, want) {

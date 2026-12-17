@@ -412,9 +412,11 @@ footer.appfoot .spacer {
 
 .lane-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 0.4rem 0 3rem; }
 
-/* ---- swimlane: full-width row — head line (sid+meta left / preview+cost
- * right), then a full-width timeline below ---- */
+/* ---- swimlane: full-width row — head line (live dot + title left /
+ * counts + cost right), the timeline, then a foot line (last user message
+ * left / session id right). #114. ---- */
 .lane-row {
+  position: relative;
   display: flex; flex-direction: column; gap: 10px;
   border-bottom: 1px solid var(--border);
   padding: 14px 1.6rem;
@@ -423,23 +425,32 @@ footer.appfoot .spacer {
 .lane-row:hover { background: color-mix(in srgb, var(--accent) 4%, transparent); }
 .lane-row.selected { background: color-mix(in srgb, var(--accent) 7%, transparent); }
 
-.lane-head { display: flex; align-items: baseline; justify-content: space-between; gap: 20px; }
-.lane-head-left {
-  display: flex; align-items: baseline; gap: 10px;
-  /* Fixed, never shrunk: the request/satellite/age stats must never be
-   * squeezed or truncated. flex:1 1 auto + min-width:0 here previously let
-   * the outer row shrink this box under space pressure — but .meta (below)
-   * has white-space:nowrap and no min-width override, so it refused to
-   * actually shrink and instead overflowed rightward, visually bleeding
-   * into the preview text sitting in .lane-head-right. All shrink pressure
-   * must land on the preview (right side) instead — see .lane-head-right. */
-  flex: 0 0 auto;
+.lane-head { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+/* The title/opening message is the row's link, and its ::after covers the
+ * whole .lane-row so a click anywhere opens the transcript (a real <a>, so
+ * ctrl/middle-click still open a tab). Everything that keeps its own click
+ * — nodes, the threads toggle, the id chip — is lifted above it (z-index
+ * below). All of the head's shrink pressure lands here. */
+.lane-open {
+  font-size: 14.5px; color: var(--text-dim); text-decoration: none;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  min-width: 0; flex: 1 1 auto;
 }
-.lane-head-left .sid {
-  font-family: var(--mono); font-size: 14px; font-weight: 700; color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 10%, transparent); padding: 2px 8px;
-  border-radius: var(--radius-sm); flex: 0 0 auto;
+.lane-open::after { content: ""; position: absolute; inset: 0; z-index: 1; }
+.lane-open.title { color: var(--text); font-weight: 600; }
+.lane-open.muted { color: var(--text-faint); font-style: italic; }
+.lane-row:hover .lane-open { text-decoration: underline; text-decoration-color: var(--border-strong); }
+
+/* Counts and cost read as one summary: muted counts, a hairline, bold cost.
+ * Never shrunk — the counts must not be squeezed or truncated. */
+.lane-sum { display: flex; align-items: baseline; gap: 10px; flex: 0 0 auto; }
+.lane-sum .meta { font-size: 13px; color: var(--text-faint); white-space: nowrap; }
+.lane-sum .meta b { color: var(--text-dim); font-weight: 600; }
+.lane-sum .cost {
+  font-family: var(--mono); font-weight: 700; font-size: 15px; color: var(--text);
+  border-left: 1px solid var(--border-strong); padding-left: 10px;
 }
+
 /* .hot marks a lane whose session still has a live affinity pin — i.e. is
  * within its prompt-cache TTL (store.ActiveSessionKeys; same definition as
  * the nav bar's "N active" stat). A small dot rather than a badge/label:
@@ -461,31 +472,24 @@ footer.appfoot .spacer {
   0%, 100% { opacity: 0.55; }
   50% { opacity: 1; }
 }
-.lane-head-left .meta { font-size: 13px; color: var(--text-faint); white-space: nowrap; }
-.lane-head-left .meta b { color: var(--text-dim); font-weight: 600; }
+/* Lifted above the row-wide link so these keep their own clicks. */
+/* (.node already carries z-index 2.) */
+.lane-row .lane-threads > summary, .lane-row .sid { position: relative; z-index: 2; }
 
-.lane-head-right {
-  display: flex; align-items: baseline; gap: 14px; justify-content: flex-end;
-  min-width: 0; flex: 1 1 auto; text-align: right;
-}
-.lane-head-right .preview {
-  font-size: 14.5px; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis;
-  white-space: nowrap; min-width: 0;
-  /* This is where all the row's shrink pressure lands, now that
-   * .lane-head-left is fixed-width: flex:1 1 auto + min-width:0 lets the
-   * excerpt shrink all the way down (ellipsis engaging) rather than push
-   * into the stats on the left or the cost figure on the right. */
-  flex: 1 1 auto;
-}
-.lane-head-right .preview.muted { color: var(--text-faint); font-style: italic; }
-.lane-head-right .preview.title { color: var(--text); font-weight: 600; }
-/* #114: the newest user-typed text, one line under the timeline. */
+.lane-foot { display: flex; align-items: baseline; gap: 14px; min-width: 0; }
+/* #114: the newest user-typed text. */
 .lane-last {
   font-size: 13.5px; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis;
-  white-space: nowrap; min-width: 0;
+  white-space: nowrap; min-width: 0; flex: 1 1 auto;
 }
 .lane-last .lbl { color: var(--text-faint); font-size: 12px; margin-right: 6px; }
-.lane-head-right .cost { font-family: var(--mono); font-weight: 700; font-size: 15px; color: var(--text); flex: 0 0 auto; }
+.lane-row .sid {
+  margin-left: auto; flex: 0 0 auto;
+  font-family: var(--mono); font-size: 12px; color: var(--text-faint); text-decoration: none;
+  background: color-mix(in srgb, var(--accent) 6%, transparent); padding: 1px 6px;
+  border-radius: var(--radius-sm);
+}
+.lane-row .sid:hover { color: var(--accent); }
 
 /* Child threads: collapsed under the main timeline, one compact row each —
  * label, turn count, then the thread's own timeline. */

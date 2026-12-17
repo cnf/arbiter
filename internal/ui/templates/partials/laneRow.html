@@ -1,5 +1,5 @@
 {{/* laneRow.html — the Sessions lane list: one lane per conversation, each a
-full-width header line (session id + counts + first-message preview + cost)
+full-width header line (live dot + title/first message, then counts + cost)
 above a full-width timeline line (ringed request nodes, satellite nodes on
 stems, and stack nodes for collapsed streamed runs). Ported verbatim from
 design/mockups/arbiter-redesign-5-lanes-realdata.html's markup; the data
@@ -91,20 +91,21 @@ chronological for a fixed-format timestamp. store/reader.go's formatTime
 normalises it to exactly time.RFC3339 in UTC, so it is. */}}
 {{define "lane-row"}}
 <div class="lane-row" data-session="{{.Key}}" data-turns="{{.Turns}}" data-last-seen="{{.LastSeen}}">
+  {{/* #114 layout: live dot + title/opening message on the left (takes the
+  free space, ellipsised); counts and cost as one summary cluster on the
+  right. The title link is stretched over the whole row (.lane-open::after),
+  so the row opens the transcript; nodes, the threads toggle and the id chip
+  sit above it and keep their own clicks. */}}
   <div class="lane-head">
-    <div class="lane-head-left">
-      <a class="sid" href="/admin/ui/session?key={{.Key}}" title="{{.Key}} — open transcript">{{.ShortKey}}</a>
-      {{if .Active}}<span class="hot" title="active — still within its cache TTL"></span>{{end}}
-      <span class="meta"><b>{{.Turns}}</b> request{{if ne .Turns 1}}s{{end}}{{if gt .SatelliteCount 0}} · <b>{{.SatelliteCount}}</b> satellite{{if ne .SatelliteCount 1}}s{{end}}{{end}}{{with .Threads}} · <b>{{len .}}</b> thread{{if ne (len .) 1}}s{{end}}{{end}} · started <span class="ago">{{ago .FirstSeen}}</span></span>
-    </div>
-    <div class="lane-head-right">
-      {{/* #114: the generated title when there is one (opening message in
-      its tooltip), else the opening message itself. */}}
-      {{if .Title}}<span class="preview title" title="{{with .Preview}}opened with: {{.}}{{else}}{{.Title}}{{end}}">{{.Title}}</span>
-      {{else if .Preview}}<span class="preview" title="{{.Preview}}">&quot;{{.Preview}}&quot;</span>
-      {{else}}<span class="preview muted">{{.PreviewNote}}</span>{{end}}
+    {{if .Active}}<span class="hot" title="active — still within its cache TTL"></span>{{end}}
+    <a class="lane-open{{if .Title}} title{{else if not .Preview}} muted{{end}}" href="/admin/ui/session?key={{.Key}}"
+       title="{{if .Title}}{{with .Preview}}opened with: {{.}}{{else}}{{$.Title}}{{end}}{{else if .Preview}}{{.Preview}}{{else}}{{.PreviewNote}}{{end}} — open transcript">
+      {{- if .Title}}{{.Title}}{{else if .Preview}}&quot;{{.Preview}}&quot;{{else}}{{.PreviewNote}}{{end -}}
+    </a>
+    <span class="lane-sum">
+      <span class="meta"><b>{{.Turns}}</b> req{{if gt .SatelliteCount 0}} · <b>{{.SatelliteCount}}</b> sat{{end}}{{with .Threads}} · <b>{{len .}}</b> thread{{if ne (len .) 1}}s{{end}}{{end}} · started <span class="ago">{{ago .FirstSeen}}</span></span>
       <span class="cost">{{cost2 .CostUSD .RealCostUSD}}</span>
-    </div>
+    </span>
   </div>
   {{/* A session with only child threads has no main line to draw: skip the
   empty timeline and show the threads open below (#93). Each thread carries
@@ -132,9 +133,12 @@ normalises it to exactly time.RFC3339 in UTC, so it is. */}}
     {{end}}
   </details>
   {{end}}
-  {{/* #114: the newest text the user typed, at the bottom of the lane.
-  Omitted when it would repeat the opening message. */}}
-  {{with .LastUserText}}<div class="lane-last" title="{{.}}"><span class="lbl">last</span> &quot;{{.}}&quot;</div>{{end}}
+  {{/* #114: the newest text the user typed (omitted when it would repeat the
+  opening message), and the session id chip, which lives here now. */}}
+  <div class="lane-foot">
+    {{with .LastUserText}}<span class="lane-last" title="{{.}}"><span class="lbl">last</span> &quot;{{.}}&quot;</span>{{end}}
+    <a class="sid" href="/admin/ui/session?key={{.Key}}" title="{{.Key}} — open transcript">{{.ShortKey}}</a>
+  </div>
 </div>
 {{end}}
 

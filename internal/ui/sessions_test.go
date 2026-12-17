@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"encoding/json"
+	"net/url"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -266,6 +267,15 @@ func TestSessionsLaneHotDotReflectsActivePin(t *testing.T) {
 	}
 	if strings.Contains(laneSlice(coldIdx), `class="hot"`) {
 		t.Errorf("sess-cold has no live pin and must not carry the hot dot, got:\n%s", laneSlice(coldIdx))
+	}
+	// The live dot carries its pin expiry, so laneLive.js can grey it once
+	// the pin runs out (the tail stops re-rendering inactive lanes).
+	if !strings.Contains(laneSlice(hotIdx), `class="hot" title="active — still within its cache TTL" data-expires="20`) {
+		t.Errorf("sess-hot's dot should carry data-expires, got:\n%s", laneSlice(hotIdx))
+	}
+	// #114: an inactive lane still carries a dot, in its idle form.
+	if !strings.Contains(laneSlice(coldIdx), `class="hot idle"`) {
+		t.Errorf("sess-cold should carry the idle dot, got:\n%s", laneSlice(coldIdx))
 	}
 }
 
@@ -536,5 +546,113 @@ func TestSessionsLiveOnlyFilter(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("live_only=0 should show every lane regardless of pin state, missing %q in:\n%s", want, body)
 		}
+	}
+}
+
+// #114: the lane header shows the generated title (opening message in its
+// tooltip), and the lane's bottom line shows the newest text the user typed —
+// skipping tool results, which are user-role too — from the main thread only.
+func TestSessionsLaneTitleAndLastUserText(t *testing.T) {
+	now := time.Now().UTC()
+	key := "sess-114"
+	user := func(i int, s string) store.Block {
+		return store.Block{MsgIndex: i, Role: "user", Kind: "text", Body: []byte(s)}
+	}
+	events := []store.Event{
+		{TraceID: "t1", SessionKey: key, Kind: "client", Provider: "p", Model: "m",
+			StatusCode: 200, Ts: now, LatencyMs: 1,
+			Content: &store.CapturedContent{Request: []store.Block{user(0, "fix the parser")}}},
+		{TraceID: "t2", SessionKey: key, ThreadKey: key + "/title/abcd1234", RequestKind: "title",
+			Kind: "client", Provider: "p", Model: "m", StatusCode: 200, Ts: now.Add(time.Second), LatencyMs: 1,
+			Content: &store.CapturedContent{
+				Request:  []store.Block{user(0, "fix the parser")},
+				Response: []store.Block{{MsgIndex: 0, Role: "assistant", Kind: "text", Body: []byte(`{"title": "Parser repair"}`)}},
+			}},
+		{TraceID: "t3", SessionKey: key, Kind: "client", Provider: "p", Model: "m",
+			StatusCode: 200, Ts: now.Add(2 * time.Second), LatencyMs: 1,
+			Content: &store.CapturedContent{Request: []store.Block{
+				user(0, "fix the parser"),
+				user(2, "now add tests"),
+				{MsgIndex: 4, Role: "user", Kind: "tool_result", Body: []byte(`{"for_id":"x","content":"ok"}`)},
+			}}},
+	}
+	h, _ := newSeededHandler(t, events...)
+	h.SetCaptureContent(true)
+	body := serve(t, h, "GET", "/admin/ui/sessions?live_only=0", false).Body.String()
+
+	for _, want := range []string{
+		`class="lane-open title" href="/admin/ui/session?key=sess-114"`,
+		`class="lane-last" title="now add tests"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("sessions page missing %q\n--- body ---\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, `"for_id"`) {
+		t.Errorf("a tool result leaked into the lane text:\n%s", body)
+	}
+}
+
+// A session whose only user text is its opening message gets no "last" line:
+// it would repeat the header.
+func TestSessionsLaneLastUserTextOmittedWhenSameAsOpening(t *testing.T) {
+	now := time.Now().UTC()
+	h, _ := newSeededHandler(t, store.Event{
+		TraceID: "t1", SessionKey: "sess-one-msg", Kind: "client", Provider: "p", Model: "m",
+		StatusCode: 200, Ts: now, LatencyMs: 1,
+		Content: &store.CapturedContent{Request: []store.Block{
+			{MsgIndex: 0, Role: "user", Kind: "text", Body: []byte("only message")}}},
+	})
+	h.SetCaptureContent(true)
+	body := serve(t, h, "GET", "/admin/ui/sessions?live_only=0", false).Body.String()
+	if !strings.Contains(body, "only message") {
+		t.Fatalf("opening message missing:\n%s", body)
+	}
+	if strings.Contains(body, `class="lane-last"`) {
+		t.Errorf("last line repeats the opening message:\n%s", body)
+	}
+}
+
+// #114: search sees every message the user typed in a session, not only the
+// opening one — but not tool results (user-role, not typed) nor child-thread
+// text (title/subagent prompts), and LIKE wildcards in the needle are literal.
+func TestSessionsSearchMatchesAllUserText(t *testing.T) {
+	now := time.Now().UTC()
+	user := func(i int, s string) store.Block {
+		return store.Block{MsgIndex: i, Role: "user", Kind: "text", Body: []byte(s)}
+	}
+	client := func(trace, key string, at time.Duration, blocks ...store.Block) store.Event {
+		return store.Event{TraceID: trace, SessionKey: key, Kind: "client", Provider: "p", Model: "m",
+			StatusCode: 200, Ts: now.Add(at), LatencyMs: 1,
+			Content: &store.CapturedContent{Request: blocks}}
+	}
+	sub := client("t5", "sess-sub", 4*time.Second, user(0, "subagent brief about zebras"))
+	sub.ThreadKey, sub.RequestKind = "sess-sub/subagent/abcd1234", "subagent"
+	h, _ := newSeededHandler(t,
+		// Typed in a later turn, not the opening message.
+		client("t1", "sess-later", 0, user(0, "hello"), user(2, "please fix the Flux capacitor")),
+		// Only inside a tool result.
+		client("t2", "sess-tool", time.Second, user(0, "hi"),
+			store.Block{MsgIndex: 2, Role: "user", Kind: "tool_result", Body: []byte(`{"content":"flux capacitor"}`)}),
+		client("t3", "sess-pct", 2*time.Second, user(0, "costs went up 100% today")),
+		client("t4", "sess-other", 3*time.Second, user(0, "costs went up 100 today")),
+		client("t6", "sess-sub", 3*time.Second, user(0, "main thread text")),
+		sub,
+	)
+	h.SetCaptureContent(true)
+
+	search := func(q string) string {
+		return serve(t, h, "GET", "/admin/ui/sessions?live_only=0&q="+url.QueryEscape(q), false).Body.String()
+	}
+	has := func(body, key string) bool { return strings.Contains(body, `data-session="`+key+`"`) }
+
+	if body := search("flux"); !has(body, "sess-later") || has(body, "sess-tool") {
+		t.Errorf("q=flux: want sess-later only (later user turn, case-insensitive; not a tool result)")
+	}
+	if body := search("100%"); !has(body, "sess-pct") || has(body, "sess-other") {
+		t.Errorf("q=100%%: the %% must match literally, not as a wildcard")
+	}
+	if body := search("zebras"); has(body, "sess-sub") {
+		t.Errorf("q=zebras: child-thread text must not match its session")
 	}
 }

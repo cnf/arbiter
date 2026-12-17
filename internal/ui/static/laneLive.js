@@ -78,6 +78,7 @@
           }
 
           applyLanes(payload.lanes || []);
+          expireDots();
           applyActiveCount(payload.active_count);
           // The shell (banner, Models stat) rides on this poll (#113).
           if (window.ArbiterShell && typeof payload.shell_gen === "number") {
@@ -297,6 +298,27 @@
       main.textContent =
         n + " session" + (n === 1 ? "" : "s") +
         " · " + requests + " request" + (requests === 1 ? "" : "s");
+    }
+
+    // expireDots greys the activity dot of every lane whose pin has run out
+    // (#114). The tail only re-renders active lanes, so a lane that goes
+    // inactive is never sent again and its dot would pulse until the next
+    // page load. The dot carries its own pin expiry (data-expires, RFC3339
+    // UTC), so this needs no query: compare it to the clock and switch the
+    // dot to the same idle form the server renders for an inactive lane. If
+    // the session comes back, its next render carries a fresh .hot dot and
+    // replaces this one (the markup differs, so applyLanes swaps it).
+    function expireDots() {
+      var now = Date.now();
+      var dots = document.querySelectorAll(".lane-row .hot[data-expires]");
+      for (var i = 0; i < dots.length; i++) {
+        var at = Date.parse(dots[i].getAttribute("data-expires"));
+        if (!isNaN(at) && at <= now) {
+          dots[i].classList.add("idle");
+          dots[i].removeAttribute("data-expires");
+          dots[i].title = "inactive — cache TTL expired";
+        }
+      }
     }
 
     function applyActiveCount(n) {

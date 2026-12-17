@@ -18,6 +18,7 @@ import (
 var funcs = stdhtml.FuncMap{
 	"usd":         fmtUSD,
 	"cost":        fmtCost,
+	"cost2":       fmtCost2,
 	"tokens":      fmtTokens,
 	"dur":         fmtDur,
 	"ago":         fmtAgo,
@@ -175,6 +176,31 @@ func fmtCost(list, real float64) string {
 		return fmtUSD(virtual) + " virtual"
 	}
 	return fmtUSD(real) + " (+" + fmtUSD(virtual) + " virtual)"
+}
+
+// fmtUSD2 renders a cost rounded to cents, for summary figures (the Sessions
+// lane header and in-view totals, #114) where fractions of a cent are noise.
+// A nonzero amount that would round to $0.00 renders "<$0.01" so it never
+// reads as free. Per-request detail (node tooltips, the detail panel) keeps
+// fmtUSD's full precision.
+func fmtUSD2(v float64) string {
+	if v > 0 && v < 0.005 {
+		return "<$0.01"
+	}
+	return fmt.Sprintf("$%.2f", v)
+}
+
+// fmtCost2 is fmtCost with fmtUSD2 rounding: the real/virtual split is kept,
+// only the precision changes.
+func fmtCost2(list, real float64) string {
+	virtual := list - real
+	switch {
+	case virtual <= 0:
+		return fmtUSD2(real)
+	case real == 0:
+		return fmtUSD2(virtual) + " virtual"
+	}
+	return fmtUSD2(real) + " (+" + fmtUSD2(virtual) + " virtual)"
 }
 
 // fmtPct renders a 0–1 ratio as a percentage.

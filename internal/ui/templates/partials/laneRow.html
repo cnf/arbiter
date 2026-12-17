@@ -1,5 +1,5 @@
 {{/* laneRow.html — the Sessions lane list: one lane per conversation, each a
-full-width header line (session id + counts + first-message preview + cost)
+full-width header line (live dot + title/first message, then counts + cost)
 above a full-width timeline line (ringed request nodes, satellite nodes on
 stems, and stack nodes for collapsed streamed runs). Ported verbatim from
 design/mockups/arbiter-redesign-5-lanes-realdata.html's markup; the data
@@ -17,7 +17,7 @@ not just the rows. */}}
   <form class="toolbar" hx-get="/admin/ui/sessions" hx-target="#lane-list" hx-swap="outerHTML"
         hx-push-url="true" hx-indicator="#lanesBusy" hx-trigger="submit, change">
     <input class="search" type="text" name="q" value="{{.Query}}"
-           placeholder="search — session id, provider, first message…">
+           placeholder="search — anything you typed, title, session id, provider…">
     <label class="chip{{if not .ErrorsOnly}} on{{end}}">
       <input type="radio" name="errors" value="" {{if not .ErrorsOnly}}checked{{end}} hidden> all
     </label>
@@ -66,6 +66,7 @@ not just the rows. */}}
     <span><span class="dot subagent"></span>subagent</span>
     <span><span class="shaped-mark"></span>reasoning changed by a rule</span>
     <span><span class="hot" style="animation:none"></span>active — within cache TTL</span>
+    <span><span class="hot idle"></span>inactive</span>
   </div>
 </div>
 {{end}}
@@ -91,17 +92,25 @@ chronological for a fixed-format timestamp. store/reader.go's formatTime
 normalises it to exactly time.RFC3339 in UTC, so it is. */}}
 {{define "lane-row"}}
 <div class="lane-row" data-session="{{.Key}}" data-turns="{{.Turns}}" data-last-seen="{{.LastSeen}}">
+  {{/* #114 layout: live dot + title/opening message on the left (takes the
+  free space, ellipsised); counts and cost as one summary cluster on the
+  right. The title link is stretched over the whole row (.lane-open::after),
+  so the row opens the transcript; nodes, the threads toggle and the id chip
+  sit above it and keep their own clicks. */}}
   <div class="lane-head">
-    <div class="lane-head-left">
-      <a class="sid" href="/admin/ui/session?key={{.Key}}" title="{{.Key}} — open transcript">{{.ShortKey}}</a>
-      {{if .Active}}<span class="hot" title="active — still within its cache TTL"></span>{{end}}
-      <span class="meta"><b>{{.Turns}}</b> request{{if ne .Turns 1}}s{{end}}{{if gt .SatelliteCount 0}} · <b>{{.SatelliteCount}}</b> satellite{{if ne .SatelliteCount 1}}s{{end}}{{end}}{{with .Threads}} · <b>{{len .}}</b> thread{{if ne (len .) 1}}s{{end}}{{end}} · started <span class="ago">{{ago .FirstSeen}}</span></span>
-    </div>
-    <div class="lane-head-right">
-      {{if .Preview}}<span class="preview" title="{{.Preview}}">&quot;{{.Preview}}&quot;</span>
-      {{else}}<span class="preview muted">{{.PreviewNote}}</span>{{end}}
-      <span class="cost">{{cost .CostUSD .RealCostUSD}}</span>
-    </div>
+    {{/* Always present so every title starts at the same x (#114): pulsing
+    orange when the session is within its cache TTL, a still grey dot
+    otherwise. data-expires lets laneLive.js grey the dot when the pin runs
+    out, since the tail stops re-rendering a lane once it is inactive. */}}
+    {{if .Active}}<span class="hot" title="active — still within its cache TTL" data-expires="{{.PinExpiresAt.UTC.Format "2006-01-02T15:04:05Z07:00"}}"></span>{{else}}<span class="hot idle" title="inactive — cache TTL expired"></span>{{end}}
+    <a class="lane-open{{if .Title}} title{{else if not .Preview}} muted{{end}}" href="/admin/ui/session?key={{.Key}}"
+       title="{{if .Title}}{{with .Preview}}opened with: {{.}}{{else}}{{$.Title}}{{end}}{{else if .Preview}}{{.Preview}}{{else}}{{.PreviewNote}}{{end}} — open transcript">
+      {{- if .Title}}{{.Title}}{{else if .Preview}}&quot;{{.Preview}}&quot;{{else}}{{.PreviewNote}}{{end -}}
+    </a>
+    <span class="lane-sum">
+      <span class="meta"><b>{{.Turns}}</b> req{{if gt .SatelliteCount 0}} · <b>{{.SatelliteCount}}</b> sat{{end}}{{with .Threads}} · <b>{{len .}}</b> thread{{if ne (len .) 1}}s{{end}}{{end}} · started <span class="ago">{{ago .FirstSeen}}</span></span>
+      <span class="cost">{{cost2 .CostUSD .RealCostUSD}}</span>
+    </span>
   </div>
   {{/* A session with only child threads has no main line to draw: skip the
   empty timeline and show the threads open below (#93). Each thread carries
@@ -112,11 +121,17 @@ normalises it to exactly time.RFC3339 in UTC, so it is. */}}
     {{if .Errors}}<span class="axistags"><span class="tag err">{{.Errors}} error{{if ne .Errors 1}}s{{end}}</span></span>{{end}}
   </div>
   {{end}}
+  {{/* #114: the newest text the user typed (omitted when it would repeat the
+  opening message), and the session id chip, which lives here now. */}}
+  <div class="lane-foot">
+    {{with .LastUserText}}<span class="lane-last" title="{{.}}"><span class="lbl">last</span> &quot;{{.}}&quot;</span>{{end}}
+    <a class="sid" href="/admin/ui/session?key={{.Key}}" title="{{.Key}} — open transcript">{{.ShortKey}}</a>
+  </div>
   {{/* Child threads (title calls, subagent runs) each get their own
   timeline, collapsed by default: they are the session's side work, and
   interleaving them on the main line hid the conversation's own turns.
   A session with no main thread (e.g. only subagent runs) opens the block,
-  or the lane would read as empty (#93). */}}
+  or the lane would read as empty (#93). Placed below the foot line (#114). */}}
   {{with .Threads}}
   <details class="lane-threads"{{if not $.Lines}} open{{end}}>
     <summary>{{len .}} child thread{{if ne (len .) 1}}s{{end}}</summary>
@@ -194,7 +209,7 @@ laneDetail.js's DEFAULT_HTML companion. */}}
     <div class="stat"><dt>sessions</dt><dd>{{.InViewSessions}}</dd></div>
     <div class="stat"><dt>requests</dt><dd>{{.InViewRequests}}</dd></div>
     <div class="stat"><dt>errors</dt><dd>{{.InViewErrors}}</dd></div>
-    <div class="stat"><dt>cost</dt><dd>{{cost .InViewCostUSD .InViewRealUSD}}</dd></div>
+    <div class="stat"><dt>cost</dt><dd>{{cost2 .InViewCostUSD .InViewRealUSD}}</dd></div>
   </div>
   <div class="hint">Click any node — a request, a satellite call, or a collapsed
   stack — to inspect it here. Click a session's id chip to jump into its

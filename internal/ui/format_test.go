@@ -25,3 +25,23 @@ func TestFmtBytes(t *testing.T) {
 		}
 	}
 }
+
+// Sessions-page summary costs round to cents (#114); a nonzero amount below
+// half a cent must not read as free, and the real/virtual split survives.
+func TestFmtCost2RoundsToCents(t *testing.T) {
+	for _, tc := range []struct {
+		list, real float64
+		want       string
+	}{
+		{0, 0, "$0.00"},
+		{0.004, 0.004, "<$0.01"},
+		{0.005, 0.005, "$0.01"},
+		{1.23456, 1.23456, "$1.23"},
+		{2.1, 0, "$2.10 virtual"},
+		{2.5, 0.4, "$0.40 (+$2.10 virtual)"},
+	} {
+		if got := fmtCost2(tc.list, tc.real); got != tc.want {
+			t.Errorf("fmtCost2(%v, %v) = %q, want %q", tc.list, tc.real, got, tc.want)
+		}
+	}
+}

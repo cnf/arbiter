@@ -129,7 +129,7 @@ trip (transcript.js moves the full text into the content modal). */}}
       turn carries its own client headers. */}}
   {{with .Inspector.Stream}}
   <div class="f-section stream-span">
-    <div class="label">{{if .NeverStarted}}stream (never started){{else}}stream — this request's reply only{{end}}</div>
+    <div class="label">{{if .NeverStarted}}stream (never started){{else}}stream — this request is reply only{{end}}</div>
     <div class="meta-grid">
       <div class="kv"><span class="k" title="when the request reached Arbiter; includes routing">started</span><span class="v">{{clock .Start}}</span></div>
       <div class="kv"><span class="k" title="when the stream ended and the row was recorded">ended</span><span class="v">{{clock .End}} ({{dur .DurationMs}})</span></div>

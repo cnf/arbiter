@@ -204,10 +204,10 @@ fetch — the data is already server-rendered, just not visible until clicked. *
 {{if .Run}}
 <div class="node stack{{with .Head.RequestKind}} rk-{{.}}{{end}}{{if .Head.ReasoningShaped}} shaped{{end}}" tabindex="0" role="button"
      data-route="{{.Head.RouteLabel}}" data-provider="{{.Head.Provider}}" data-kind="{{.Head.Kind}}" data-request-kind="{{.Head.RequestKind}}"
-     data-status="{{.Head.StatusCode}}" data-count="{{.Count}}" data-cost="{{costMark .TotalCostUSD .TotalRealUSD}}"
+     data-status="{{.Head.StatusCode}}" data-count="{{.Count}}" data-streamed="{{.Streamed}}" data-cost="{{costMark .TotalCostUSD .TotalRealUSD}}"
      data-latency="{{dur .Head.LatencyMs}}" data-trace="{{.Head.TraceID}}" data-open-href="{{.OpenHref}}" data-reasoning="{{if .Head.ReasoningShaped}}{{.Head.ReasoningNote}}{{end}}"
-     data-rationale="{{.Count}}× streamed turns, same route, collapsed into one node — click to open its transcript.">
-  <span class="tip">{{.Count}}× streamed turns · {{costMark .TotalCostUSD .TotalRealUSD}} total</span>
+     data-rationale="{{.Count}} requests serving one user turn, same route, collapsed into one node — click to open its transcript.">
+  <span class="tip">{{.Count}} requests · 1 turn ({{.Streamed}} streamed) · {{costMark .TotalCostUSD .TotalRealUSD}} total</span>
   <span class="stackn">{{.Count}}×</span>
 </div>
 {{else}}

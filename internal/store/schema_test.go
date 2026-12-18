@@ -311,8 +311,8 @@ func TestMigrationAddsRequestKindToAnExistingTable(t *testing.T) {
 	if workloadColumns != 1 {
 		t.Fatal("workload column missing after migrating an existing requests table")
 	}
-	// #112's two columns ride the same pass.
-	for _, col := range []string{"route_source", "pin_origin_json"} {
+	// #112's two columns and #123's user_turn ride the same pass.
+	for _, col := range []string{"route_source", "pin_origin_json", "user_turn"} {
 		var n int
 		if err := r.db.QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info('requests') WHERE name = ?`, col).Scan(&n); err != nil {
 			t.Fatalf("check %s migration: %v", col, err)
@@ -987,7 +987,7 @@ func TestRouteSourceColumnsRoundTrip(t *testing.T) {
 		return &CapturedContent{Request: []Block{textBlock("user", 0, 0, body)}}
 	}
 	w.Record(Event{TraceID: "pinned", SessionKey: "s1", Format: "openai", Provider: "p", Model: "m", StatusCode: 200,
-		RouteSource: "pin", PinOriginJSON: origin, Content: block()})
+		RouteSource: "pin", PinOriginJSON: origin, UserTurn: 3, Content: block()})
 	w.Record(Event{TraceID: "plain", SessionKey: "s2", Format: "openai", Provider: "p", Model: "m", StatusCode: 200,
 		Content: block()})
 	if err := w.Close(); err != nil {
@@ -998,6 +998,10 @@ func TestRouteSourceColumnsRoundTrip(t *testing.T) {
 		t.Helper()
 		if w := want[got.TraceID]; got.RouteSource != w[0] || got.PinOriginJSON != w[1] {
 			t.Errorf("%s %s: source %q origin %q, want %q %q", where, got.TraceID, got.RouteSource, got.PinOriginJSON, w[0], w[1])
+		}
+		// #123's user_turn rides the same projection; 0 (NULL) when unset.
+		if wantTurn := map[string]int64{"pinned": 3}[got.TraceID]; got.UserTurn != wantTurn {
+			t.Errorf("%s %s: user_turn %d, want %d", where, got.TraceID, got.UserTurn, wantTurn)
 		}
 	}
 

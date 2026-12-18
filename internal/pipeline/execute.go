@@ -51,6 +51,7 @@ func (p *Pipeline) Execute(ctx context.Context, payload []byte, format string, t
 	// whole conversation either way, so there is nothing to gain by waiting.
 	sessionKey, hasKey := SessionKey(sessionHint, req)
 	req.SessionKey = sessionKey
+	req.UserTurn = UserTurn(req)
 
 	// promptHash separates prompt FAMILIES sharing one sessionKey (the main
 	// thread, a title-generation call, a subagent run each have a different

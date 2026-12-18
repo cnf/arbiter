@@ -248,6 +248,11 @@ type RequestRow struct {
 	// session (a title call, a subagent run); empty for the main thread and
 	// for rows recorded before thread keys existed. See store.Event.ThreadKey.
 	ThreadKey string `json:"thread_key,omitempty"`
+
+	// UserTurn is which user turn of its conversation this request serves
+	// (#123); 0 for rows recorded before the column and for requests with no
+	// user message. See store.Event.UserTurn.
+	UserTurn int64 `json:"user_turn,omitempty"`
 }
 
 // HasClassification reports whether a classifier result was recorded for this
@@ -317,7 +322,7 @@ const requestRowColumns = `
     cost_usd, latency_ms, status_code, error, stream, config_epoch, kind, request_kind, arrival_ts,
     CAST(arrival_ts AS TEXT), required_capabilities_json, tags_json, client_effort, thread_key,
     client_thinking, sent_effort, sent_thinking, reasoning_note, billing, ttft_ms, stop_reason, reasoning_shaped,
-    error_origin, route_source, pin_origin_json`
+    error_origin, route_source, pin_origin_json, user_turn`
 
 // ListRequests returns requests newest first, narrowed by f.
 //
@@ -515,7 +520,7 @@ FROM requests WHERE id = ?`
 		&d.RoutingRationale, &domain, &difficulty, &workload, &d.InputTokens, &d.OutputTokens,
 		&d.CostUSD, &d.LatencyMs, &d.StatusCode, &errText, &d.Stream, &epoch, &d.Kind, &reqKind,
 		&arrivalTs, &arrivalTsRaw, &capabilities, &tags, &clientEffort, &thread,
-		&reasoning.clientThinking, &reasoning.sentEffort, &reasoning.sentThinking, &reasoning.note, &reasoning.billing, &reasoning.ttft, &reasoning.stopReason, &reasoning.shaped, &errOrigin, &reasoning.routeSource, &reasoning.pinOrigin,
+		&reasoning.clientThinking, &reasoning.sentEffort, &reasoning.sentThinking, &reasoning.note, &reasoning.billing, &reasoning.ttft, &reasoning.stopReason, &reasoning.shaped, &errOrigin, &reasoning.routeSource, &reasoning.pinOrigin, &reasoning.userTurn,
 		&conf, &d.CacheReadTokens, &d.CacheWriteTokens, &tools, &client, &headers)
 	if errors.Is(err, sql.ErrNoRows) {
 		return RequestDetail{}, false, nil
@@ -574,6 +579,7 @@ type reasoningColumns struct {
 	stopReason                                              sql.NullString
 	shaped                                                  sql.NullBool
 	routeSource, pinOrigin                                  sql.NullString
+	userTurn                                                sql.NullInt64
 }
 
 func (c reasoningColumns) apply(row *RequestRow) {
@@ -587,6 +593,7 @@ func (c reasoningColumns) apply(row *RequestRow) {
 	row.ReasoningShaped = c.shaped.Bool
 	row.RouteSource = c.routeSource.String
 	row.PinOriginJSON = c.pinOrigin.String
+	row.UserTurn = c.userTurn.Int64
 }
 
 // RealCostUSD is what the request actually cost: its list price, or 0 when it
@@ -637,7 +644,7 @@ func scanRequestRow(rows *sql.Rows) (RequestRow, error) {
 		&s.InputTokens, &s.OutputTokens, &s.CostUSD, &s.LatencyMs, &s.StatusCode,
 		&errText, &s.Stream, &epoch, &s.Kind, &reqKind, &arrivalTs, &arrivalTsRaw, &capabilities,
 		&tags, &clientEffort, &thread,
-		&reasoning.clientThinking, &reasoning.sentEffort, &reasoning.sentThinking, &reasoning.note, &reasoning.billing, &reasoning.ttft, &reasoning.stopReason, &reasoning.shaped, &errOrigin, &reasoning.routeSource, &reasoning.pinOrigin); err != nil {
+		&reasoning.clientThinking, &reasoning.sentEffort, &reasoning.sentThinking, &reasoning.note, &reasoning.billing, &reasoning.ttft, &reasoning.stopReason, &reasoning.shaped, &errOrigin, &reasoning.routeSource, &reasoning.pinOrigin, &reasoning.userTurn); err != nil {
 		return RequestRow{}, fmt.Errorf("scan request row: %w", err)
 	}
 	s.Ts = formatTime(tsRaw)

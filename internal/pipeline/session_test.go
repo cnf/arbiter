@@ -127,3 +127,26 @@ func TestSessionKeyNoTextAtAll(t *testing.T) {
 		t.Fatal("expected no key when the conversation has no text at all")
 	}
 }
+
+// TestUserTurnCountsTypedMessagesOnly is #123's grouping rule: every request
+// of one agent loop (user → tool_use → tool_result → … → end_turn) carries the
+// same turn number, and the next typed message bumps it by one.
+func TestUserTurnCountsTypedMessagesOnly(t *testing.T) {
+	toolUse := types.Message{Role: "assistant", Content: []types.ContentBlock{{Type: "tool_use", ToolUseID: "t1", ToolName: "ls"}}}
+	steps := []struct {
+		name string
+		req  *types.NormalizedRequest
+		want int
+	}{
+		{"no messages", reqWith("sys"), 0},
+		{"opening prompt", reqWith("sys", user("fix the bug")), 1},
+		{"after a tool call", reqWith("sys", user("fix the bug"), toolUse, toolResult("t1")), 1},
+		{"second tool call", reqWith("sys", user("fix the bug"), toolUse, toolResult("t1"), toolUse, toolResult("t2")), 1},
+		{"next typed message", reqWith("sys", user("fix the bug"), toolUse, toolResult("t1"), assistant("done"), user("thanks, now test it")), 2},
+	}
+	for _, s := range steps {
+		if got := UserTurn(s.req); got != s.want {
+			t.Errorf("%s: UserTurn = %d, want %d", s.name, got, s.want)
+		}
+	}
+}

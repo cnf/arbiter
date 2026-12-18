@@ -8,8 +8,8 @@ import (
 )
 
 // lineRow builds a row for the folding tests. Defaults are a streamed client
-// request in session "s1" served by one provider/model, so a test only states the
-// field it is varying.
+// request in session "s1", user turn 1, served by one provider/model, so a test
+// only states the field it is varying.
 func lineRow(id int64, mutate func(*store.RequestRow)) requestRowView {
 	r := store.RequestRow{
 		ID:         id,
@@ -21,6 +21,7 @@ func lineRow(id int64, mutate func(*store.RequestRow)) requestRowView {
 		StatusCode: 200,
 		Stream:     true,
 		Kind:       "client",
+		UserTurn:   1,
 	}
 	if mutate != nil {
 		mutate(&r)
@@ -28,8 +29,8 @@ func lineRow(id int64, mutate func(*store.RequestRow)) requestRowView {
 	return requestRowView{RequestRow: r, ShortSession: r.SessionKey}
 }
 
-// TestFoldRequestsGroupsStreamedRuns is the feature: a run of *contiguous*
-// streamed turns of one conversation becomes one line with a count, and
+// TestFoldRequestsGroupsTurns is the feature: a run of *contiguous* requests
+// serving one user turn becomes one line with a count, and
 // everything that makes a request a *different event* — including one
 // intervening row of a different event — starts a line of its own.
 //
@@ -38,7 +39,7 @@ func lineRow(id int64, mutate func(*store.RequestRow)) requestRowView {
 // the differing row in the middle breaks the run into three lines, not two,
 // because folding is no longer allowed to gather across whatever sits
 // between two matching rows (see foldRequestLines' contiguous-run doc).
-func TestFoldRequestsGroupsStreamedRuns(t *testing.T) {
+func TestFoldRequestsGroupsTurns(t *testing.T) {
 	tests := []struct {
 		name  string
 		rows  []requestRowView
@@ -52,7 +53,7 @@ func TestFoldRequestsGroupsStreamedRuns(t *testing.T) {
 			count: 1,
 		},
 		{
-			name:  "a run of identical streamed turns folds to one line",
+			name:  "a run of requests in one user turn folds to one line",
 			rows:  []requestRowView{lineRow(4, nil), lineRow(3, nil), lineRow(2, nil), lineRow(1, nil)},
 			lines: 1,
 			count: 4,
@@ -117,27 +118,45 @@ func TestFoldRequestsGroupsStreamedRuns(t *testing.T) {
 			count: 1,
 		},
 		{
-			name: "a non-streamed request never folds",
-			rows: []requestRowView{
-				lineRow(3, func(r *store.RequestRow) { r.Stream = false }),
-				lineRow(2, func(r *store.RequestRow) { r.Stream = false }),
-				lineRow(1, func(r *store.RequestRow) { r.Stream = false }),
-			},
-			lines: 3,
-			count: 1,
-		},
-		{
-			name: "a mixed run folds only the contiguous streamed rows",
+			name: "streaming does not split a turn (#123)",
 			rows: []requestRowView{
 				lineRow(4, nil),
 				lineRow(3, func(r *store.RequestRow) { r.Stream = false }),
 				lineRow(2, nil),
+				lineRow(1, func(r *store.RequestRow) { r.Stream = false }),
+			},
+			lines: 1,
+			count: 4,
+		},
+		{
+			name: "non-streamed requests of one turn fold too",
+			rows: []requestRowView{
+				lineRow(3, func(r *store.RequestRow) { r.Stream = false }),
+				lineRow(2, func(r *store.RequestRow) { r.Stream = false }),
+			},
+			lines: 1,
+			count: 2,
+		},
+		{
+			name: "the next user turn is a different event",
+			rows: []requestRowView{
+				lineRow(4, func(r *store.RequestRow) { r.UserTurn = 2 }),
+				lineRow(3, func(r *store.RequestRow) { r.UserTurn = 2 }),
+				lineRow(2, nil),
 				lineRow(1, nil),
 			},
-			// row 4 stands alone (the non-streamed row 3 breaks it off from
-			// the {2,1} run that follows), row 3 stands alone, {2,1} folds.
+			lines: 2,
+			count: 2,
+		},
+		{
+			name: "rows with no user turn never fold (pre-#123 rows)",
+			rows: []requestRowView{
+				lineRow(3, func(r *store.RequestRow) { r.UserTurn = 0 }),
+				lineRow(2, func(r *store.RequestRow) { r.UserTurn = 0 }),
+				lineRow(1, func(r *store.RequestRow) { r.UserTurn = 0 }),
+			},
 			lines: 3,
-			count: 1, // the lone row-4 line
+			count: 1,
 		},
 		{
 			name: "unpinned requests never fold together",
@@ -208,7 +227,7 @@ func TestFoldRequestsDoesNotGatherAcrossAGap(t *testing.T) {
 // TestFoldRequestsTotalCostUSDIsTheSumNotHeadsOwnCost is the fix for the
 // mislabeled stack total: a folded run's TotalCostUSD must be every row's
 // cost added up, not the newest row's cost alone. The template renders this
-// as "N× streamed turns · $X total" (laneRow.html) — before this field
+// as "N requests · 1 turn · $X total" (laneRow.html) — before this field
 // existed it rendered Head.CostUSD there, which is one turn's spend wearing
 // a "total" label; on a 110-turn stack observed live this understated the
 // true cost by roughly 99x.
@@ -233,9 +252,9 @@ func TestFoldRequestsTotalCostUSDIsTheSumNotHeadsOwnCost(t *testing.T) {
 // stands for many requests and one that stands for itself.
 //
 // Two separate properties live here and they are easy to conflate. Run (the
-// count badge) is about the *page*: only a group of streamed repeats collapses
-// into a summary line. The group key is about the *row*: a streamed,
-// session-pinned request carries it even when it is alone, because a later
+// count badge) is about the *page*: only a group of several requests in one
+// turn collapses into a summary line. The group key is about the *row*: a
+// session-pinned request with a user turn carries it even when it is alone, because a later
 // poll's arrival needs to find it and join it. Gating the key on Run is the
 // defect this test now guards: it left every single-row line keyless, so the
 // first new turn of a conversation on screen could not join its line and was
@@ -257,15 +276,15 @@ func TestFoldRequestsOnlyRunsAreCollapsedAndKeyed(t *testing.T) {
 		t.Errorf("the folded run should be Run; got run=%v", lines[0].Run)
 	}
 	if got := lineAttr(lines[0].Head); got == "" {
-		t.Error("a streamed row of a collapsed line travels with no group key, so the tail cannot find it")
+		t.Error("a row of a collapsed line travels with no group key, so the tail cannot find it")
 	}
 	if lines[1].Run {
 		t.Errorf("a single-row line must not be flagged as a run; got run=%v", lines[1].Run)
 	}
-	// The single streamed row is not a run, but it is still a request that belongs
+	// The single row is not a run, but it is still a request that belongs
 	// to a conversation: it must carry its group so a later arrival can join it.
 	if got := lineAttr(lines[1].Head); got == "" {
-		t.Error("a lone streamed request travels with no group key, so a new turn of its conversation cannot join its line")
+		t.Error("a lone request travels with no group key, so a later request of its turn cannot join its line")
 	}
 	if lines[1].Attr != lineAttr(lines[1].Head) {
 		t.Errorf("the line's own markup key %q and the row key %q differ; the client could never match the row to its line",
@@ -277,11 +296,11 @@ func TestFoldRequestsOnlyRunsAreCollapsedAndKeyed(t *testing.T) {
 // never share a line must carry no key at all, or the client would fold an
 // unrelated request into a line it does not belong to.
 func TestOnlyFoldableRowsCarryAKey(t *testing.T) {
-	nonStreamed := lineRow(3, func(r *store.RequestRow) { r.Stream = false })
+	noTurn := lineRow(3, func(r *store.RequestRow) { r.UserTurn = 0 })
 	unpinned := lineRow(4, func(r *store.RequestRow) { r.SessionKey = "" })
 
-	if got := lineAttr(nonStreamed); got != "" {
-		t.Errorf("a non-streamed request carries group key %q; it cannot share a line", got)
+	if got := lineAttr(noTurn); got != "" {
+		t.Errorf("a request with no user turn carries group key %q; it cannot share a line", got)
 	}
 	if got := lineAttr(unpinned); got != "" {
 		t.Errorf("an unpinned request carries group key %q; it has no demonstrated relationship to any line", got)
@@ -290,20 +309,20 @@ func TestOnlyFoldableRowsCarryAKey(t *testing.T) {
 
 // TestFoldRequestsDoesNotHideRowsInANonCollapsedGroup is the safety property, and
 // it is the one that is easy to get wrong by rendering a group's head only: a group
-// of rows that does not fold — non-streamed traffic, or unpinned rows — must still
+// of rows that does not fold — rows with no user turn, or unpinned rows — must still
 // render every one of its rows. Folding is a summary of the list, not a filter on
 // it, so the line count may never be lower than the number of distinct requests
 // that are not part of a folded run.
 func TestFoldRequestsDoesNotHideRowsInANonCollapsedGroup(t *testing.T) {
-	// Four non-streamed requests in one session: same group identity, nothing to
-	// fold, so four lines.
+	// Four pre-#123 requests in one session (no user turn): nothing to fold
+	// them on, so four lines.
 	rows := make([]requestRowView, 0, 4)
 	for i := int64(4); i >= 1; i-- {
-		rows = append(rows, lineRow(i, func(r *store.RequestRow) { r.Stream = false }))
+		rows = append(rows, lineRow(i, func(r *store.RequestRow) { r.UserTurn = 0 }))
 	}
 	lines := foldRequestLines(rows)
 	if len(lines) != 4 {
-		t.Fatalf("four non-streamed requests rendered as %d lines; folding hid traffic", len(lines))
+		t.Fatalf("four requests with no user turn rendered as %d lines; folding hid traffic", len(lines))
 	}
 	seen := map[int64]bool{}
 	for _, line := range lines {

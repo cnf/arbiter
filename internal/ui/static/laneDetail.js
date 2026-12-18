@@ -64,7 +64,8 @@
       ["latency", d.latency || "—"],
     ];
     if (isStack) {
-      rows.push(["streamed turns", d.count]);
+      rows.push(["requests", d.count]);
+      rows.push(["streamed", d.streamed]);
     }
     if (d.trace) {
       rows.push(["trace", d.trace]);
@@ -83,7 +84,7 @@
     document.getElementById("detailCol").innerHTML =
       '<div class="node-panel">' +
       "<h2>" +
-      (isStack ? esc(d.count) + "× streamed turns" : "Request") +
+      (isStack ? esc(d.count) + " requests · 1 turn" : "Request") +
       "</h2>" +
       '<div class="stat-grid">' +
       statGrid +

@@ -419,9 +419,18 @@ footer.appfoot .spacer {
   position: relative;
   display: flex; flex-direction: column; gap: 10px;
   /* Subtle theme-orange divider between sessions (#114). */
-  border-bottom: 1px solid color-mix(in srgb, var(--primary) 35%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--primary) 50%, transparent);
   padding: 14px 1.6rem;
   transition: background .1s;
+}
+/* Glow fading upward from the divider into the row. A gradient overlay
+ * rather than box-shadow, so it only fades up and not in from the sides;
+ * a pseudo-element because the row's `background` shorthand (zebra,
+ * hover, selected) would reset a background-image. */
+.lane-row::before {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0;
+  height: 14px; pointer-events: none;
+  background: linear-gradient(to top, color-mix(in srgb, var(--primary) 22%, transparent), transparent);
 }
 /* Alternate lanes get a faint tint so neighbouring sessions separate at a
  * glance (#114). Placed before :hover/.selected, which share its

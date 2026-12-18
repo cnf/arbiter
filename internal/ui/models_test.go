@@ -73,7 +73,7 @@ func TestModelsPageListsDeclaredModels(t *testing.T) {
 	body := rec.Body.String()
 
 	sonnet := rowFor(t, body, "claude-sonnet-5")
-	for _, want := range []string{"200k", "64k", "$3 / $15", "$0.3 / —", "1.2s", "text, image", "2.0s", "$0.2500 virtual"} {
+	for _, want := range []string{"200k", "64k", "$3 / $15", "$0.3 / —", "1.2s", "text, image", "2.0s", "¤0.25"} {
 		if !strings.Contains(sonnet, want) {
 			t.Errorf("sonnet row missing %q:\n%s", want, sonnet)
 		}

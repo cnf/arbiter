@@ -110,10 +110,10 @@ func TestOverviewCostSplitsRealFromVirtual(t *testing.T) {
 	body := serve(t, h, "GET", "/admin/ui/overview?since="+testWindow, false).Body.String()
 
 	// html/template escapes the "+" as &#43;.
-	if !strings.Contains(body, `<span class="qual">(&#43;$2.5000 virtual)</span>`) {
+	if !strings.Contains(body, `<span class="qual">(&#43;¤2.50)</span>`) {
 		t.Error("the cost cell does not show the subscription list price as virtual")
 	}
-	if !strings.Contains(body, `<div class="v">$0.7500`) {
+	if !strings.Contains(body, `<div class="v">$0.75`) {
 		t.Error("the cost cell does not show real cost $0.75 (metered + legacy, subscription excluded)")
 	}
 }

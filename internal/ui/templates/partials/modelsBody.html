@@ -73,7 +73,7 @@ not measured, and sits apart from the recorded columns for that reason. */}}
           <td class="num{{if .Errors}} bad{{end}}">{{.Errors}}</td>
           <td class="num">{{tokens .InputTokens}} / {{tokens .OutputTokens}}</td>
           <td class="num">{{$row.CacheHit}}</td>
-          <td class="num">{{cost .CostUSD .RealCostUSD}}</td>
+          <td class="num" title="{{cost .CostUSD .RealCostUSD}}">{{cost2 .CostUSD .RealCostUSD}}</td>
           <td class="num">{{dur .AvgLatencyMs}}</td>
           <td class="num">{{dur .AvgTTFTMs}}</td>
           <td class="num" title="{{ts .LastSeen}}">{{ago .LastSeen}}</td>

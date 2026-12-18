@@ -34,7 +34,7 @@ trip (transcript.js moves the full text into the content modal). */}}
     {{if eq .Kind "client"}}<a class="tryit-link" href="/admin/ui/config?from={{.ID}}#tryit" title="trace this request against the current config, without sending it">try in dry run</a>{{end}}
     <span class="f-epoch" title="the resolved config that served this request">{{if .ConfigEpoch}}{{.ConfigEpoch}}{{else}}no epoch{{end}}</span>
   </div>
-  <div class="f-sub"><span title="{{ts .Ts}}">{{clock .Ts}} UTC</span> · trace <span title="{{.TraceID}}">{{trace8 .TraceID}}</span> · {{usd .CostUSD}} · {{dur .LatencyMs}}</div>
+  <div class="f-sub"><span title="{{ts .Ts}}">{{clock .Ts}} UTC</span> · trace <span title="{{.TraceID}}">{{trace8 .TraceID}}</span> · {{if eq .Billing "subscription"}}{{vusd .CostUSD}}{{else}}{{usd .CostUSD}}{{end}} · {{dur .LatencyMs}}</div>
 
   {{if .Inspector.ParentSeq}}
   <div class="f-section">
@@ -127,7 +127,7 @@ trip (transcript.js moves the full text into the content modal). */}}
     <div class="meta-grid">
       <div class="kv"><span class="k">input</span><span class="v">{{tokens .InputTokens}}</span></div>
       <div class="kv"><span class="k">output</span><span class="v">{{tokens .OutputTokens}}</span></div>
-      <div class="kv"><span class="k">cost</span><span class="v">{{usd .CostUSD}}{{if eq .Billing "subscription"}} <span class="qual" title="served under a subscription: list price, not paid">virtual</span>{{end}}</span></div>
+      <div class="kv"><span class="k">cost</span><span class="v">{{if eq .Billing "subscription"}}<span title="virtual: served under a subscription, list price, not paid">{{vusd .CostUSD}}</span>{{else}}{{usd .CostUSD}}{{end}}</span></div>
       <div class="kv"><span class="k">latency</span><span class="v">{{dur .LatencyMs}}</span></div>
       {{if .TTFTMs}}<div class="kv"><span class="k" title="time to first token: from sending upstream to the first generated content">first token</span><span class="v">{{dur .TTFTMs}}</span></div>{{end}}
       {{if .StopReason}}<div class="kv"><span class="k" title="upstream stop reason, normalized to Anthropic's vocabulary (end_turn, max_tokens, tool_use, ...)">stop reason</span><span class="v">{{.StopReason}}</span></div>{{end}}

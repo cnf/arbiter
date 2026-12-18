@@ -14,8 +14,13 @@ server-side, so nothing is lost and the browser can reveal it without a round
 trip (transcript.js moves the full text into the content modal). */}}
 {{define "transcript-inspector"}}
 <div class="inspector" data-id="{{.ID}}" hidden>
+  {{/* Two columns: the title line with the time/cost line directly under
+  it on the left, the identifier stack on the right. Keeping them apart is
+  what stops the taller id stack from pushing the time line down. */}}
+  <div class="f-head-wrap">
+  <div class="f-main">
   <div class="f-head">
-    <h2>{{if .Seq}}#{{.Seq}} — {{end}}request {{.ID}}</h2>
+    <h2>{{if .Seq}}#{{.Seq}}{{else}}request{{end}}</h2>
     <span class="chip">{{.Provider}}/{{.Model}}</span>
     {{if eq .StatusCode 499}}<span class="chip cancel">{{outcome .StatusCode .Error .ErrorOrigin}}</span>
     {{else if ge .StatusCode 400}}<span class="chip err">HTTP {{.StatusCode}}{{with outcome .StatusCode .Error .ErrorOrigin}} · {{.}}{{end}}</span>{{end}}
@@ -28,13 +33,19 @@ trip (transcript.js moves the full text into the content modal). */}}
       <span class="touched-dot"></span>preamble
     </button>
     {{end}}
-    {{/* Config epoch is context, not a headline: a dim mention pushed to the
-    right of the header line keeps it available without the prominence it had
-    as its own meta-grid tile. */}}
     {{if eq .Kind "client"}}<a class="tryit-link" href="/admin/ui/config?from={{.ID}}#tryit" title="trace this request against the current config, without sending it">try in dry run</a>{{end}}
-    <span class="f-epoch" title="the resolved config that served this request">{{if .ConfigEpoch}}{{.ConfigEpoch}}{{else}}no epoch{{end}}</span>
   </div>
-  <div class="f-sub"><span title="{{ts .Ts}}">{{clock .Ts}} UTC</span> · trace <span title="{{.TraceID}}">{{trace8 .TraceID}}</span> · {{if eq .Billing "subscription"}}{{vusd .CostUSD}}{{else}}{{usd .CostUSD}}{{end}} · {{dur .LatencyMs}}</div>
+  <div class="f-sub"><span title="{{ts .Ts}}">{{clock .Ts}} UTC</span> · {{if eq .Billing "subscription"}}{{vusd .CostUSD}}{{else}}{{usd .CostUSD}}{{end}} · {{dur .LatencyMs}}</div>
+  </div>
+  {{/* Identifiers are lookup handles, not something read at a glance:
+  config epoch, request id and trace id stack dim at the right of the
+  header so they stay copyable without pulling the eye. */}}
+  <div class="f-ids">
+    <span class="f-epoch" title="the resolved config that served this request">{{if .ConfigEpoch}}{{.ConfigEpoch}}{{else}}no epoch{{end}}</span>
+    <span title="request id">request {{.ID}}</span>
+    <span title="{{.TraceID}}">trace {{trace8 .TraceID}}</span>
+  </div>
+  </div>
 
   {{if .Inspector.ParentSeq}}
   <div class="f-section">

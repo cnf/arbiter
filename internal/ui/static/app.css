@@ -962,11 +962,18 @@ tr.more-row > td { padding: 12px 1rem; text-align: center; }
 .f-head .chip.err { border-color: var(--err); color: var(--err); }
 .f-head .chip.cancel { border-color: var(--border-strong); color: var(--text-dim); }
 .f-head .chip.kind { border-color: var(--warn); color: var(--warn); }
-/* Config epoch: dim context at the right end of the header line, not a
-   headline tile. margin-left:auto pushes it right even when the row does not
-   wrap; flex-wrap on .f-head lets it drop to its own line on narrow panes. */
-.f-head .f-epoch {
-  margin-left: auto; font-family: var(--mono); font-size: 12px;
+/* Inspector header: title + time line on the left, identifier stack on the
+   right, as two columns so the taller stack cannot push the time line down.
+   flex-wrap lets the stack drop under them on narrow panes. */
+.f-head-wrap { display: flex; align-items: flex-start; gap: 4px 16px; flex-wrap: wrap; margin-bottom: 16px; }
+.f-head-wrap .f-main { flex: 1 1 auto; min-width: 0; }
+.f-head-wrap .f-sub { margin-bottom: 0; }
+/* Identifiers (config epoch, request id, trace id): dim lookup handles,
+   not headline text. */
+.f-head-wrap .f-ids {
+  margin-left: auto;
+  display: flex; flex-direction: column; align-items: flex-end; gap: 1px;
+  font-family: var(--mono); font-size: 12px; line-height: 1.35;
   color: var(--text-faint);
 }
 .f-sub { color: var(--text-faint); font-size: 13px; font-family: var(--mono); margin-bottom: 16px; }

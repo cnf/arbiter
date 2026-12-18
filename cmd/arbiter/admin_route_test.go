@@ -20,6 +20,12 @@ import (
 // than a hand-rolled mux that could drift from main.
 func newTestRouter(t *testing.T, configPath, forwardAuthHeader string) (*arbiterhttp.Handler, http.Handler) {
 	t.Helper()
+	return newTestRouterAt(t, configPath, forwardAuthHeader, "")
+}
+
+// newTestRouterAt is newTestRouter with admin.base_path set (#129).
+func newTestRouterAt(t *testing.T, configPath, forwardAuthHeader, basePath string) (*arbiterhttp.Handler, http.Handler) {
+	t.Helper()
 	logger := logging.NewStdoutLogger("error")
 	cfg, err := config.Load(configPath)
 	if err != nil {
@@ -35,7 +41,8 @@ func newTestRouter(t *testing.T, configPath, forwardAuthHeader string) (*arbiter
 		return reload(ctx, configPath, h, logger, store.NoopWriter{}, nil, nil, adminUI, nil)
 	}, logger)
 	stats := arbiterhttp.NewStatsHandler(nil, logger)
-	return h, newRouter(h, admin, stats, adminUI, forwardAuthHeader)
+	adminUI.SetBasePath(basePath)
+	return h, newRouter(h, admin, stats, adminUI, forwardAuthHeader, basePath)
 }
 
 // The UI is wired onto the same gate as the rest of /admin/*, and that

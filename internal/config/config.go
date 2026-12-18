@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -231,6 +232,40 @@ type AdminConfig struct {
 	// /admin/* is ungated (a development convenience, not a safe default for
 	// a listener reachable from anywhere).
 	ForwardAuthHeader string `yaml:"forward_auth_header,omitempty"`
+	// The subpath a reverse proxy serves Arbiter under, e.g. "/arbiter" for
+	// https://host/arbiter/. Every link, asset, form and script request the
+	// admin UI emits, and its redirects, are prefixed with it. The proxy must
+	// strip the prefix before forwarding: Arbiter's own routes stay at the
+	// root. Unset serves the UI at the root.
+	//
+	// A leading "/", no trailing "/", and segments of letters, digits, ".",
+	// "_", "~" or "-" only — the value is written into every URL the UI
+	// renders, so anything that could change how a browser resolves it is
+	// refused rather than escaped. Read at startup; a reload does not change it.
+	BasePath string `yaml:"base_path,omitempty"`
+}
+
+// basePathSegment is one segment of admin.base_path: URL-unreserved characters
+// only, so the prefix needs no escaping anywhere it is written.
+var basePathSegment = regexp.MustCompile(`^[A-Za-z0-9._~-]+$`)
+
+// validateBasePath enforces AdminConfig.BasePath's shape — see its doc comment.
+func validateBasePath(p string) error {
+	if p == "" {
+		return nil
+	}
+	bad := func() error {
+		return arbitererrors.NewConfigError(fmt.Sprintf(`admin: base_path %q must look like "/arbiter": a leading "/", no trailing "/", and segments of letters, digits, ".", "_", "~" or "-"`, p), nil)
+	}
+	if !strings.HasPrefix(p, "/") {
+		return bad()
+	}
+	for _, seg := range strings.Split(p[1:], "/") {
+		if seg == "." || seg == ".." || !basePathSegment.MatchString(seg) {
+			return bad()
+		}
+	}
+	return nil
 }
 
 // RoutingConfig holds cross-cutting routing behavior that isn't the job of
@@ -617,6 +652,10 @@ func (c *Config) Validate() error {
 	}
 
 	if err := c.validateModelCatalog(); err != nil {
+		return err
+	}
+
+	if err := validateBasePath(c.Admin.BasePath); err != nil {
 		return err
 	}
 

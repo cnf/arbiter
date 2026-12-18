@@ -30,6 +30,32 @@ func TestRootRedirectsToAdminUI(t *testing.T) {
 	}
 }
 
+// Behind a reverse proxy on a subpath (#129) the proxy strips the prefix, so
+// the routes still answer at the root — but both redirects are resolved by
+// the browser against the public URL, so their targets must carry it.
+func TestRedirectsCarryBasePath(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "arbiter.yaml")
+	if err := os.WriteFile(path, []byte(validConfigA), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, r := newTestRouterAt(t, path, "", "/arbiter")
+
+	for target, want := range map[string]string{
+		"/":          "/arbiter/admin/ui/",
+		"/admin/ui/": "/arbiter/admin/ui/overview",
+	} {
+		resp := httptest.NewRecorder()
+		r.ServeHTTP(resp, httptest.NewRequest(http.MethodGet, target, nil))
+		if resp.Code != http.StatusFound {
+			t.Errorf("GET %s = %d, want 302", target, resp.Code)
+		}
+		if loc := resp.Header().Get("Location"); loc != want {
+			t.Errorf("GET %s Location = %q, want %q", target, loc, want)
+		}
+	}
+}
+
 // An unmatched path — under /, /v1, or anywhere else — gets a JSON body
 // rather than Go's default plain-text 404, so a client that parses every
 // response as JSON doesn't choke on the one response that isn't.

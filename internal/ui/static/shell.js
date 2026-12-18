@@ -30,7 +30,10 @@
     }
     inFlight = true;
     var gen = root.getAttribute("data-shell-gen") || "";
-    fetch("/admin/ui/shell?gen=" + encodeURIComponent(gen), {
+    // data-base is admin.base_path (#129): the subpath a reverse proxy serves
+    // the UI under, "" at the root.
+    var base = document.documentElement.getAttribute("data-base") || "";
+    fetch(base + "/admin/ui/shell?gen=" + encodeURIComponent(gen), {
       headers: { Accept: "application/json" },
       cache: "no-store",
     })

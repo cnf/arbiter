@@ -127,7 +127,10 @@
       metaRow(d) +
       '<div class="ws-scroll">' +
       '<div class="section-label">sample content</div>' +
-      '<div class="body-text ws-full" id="wsBody" hx-get="/admin/ui/content/block/body?hash=' +
+      '<div class="body-text ws-full" id="wsBody" hx-get="' +
+      // data-base is admin.base_path (#129), "" at the root.
+      esc(document.documentElement.getAttribute("data-base") || "") +
+      '/admin/ui/content/block/body?hash=' +
       encodeURIComponent(d.hash) +
       '" hx-trigger="wsload" hx-swap="innerHTML">loading\u2026</div>' +
       '<a class="open-link" href="' +

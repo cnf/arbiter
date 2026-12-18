@@ -28,7 +28,7 @@ JS: it is the one piece of real arithmetic on this page, so it belongs somewhere
   change in "single" mode did nothing and picking "compare" with no change
   submitted straight to a 400. Clearing the change is how you get back to a
   single window, and that is the only way the two can't contradict. */}}
-  <form class="toolbar" method="get" action="/admin/ui/overview">
+  <form class="toolbar" method="get" action="{{base}}/admin/ui/overview">
     <label class="tb-field{{if .SpanIgnoresWindow}} inert{{end}}">
       <span>window</span>
       <select name="since"{{if .SpanIgnoresWindow}} disabled{{end}}>
@@ -108,7 +108,7 @@ JS: it is the one piece of real arithmetic on this page, so it belongs somewhere
 
   {{/* data-live-* drive overviewLive.js (#113): only a single window that
   runs to now is refreshed — a compare or a fixed past window cannot change. */}}
-  <div class="page-body"{{if and (ne .Mode "compare") .LiveSrc}} data-live-src="{{.LiveSrc}}" data-live-req="{{.LatestReq}}" data-live-quota="{{.QuotaGen}}"{{end}}>
+  <div class="page-body"{{if and (ne .Mode "compare") .LiveSrc}} data-live-src="{{base}}{{.LiveSrc}}" data-live-req="{{.LatestReq}}" data-live-quota="{{.QuotaGen}}"{{end}}>
     <div class="kpi-strip" id="overview-kpis">{{template "overview-kpis" .KPIs}}</div>
 
     <div id="overview-quota">{{template "overview-quota" .Quota}}</div>
@@ -146,7 +146,7 @@ JS: it is the one piece of real arithmetic on this page, so it belongs somewhere
         {{range .Flow.Nodes}}
         <g class="node-group{{if .Errored}} all-errored{{end}}" data-node="{{.ID}}"
            tabindex="0" role="button" aria-label="{{.Label}} — {{.SubLine}}"
-           hx-get="{{nodeURL .ID $since $anchor $span}}"
+           hx-get="{{base}}{{nodeURL .ID $since $anchor $span}}"
            hx-target="#flow-drawer" hx-swap="innerHTML" hx-trigger="click, keyup[key=='Enter']">
           {{/* The title is the hover tooltip, and it is on every node including
           the ones too short to carry a visible label — that is what keeps a

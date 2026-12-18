@@ -13,12 +13,15 @@ import (
 // newRouter registers every HTTP route. Routes are grouped here rather than
 // inline in main so the /admin/* gate is exercised by a real request in tests
 // rather than asserted by reading the wiring. forwardAuthHeader is the
-// configured admin gate header ("" = ungated).
-func newRouter(handler *arbiterhttp.Handler, admin *arbiterhttp.AdminHandler, stats *arbiterhttp.StatsHandler, adminUI *ui.Handler, forwardAuthHeader string) *mux.Router {
+// configured admin gate header ("" = ungated). basePath is admin.base_path,
+// the subpath a reverse proxy serves Arbiter under ("" = the root): the proxy
+// strips it before forwarding, so routes stay at the root and only the
+// redirects below, which the browser resolves, carry it.
+func newRouter(handler *arbiterhttp.Handler, admin *arbiterhttp.AdminHandler, stats *arbiterhttp.StatsHandler, adminUI *ui.Handler, forwardAuthHeader, basePath string) *mux.Router {
 	r := mux.NewRouter()
 	r.NotFoundHandler = stdhttp.HandlerFunc(notFoundJSON)
 	r.HandleFunc("/", func(w stdhttp.ResponseWriter, req *stdhttp.Request) {
-		stdhttp.Redirect(w, req, "/admin/ui/", stdhttp.StatusFound)
+		stdhttp.Redirect(w, req, basePath+"/admin/ui/", stdhttp.StatusFound)
 	}).Methods("GET")
 	// Both chat endpoints are registered plain and /v1-prefixed, matching
 	// /models below: a client's base_url convention (whether it already
@@ -75,7 +78,7 @@ func newRouter(handler *arbiterhttp.Handler, admin *arbiterhttp.AdminHandler, st
 	// set gets an unstyled 401 on everything including the CSS — see the
 	// README's admin section.
 	r.HandleFunc("/admin/ui/", arbiterhttp.Gate(forwardAuthHeader, func(w stdhttp.ResponseWriter, req *stdhttp.Request) {
-		stdhttp.Redirect(w, req, "/admin/ui/overview", stdhttp.StatusFound)
+		stdhttp.Redirect(w, req, basePath+"/admin/ui/overview", stdhttp.StatusFound)
 	})).Methods("GET")
 	r.HandleFunc("/admin/ui/requests/{id}/guardrail-diff", arbiterhttp.Gate(forwardAuthHeader, adminUI.GuardrailDiffHandler)).Methods("GET")
 

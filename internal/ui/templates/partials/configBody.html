@@ -154,7 +154,7 @@ posts with htmx and swaps #dryrun-body; nothing is sent upstream. */}}
 {{end}}
 
 {{define "dryrun-body"}}
-<form id="dryrun-body" class="dryrun" hx-post="/admin/ui/config/dryrun" hx-target="this" hx-swap="outerHTML">
+<form id="dryrun-body" class="dryrun" hx-post="{{base}}/admin/ui/config/dryrun" hx-target="this" hx-swap="outerHTML">
   {{with .Note}}<p class="dryrun-note">{{.}}</p>{{end}}
   <div class="dryrun-grid">
     <label>model the client asks for

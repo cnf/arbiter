@@ -11,12 +11,12 @@ attribute without escaping fights) since the pane needs the full body, not
 just a preview. */}}
 {{define "repeated-rows"}}
 <div id="repeated-list">
-  <form class="toolbar" hx-get="/admin/ui/content/repeated" hx-target="#repeated-list" hx-swap="outerHTML"
+  <form class="toolbar" hx-get="{{base}}/admin/ui/content/repeated" hx-target="#repeated-list" hx-swap="outerHTML"
         hx-push-url="true" hx-indicator="#discoveryBusy" hx-trigger="submit, change">
     <h1>Discovery</h1>
     {{if .UnseenOnly}}
     <span class="chip on">unseen only</span>
-    <a class="tb-btn" href="/admin/ui/content/repeated">all patterns</a>
+    <a class="tb-btn" href="{{base}}/admin/ui/content/repeated">all patterns</a>
     {{end}}
     {{/* since now only bounds the "N sessionless requests" note below — the
     pattern list and counts themselves are all-time (content_hash_stats is a
@@ -93,7 +93,7 @@ colspan'd row rather than as a table-less sibling. */}}
 <tr class="more-row" id="discoveryMoreRow">
   <td colspan="4">
     <button class="more-btn" type="button"
-            hx-get="{{.MoreURL}}" hx-target="#discoveryMoreRow" hx-swap="outerHTML"
+            hx-get="{{base}}{{.MoreURL}}" hx-target="#discoveryMoreRow" hx-swap="outerHTML"
             hx-indicator="#discoveryMoreBusy">load {{.Limit}} more patterns
       <span class="count">({{.Shown}} of {{.Matching}})</span>
     </button>
@@ -122,7 +122,7 @@ and the extra columns the workspace rail hides. $ is a repeatedBlockView. */}}
     data-role="{{.Role}}" data-block-type="{{.BlockType}}"
     data-sessions="{{.Sessions}}"
     data-first-seen="{{.FirstSeen}}" data-last-seen="{{.LastSeen}}"
-    data-preview="{{.Preview}}" data-block-url="{{requestsForBlock .Hash}}">
+    data-preview="{{.Preview}}" data-block-url="{{base}}{{requestsForBlock .Hash}}">
   <td class="label-cell">
     <div class="row-inner">
       {{template "discovery-state-dot" .}}
@@ -152,7 +152,7 @@ class via a `tr:has(.state-dot.st-x)` selector in app.css, not a class on the
 here needs to reach up and rewrite the row's class by hand. */}}
 {{define "discovery-state-dot"}}
 <button type="button" class="state-dot st-{{.State}}" title="{{.State}} — click to cycle"
-        hx-post="{{discoveryState .Hash .LastSeen}}" hx-swap="outerHTML" hx-target="this"></button>
+        hx-post="{{base}}{{discoveryState .Hash .LastSeen}}" hx-swap="outerHTML" hx-target="this"></button>
 {{end}}
 
 {{/* discovery-block-body is workspace mode's on-demand full-body fragment

@@ -104,6 +104,7 @@ func main() {
 	// here, ahead of admin's reload closure, because that closure captures it.
 	adminUI := ui.New(reader, logger)
 	adminUI.SetVersion(versionLabel(revision, modified, buildTime))
+	adminUI.SetBasePath(cfg.Admin.BasePath)
 	// See buildPipeline's matching SetCaptureContent call: the UI needs its
 	// own copy of the same wiring-time policy, not a read through the
 	// pipeline, because piece 3 of #11 uses it to explain a title-gen line
@@ -141,7 +142,7 @@ func main() {
 	defer stopSweeper()
 	startSweeper(sweepCtx, cfg.Storage.Path, cfg.Storage.ContentTTL, logger, adminUI.DiscoveryChanged)
 
-	r := newRouter(handler, admin, stats, adminUI, cfg.Admin.ForwardAuthHeader)
+	r := newRouter(handler, admin, stats, adminUI, cfg.Admin.ForwardAuthHeader, cfg.Admin.BasePath)
 
 	srv := &stdhttp.Server{
 		Handler: r,

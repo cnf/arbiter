@@ -7,6 +7,10 @@
       "additionalProperties": false,
       "description": "Governs the /admin pages and API. Arbiter has no login of its own: put it behind an auth proxy or a private network.",
       "properties": {
+        "base_path": {
+          "description": "The subpath a reverse proxy serves Arbiter under, e.g. \"/arbiter\" for https://host/arbiter/. Every link, asset, form and script request the admin UI emits, and its redirects, are prefixed with it. The proxy must strip the prefix before forwarding: Arbiter's own routes stay at the root. Unset serves the UI at the root.",
+          "type": "string"
+        },
         "forward_auth_header": {
           "description": "When set, every /admin request must carry this header (set by your auth proxy) or it is refused with 401. Only the header's presence is checked.",
           "type": "string"

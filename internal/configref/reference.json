@@ -11,6 +11,13 @@
           "value": {
             "kind": "string"
           }
+        },
+        {
+          "name": "base_path",
+          "doc": "The subpath a reverse proxy serves Arbiter under, e.g. \"/arbiter\" for https://host/arbiter/. Every link, asset, form and script request the admin UI emits, and its redirects, are prefixed with it. The proxy must strip the prefix before forwarding: Arbiter's own routes stay at the root. Unset serves the UI at the root.",
+          "value": {
+            "kind": "string"
+          }
         }
       ]
     },

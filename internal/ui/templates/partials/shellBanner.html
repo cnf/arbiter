@@ -1,4 +1,4 @@
 {{/* shellBanner.html — the rejected-config banner (#107), shared by the
 layout and the shell poll (#113) so a refreshed banner and a page-loaded one
 cannot drift apart. */}}
-{{define "shellBanner"}}{{with .Rejected}}<p class="banner banner-err">the last config change was rejected{{if .Line}} (line {{.Line}}){{end}}; the previous config is still serving · <a href="/admin/ui/config#rejected">see why</a></p>{{end}}{{end}}
+{{define "shellBanner"}}{{with .Rejected}}<p class="banner banner-err">the last config change was rejected{{if .Line}} (line {{.Line}}){{end}}; the previous config is still serving · <a href="{{base}}/admin/ui/config#rejected">see why</a></p>{{end}}{{end}}

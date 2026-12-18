@@ -28,7 +28,7 @@ it is defined here and rendered as the whole content region. */}}
 {{define "session-turns"}}
 <div class="transcript">
   <div class="toolbar">
-    <span class="crumb"><a href="/admin/ui/sessions">sessions</a> / <span class="mono" title="{{.Key}}">{{.ShortKey}}</span></span>
+    <span class="crumb"><a href="{{base}}/admin/ui/sessions">sessions</a> / <span class="mono" title="{{.Key}}">{{.ShortKey}}</span></span>
     <button class="jump-trigger" id="jump-trigger" type="button">jump to # <kbd>/</kbd></button>
     {{/* Latest: the newest turn, loading it first if it is past what is on
     the page. Follow: poll for turns as they land and keep the list at the
@@ -80,7 +80,7 @@ it is defined here and rendered as the whole content region. */}}
         {{else}}
           <p class="empty">No requests recorded under this session key. It may have
             aged out of the store, or the key may be misspelled —
-            <a href="/admin/ui/sessions">back to sessions</a>.</p>
+            <a href="{{base}}/admin/ui/sessions">back to sessions</a>.</p>
         {{end}}
       </div>
     </div>

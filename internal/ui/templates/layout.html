@@ -1,5 +1,5 @@
 {{define "layout"}}<!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="dark" data-base="{{base}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9,32 +9,32 @@
    survives loads without a dark flash. Inline and blocking on purpose. */
 try { if (window.localStorage.getItem("arbiter.theme") === "light") { document.documentElement.setAttribute("data-theme", "light"); } } catch (err) { /* private mode */ }
 </script>
-<link rel="icon" href="/admin/ui/static/favicon.svg?v={{.AssetVersion}}">
-<link rel="stylesheet" href="/admin/ui/static/app.css?v={{.AssetVersion}}">
-<script src="/admin/ui/static/htmx.min.js?v={{.AssetVersion}}" defer></script>
-<script src="/admin/ui/static/popover.js?v={{.AssetVersion}}" defer></script>
-<script src="/admin/ui/static/showmore.js?v={{.AssetVersion}}" defer></script>
-<script src="/admin/ui/static/laneDetail.js?v={{.AssetVersion}}" defer></script>
-<script src="/admin/ui/static/laneLive.js?v={{.AssetVersion}}" defer></script>
-<script src="/admin/ui/static/laneTimeline.js?v={{.AssetVersion}}" defer></script>
-<script src="/admin/ui/static/transcript.js?v={{.AssetVersion}}" defer></script>
-<script src="/admin/ui/static/listResize.js?v={{.AssetVersion}}" defer></script>
-<script src="/admin/ui/static/discovery.js?v={{.AssetVersion}}" defer></script>
-<script src="/admin/ui/static/configview.js?v={{.AssetVersion}}" defer></script>
-<script src="/admin/ui/static/shell.js?v={{.AssetVersion}}" defer></script>
-<script src="/admin/ui/static/overviewLive.js?v={{.AssetVersion}}" defer></script>
+<link rel="icon" href="{{base}}/admin/ui/static/favicon.svg?v={{.AssetVersion}}">
+<link rel="stylesheet" href="{{base}}/admin/ui/static/app.css?v={{.AssetVersion}}">
+<script src="{{base}}/admin/ui/static/htmx.min.js?v={{.AssetVersion}}" defer></script>
+<script src="{{base}}/admin/ui/static/popover.js?v={{.AssetVersion}}" defer></script>
+<script src="{{base}}/admin/ui/static/showmore.js?v={{.AssetVersion}}" defer></script>
+<script src="{{base}}/admin/ui/static/laneDetail.js?v={{.AssetVersion}}" defer></script>
+<script src="{{base}}/admin/ui/static/laneLive.js?v={{.AssetVersion}}" defer></script>
+<script src="{{base}}/admin/ui/static/laneTimeline.js?v={{.AssetVersion}}" defer></script>
+<script src="{{base}}/admin/ui/static/transcript.js?v={{.AssetVersion}}" defer></script>
+<script src="{{base}}/admin/ui/static/listResize.js?v={{.AssetVersion}}" defer></script>
+<script src="{{base}}/admin/ui/static/discovery.js?v={{.AssetVersion}}" defer></script>
+<script src="{{base}}/admin/ui/static/configview.js?v={{.AssetVersion}}" defer></script>
+<script src="{{base}}/admin/ui/static/shell.js?v={{.AssetVersion}}" defer></script>
+<script src="{{base}}/admin/ui/static/overviewLive.js?v={{.AssetVersion}}" defer></script>
 </head>
 <body>
 <div class="app">
   <header class="top">
-    <a class="brand" href="/admin/ui/overview" title="Arbiter — home">
+    <a class="brand" href="{{base}}/admin/ui/overview" title="Arbiter — home">
       <span class="mark"><svg viewBox="0 0 24 24"><path d="M4 17l5-9 4 6 3-4 4 3"/></svg></span>
       arbiter<span>·</span>
     </a>
     <nav>
-      {{range .Nav}}<a href="{{.Href}}"{{if eq .Name $.Active}} class="on"{{end}}>
+      {{range .Nav}}<a href="{{base}}{{.Href}}"{{if eq .Name $.Active}} class="on"{{end}}>
         <span class="lbl">{{.Name}}</span>
-        <span class="stat{{if .ErrVal}} errval{{end}}"{{if .StatHref}} data-stat-href="{{.StatHref}}"{{end}}{{if .Key}} data-nav-stat="{{.Key}}"{{end}}>{{.Stat}}<span class="u">{{.Unit}}</span></span>
+        <span class="stat{{if .ErrVal}} errval{{end}}"{{if .StatHref}} data-stat-href="{{base}}{{.StatHref}}"{{end}}{{if .Key}} data-nav-stat="{{.Key}}"{{end}}>{{.Stat}}<span class="u">{{.Unit}}</span></span>
       </a>{{end}}
     </nav>
     <div class="actions">
@@ -48,8 +48,8 @@ try { if (window.localStorage.getItem("arbiter.theme") === "light") { document.d
   <div id="shell-banner" data-shell-gen="{{.ShellGen}}">{{template "shellBanner" .}}</div>
   {{template "content" .}}
   <footer class="appfoot">
-    <a class="viewconfig" href="/admin/ui/config">view config</a>
-    <form class="reload" hx-post="/admin/reload" hx-swap="none"
+    <a class="viewconfig" href="{{base}}/admin/ui/config">view config</a>
+    <form class="reload" hx-post="{{base}}/admin/reload" hx-swap="none"
           hx-on::after-request="this.querySelector('.note').textContent =
             (event.detail.successful ? 'routing config reloaded' : 'reload rejected — see logs');
             this.querySelector('.note').className = 'note' + (event.detail.successful ? ' ok' : '')">

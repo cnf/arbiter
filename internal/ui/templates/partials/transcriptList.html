@@ -37,7 +37,7 @@ out. */}}
 {{if .HasMore}}
 <div class="more-row" id="more-row">
   <button class="more-btn" type="button" data-load="more"
-          hx-get="{{.MoreURL}}" hx-target="#more-row" hx-swap="outerHTML"
+          hx-get="{{base}}{{.MoreURL}}" hx-target="#more-row" hx-swap="outerHTML"
           hx-indicator="#moreBusy">load {{.Limit}} more turns
     <span class="count">({{.Loaded}} of {{.Total}})</span>
   </button>
@@ -66,7 +66,7 @@ time. */}}
 {{if .HasOlder}}
 <div class="more-row older-row" id="older-row">
   <button class="more-btn older-btn" type="button" data-load="older"
-          hx-get="{{.OlderURL}}" hx-target="#older-row" hx-swap="outerHTML"
+          hx-get="{{base}}{{.OlderURL}}" hx-target="#older-row" hx-swap="outerHTML"
           hx-indicator="#olderBusy">load {{.Limit}} older turns
     <span class="count">({{.Loaded}} of {{.Total}})</span>
   </button>

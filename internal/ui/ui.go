@@ -128,6 +128,11 @@ type Handler struct {
 	// version is the build identity shown in the footer, set once at wiring
 	// time (see SetVersion). Empty renders as "unknown build".
 	version string
+
+	// basePath is admin.base_path (#129): the subpath a reverse proxy serves
+	// Arbiter under, "" at the root. Set once at wiring time (see
+	// SetBasePath) and read by the templates' base func.
+	basePath string
 }
 
 // New builds the UI around an already-open Reader. A nil reader is the
@@ -140,14 +145,28 @@ func New(reader *store.Reader, l logging.Logger) *Handler {
 	h := &Handler{
 		reader:         reader,
 		logger:         l,
-		pages:          parseTemplates(),
-		fragments:      parsePartials(),
 		assetsFS:       sub,
 		assetVersion:   versionOf(assets),
 		discoveryCache: newDiscoveryCache(),
 	}
+	fm := h.templateFuncs()
+	h.pages, h.fragments = parseTemplates(fm), parsePartials(fm)
 	h.discoveryUnseen.Store(-1)
 	return h
+}
+
+// templateFuncs is funcs plus base, the one helper that reads the handler:
+// templates write every URL as {{base}}/admin/ui/..., so a reverse proxy can
+// serve the UI under a subpath (#129). Go code builds app paths ("/admin/ui/
+// session?…") and leaves the prefix to the template that emits them, so there
+// is one place a URL gets its prefix rather than one per builder.
+func (h *Handler) templateFuncs() stdhtml.FuncMap {
+	fm := make(stdhtml.FuncMap, len(funcs)+1)
+	for k, v := range funcs {
+		fm[k] = v
+	}
+	fm["base"] = func() string { return h.basePath }
+	return fm
 }
 
 // SetCaptureContent records whether storage.capture_content is on, so the
@@ -165,6 +184,13 @@ func (h *Handler) SetCaptureContent(on bool) {
 // the handler serves anything, so it needs no synchronisation.
 func (h *Handler) SetVersion(v string) {
 	h.version = v
+}
+
+// SetBasePath records admin.base_path, the subpath every UI URL is prefixed
+// with (#129). Called once, before the handler serves anything, so it needs no
+// synchronisation; config validation has already checked its shape.
+func (h *Handler) SetBasePath(p string) {
+	h.basePath = p
 }
 
 // SetConfig records the live config for the read-only config page. Called
@@ -289,7 +315,7 @@ var pageFiles = []string{"sessions", "session", "discovery", "block", "overview"
 // reachable with a set per page. Parsing happens here, at construction, so a
 // broken template fails at process start and in every test that builds a
 // Handler.
-func parseTemplates() map[string]*stdhtml.Template {
+func parseTemplates(fm stdhtml.FuncMap) map[string]*stdhtml.Template {
 	shared := globFiles("templates/partials/*.html")
 	layout := readFile("templates/layout.html")
 
@@ -299,7 +325,7 @@ func parseTemplates() map[string]*stdhtml.Template {
 		for _, s := range shared {
 			src += s
 		}
-		out[page] = stdhtml.Must(stdhtml.New(page).Funcs(funcs).Parse(src))
+		out[page] = stdhtml.Must(stdhtml.New(page).Funcs(fm).Parse(src))
 	}
 	return out
 }
@@ -307,13 +333,13 @@ func parseTemplates() map[string]*stdhtml.Template {
 // parsePartials builds the one set the partials are rendered from, for the
 // htmx fragment responses. The layout is deliberately absent: a fragment is
 // swapped into an existing page and must not carry a second <html> element.
-func parsePartials() map[string]*stdhtml.Template {
+func parsePartials(fm stdhtml.FuncMap) map[string]*stdhtml.Template {
 	var src string
 	for _, s := range globFiles("templates/partials/*.html") {
 		src += s
 	}
 	return map[string]*stdhtml.Template{
-		"fragments": stdhtml.Must(stdhtml.New("fragments").Funcs(funcs).Parse(src)),
+		"fragments": stdhtml.Must(stdhtml.New("fragments").Funcs(fm).Parse(src)),
 	}
 }
 
@@ -396,7 +422,7 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, code int, msg str
 	body := `<p class="error">` + stdhtml.HTMLEscapeString(msg) + `</p>`
 	if !fragmentsRequested(r) {
 		body = `<!doctype html><meta charset="utf-8"><title>Arbiter</title>` +
-			`<link rel="stylesheet" href="/admin/ui/static/app.css"><body class="fail"><h1>` +
+			`<link rel="stylesheet" href="` + h.basePath + `/admin/ui/static/app.css"><body class="fail"><h1>` +
 			fmt.Sprint(code) + `</h1>` + body + `</body>`
 	}
 	if _, err := w.Write([]byte(body)); err != nil {

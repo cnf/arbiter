@@ -38,7 +38,7 @@ trip (transcript.js moves the full text into the content modal). */}}
       <span class="touched-dot"></span>preamble
     </button>
     {{end}}
-    {{if eq .Kind "client"}}<a class="tryit-link" href="/admin/ui/config?from={{.ID}}#tryit" title="trace this request against the current config, without sending it">try in dry run</a>{{end}}
+    {{if eq .Kind "client"}}<a class="tryit-link" href="{{base}}/admin/ui/config?from={{.ID}}#tryit" title="trace this request against the current config, without sending it">try in dry run</a>{{end}}
   </div>
   <div class="f-sub"><span title="{{ts .Ts}}">{{clock .Ts}} UTC</span> · {{if eq .Billing "subscription"}}{{vusd .CostUSD}}{{else}}{{usd .CostUSD}}{{end}} · {{dur .LatencyMs}}</div>
   </div>
@@ -101,7 +101,7 @@ trip (transcript.js moves the full text into the content modal). */}}
       <span class="v">{{if .Requested}}{{.Requested}}<span class="sub">alias</span>{{else}}<span class="lit">{{$.Model}}</span><span class="sub">literal model</span>{{end}}</span>
       {{end}}
       {{range .Hops}}
-      <div class="hop{{if .Failed}} failed{{end}}"><span class="badge {{.Kind}}">{{.Kind}}</span><span class="why">{{.Text}}{{with .Origin}}<span class="origin"> · pinned {{if .Turn}}on <a class="jump-link" href="{{.Href}}" data-jump="{{.ID}}">#{{.Turn}}</a>{{else}}earlier{{end}}{{if .Text}} by <span class="badge {{.Kind}}">{{.Kind}}</span> {{.Text}}{{end}}</span>{{end}}</span></div>
+      <div class="hop{{if .Failed}} failed{{end}}"><span class="badge {{.Kind}}">{{.Kind}}</span><span class="why">{{.Text}}{{with .Origin}}<span class="origin"> · pinned {{if .Turn}}on <a class="jump-link" href="{{base}}{{.Href}}" data-jump="{{.ID}}">#{{.Turn}}</a>{{else}}earlier{{end}}{{if .Text}} by <span class="badge {{.Kind}}">{{.Kind}}</span> {{.Text}}{{end}}</span>{{end}}</span></div>
       {{else}}
       <div class="hop"><span class="why none">(no routing reason recorded)</span></div>
       {{end}}

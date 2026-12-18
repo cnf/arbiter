@@ -13,8 +13,8 @@ same convention filters.html/req-rows.html use on the requests page — so a
 filter change updates the count and the window note together with the list,
 not just the rows. */}}
 {{define "session-rows"}}
-<div id="lane-list" data-live-src="/admin/ui/sessions/tail">
-  <form class="toolbar" hx-get="/admin/ui/sessions" hx-target="#lane-list" hx-swap="outerHTML"
+<div id="lane-list" data-live-src="{{base}}/admin/ui/sessions/tail">
+  <form class="toolbar" hx-get="{{base}}/admin/ui/sessions" hx-target="#lane-list" hx-swap="outerHTML"
         hx-push-url="true" hx-indicator="#lanesBusy" hx-trigger="submit, change">
     <input class="search" type="text" name="q" value="{{.Query}}"
            placeholder="search — anything you typed, title, session id, provider…">
@@ -53,7 +53,7 @@ not just the rows. */}}
   </div>
   {{else}}
   <p class="empty">No sessions match this window{{if .Query}} and search{{end}}.
-    {{if .Query}}<a href="{{sessionsNav .SinceRaw}}">clear the search</a>{{end}}</p>
+    {{if .Query}}<a href="{{base}}{{sessionsNav .SinceRaw}}">clear the search</a>{{end}}</p>
   {{end}}
   {{if .Capped}}<p class="capped">showing the {{.Limit}} most recently active sessions — narrow the window to see fewer at once.</p>{{end}}
 
@@ -108,7 +108,7 @@ normalises it to exactly time.RFC3339 in UTC, so it is. */}}
     {{/* No title= tooltips on the lane (#114): the link is stretched over
     the whole row, so a native tooltip popped up anywhere on it and covered
     the detail panel, which now shows the same facts on hover. */}}
-    <a class="lane-open{{if .Title}} title{{else if not .Preview}} muted{{end}}" href="/admin/ui/session?key={{.Key}}">
+    <a class="lane-open{{if .Title}} title{{else if not .Preview}} muted{{end}}" href="{{base}}/admin/ui/session?key={{.Key}}">
       {{- if .Title}}{{.Title}}{{else if .Preview}}&quot;{{.Preview}}&quot;{{else}}{{.PreviewNote}}{{end -}}
     </a>
     <span class="lane-sum">
@@ -131,7 +131,7 @@ normalises it to exactly time.RFC3339 in UTC, so it is. */}}
   <div class="lane-foot">
     {{with .LastUserText}}<span class="lane-last"><span class="lbl">last</span> &quot;{{.}}&quot;</span>{{end}}
     <span class="lane-started">started <span class="ago">{{ago .FirstSeen}}</span></span>
-    <a class="sid" href="/admin/ui/session?key={{.Key}}">{{.ShortKey}}</a>
+    <a class="sid" href="{{base}}/admin/ui/session?key={{.Key}}">{{.ShortKey}}</a>
   </div>
   {{/* The session's own detail-panel view, shown in #detailCol while the
   lane is hovered and nothing is selected (laneDetail.js). Rendered here,
@@ -184,7 +184,7 @@ detail view, not the summary. */}}
     <div class="stat wide small"><dt>last active</dt><dd>{{clock .LastSeen}} <span class="rel">(<span class="ago">{{ago .LastSeen}}</span>)</span></dd></div>
     <div class="stat wide small"><dt>session id</dt><dd>{{.Key}}</dd></div>
   </div>
-  <a class="open-link" href="/admin/ui/session?key={{.Key}}">open transcript →</a>
+  <a class="open-link" href="{{base}}/admin/ui/session?key={{.Key}}">open transcript →</a>
 </div>
 {{end}}
 
@@ -205,7 +205,7 @@ fetch — the data is already server-rendered, just not visible until clicked. *
 <div class="node stack{{with .Head.RequestKind}} rk-{{.}}{{end}}{{if .Head.ReasoningShaped}} shaped{{end}}" tabindex="0" role="button"
      data-route="{{.Head.RouteLabel}}" data-provider="{{.Head.Provider}}" data-kind="{{.Head.Kind}}" data-request-kind="{{.Head.RequestKind}}"
      data-status="{{.Head.StatusCode}}" data-count="{{.Count}}" data-streamed="{{.Streamed}}" data-cost="{{costMark .TotalCostUSD .TotalRealUSD}}"
-     data-latency="{{dur .Head.LatencyMs}}" data-trace="{{.Head.TraceID}}" data-open-href="{{.OpenHref}}" data-reasoning="{{if .Head.ReasoningShaped}}{{.Head.ReasoningNote}}{{end}}"
+     data-latency="{{dur .Head.LatencyMs}}" data-trace="{{.Head.TraceID}}" data-open-href="{{base}}{{.OpenHref}}" data-reasoning="{{if .Head.ReasoningShaped}}{{.Head.ReasoningNote}}{{end}}"
      data-rationale="{{.Count}} requests serving one user turn, same route, collapsed into one node — click to open its transcript.">
   <span class="tip">{{.Count}} requests · 1 turn ({{.Streamed}} streamed) · {{costMark .TotalCostUSD .TotalRealUSD}} total</span>
   <span class="stackn">{{.Count}}×</span>
@@ -214,7 +214,7 @@ fetch — the data is already server-rendered, just not visible until clicked. *
 <div class="node client {{statusClass .Head.StatusCode}}{{with .Head.RequestKind}} rk-{{.}}{{end}}{{if .Head.ReasoningShaped}} shaped{{end}}" tabindex="0" role="button"
      data-route="{{.Head.RouteLabel}}" data-provider="{{.Head.Provider}}" data-kind="{{.Head.Kind}}" data-request-kind="{{.Head.RequestKind}}"
      data-status="{{.Head.StatusCode}}" data-cost="{{costMark .Head.CostUSD .Head.RealCostUSD}}" data-latency="{{dur .Head.LatencyMs}}"
-     data-trace="{{.Head.TraceID}}" data-open-href="{{.OpenHref}}" data-reasoning="{{if .Head.ReasoningShaped}}{{.Head.ReasoningNote}}{{end}}"
+     data-trace="{{.Head.TraceID}}" data-open-href="{{base}}{{.OpenHref}}" data-reasoning="{{if .Head.ReasoningShaped}}{{.Head.ReasoningNote}}{{end}}"
      data-rationale="{{.Head.RoutingRationale}}">
   <span class="tip">{{.Head.RouteLabel}} · {{dur .Head.LatencyMs}} · {{.Head.StatusCode}}{{with outcome .Head.StatusCode .Head.Error .Head.ErrorOrigin}} · {{.}}{{end}}{{if .Head.ReasoningShaped}} · reasoning changed{{end}}</span>
 </div>
@@ -230,7 +230,7 @@ call), else Kind (a classifier call). */}}
      tabindex="0" role="button"
      data-route="{{.Head.RouteLabel}}" data-provider="{{.Head.Provider}}" data-kind="{{.Head.Kind}}" data-request-kind="{{.Head.RequestKind}}"
      data-status="{{.Head.StatusCode}}" data-cost="{{costMark .Head.CostUSD .Head.RealCostUSD}}" data-latency="{{dur .Head.LatencyMs}}"
-     data-trace="{{.Head.TraceID}}" data-open-href="{{.OpenHref}}"
+     data-trace="{{.Head.TraceID}}" data-open-href="{{base}}{{.OpenHref}}"
      data-rationale="{{.Head.RoutingRationale}}">
   <span class="tip">{{.Head.RouteLabel}} · {{dur .Head.LatencyMs}} · {{.Head.StatusCode}}</span>
 </div>

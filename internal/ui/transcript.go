@@ -222,6 +222,10 @@ type transcriptInspector struct {
 	Signals     signalState
 	ShowSignals bool
 
+	// Route is the "routing & model" card and the header's model chip
+	// (#112), derived once from the row's routing facts in buildRouteView.
+	Route routeView
+
 	// Content, split the way a reader scans it rather than the way it was
 	// stored: the user message(s), the assistant's reasoning, and the tool
 	// calls with their results paired up.
@@ -814,6 +818,7 @@ func (h *Handler) buildTurn(r *http.Request, row store.RequestRow, seq int, page
 	// reporting.
 	turn.Inspector.Signals = signalStateFor(row, extra.Confidence)
 	turn.Inspector.ShowSignals = turn.Inspector.IsClassifier || turn.Inspector.Signals != signalNone
+	turn.Inspector.Route = buildRouteView(row)
 	h.summarizeTurn(&turn)
 	turn.Dot = turnDot(row.StatusCode, row.RequestKind, len(turn.Inspector.UserMessages) > 0)
 	return turn

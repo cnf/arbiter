@@ -686,8 +686,9 @@ func TestTranscriptShowsClassifierSignals(t *testing.T) {
 	}
 	h, _ := newSeededHandler(t, events...)
 	body := serve(t, h, "GET", "/admin/ui/session?key=classifier-signals", false).Body.String()
-	if !strings.Contains(body, `policy router &#34;test&#34;: domain=discovery -&gt; provider &#34;p&#34;`) {
-		t.Error("matched routing predicate not found in rationale")
+	// #112: the routing card shows the matched predicate as a rule hop.
+	if !strings.Contains(body, `<span class="badge rule">rule</span><span class="why">policy test: domain=discovery → provider p</span>`) {
+		t.Error("matched routing predicate not found in the routing card")
 	}
 	for _, empty := range []string{`difficulty=""`, `workload=""`, "capabilities=[]", "request_kind=\"\""} {
 		if strings.Contains(body, empty) {
@@ -749,11 +750,13 @@ func TestTranscriptShowsClientEffortAsRequestFact(t *testing.T) {
 	h, _ := newSeededHandler(t, events...)
 	body := serve(t, h, "GET", "/admin/ui/session?key=client-effort", false).Body.String()
 
-	if !strings.Contains(body, `<span class="k">client effort</span><span class="v">high</span>`) {
-		t.Error("requested effort was not rendered in the routing & model grid")
+	// #112: the routing card's reasoning row; a request that asked for no
+	// reasoning gets no row at all rather than a "(not requested)" tile.
+	if !strings.Contains(body, `<span class="v">effort high<span class="sub">as requested</span></span>`) {
+		t.Error("requested effort was not rendered in the routing & model card")
 	}
-	if !strings.Contains(body, `<span class="v">(not requested)</span>`) {
-		t.Error("a request that asked for no effort did not render the (not requested) state")
+	if n := strings.Count(body, `<span class="k">reasoning</span>`); n != 1 {
+		t.Errorf("got %d reasoning rows, want 1: the turn that asked for no effort should have none", n)
 	}
 	// The other half of the placement rule: it must not leak into the axis row.
 	if strings.Contains(body, `<span class="axis">effort=`) {
@@ -1144,15 +1147,15 @@ func TestTranscriptShowsChangedReasoning(t *testing.T) {
 	}
 	h, _ := newSeededHandler(t, events...)
 	body := serve(t, h, "GET", "/admin/ui/session?key=reasoning", false).Body.String()
-	if !strings.Contains(body, `<span class="v changed">effort (none) · thinking disabled</span>`) {
+	if !strings.Contains(body, `client effort none → sent <span class="changed">effort (none) · thinking disabled</span>`) {
 		t.Error("the sent reasoning was not rendered as changed")
 	}
 	if !strings.Contains(body, "reasoning_effort none → thinking disabled") {
 		t.Error("the reasoning note was not rendered")
 	}
 	plain := serve(t, h, "GET", "/admin/ui/session?key=plain", false).Body.String()
-	if strings.Contains(plain, "sent upstream") {
-		t.Error("an unchanged request rendered a sent-upstream row")
+	if strings.Contains(plain, "→ sent") {
+		t.Error("an unchanged request rendered a client → sent reasoning row")
 	}
 }
 

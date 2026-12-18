@@ -961,6 +961,9 @@ tr.more-row > td { padding: 12px 1rem; text-align: center; }
 }
 .f-head .chip.err { border-color: var(--err); color: var(--err); }
 .f-head .chip.cancel { border-color: var(--border-strong); color: var(--text-dim); }
+/* The upstream answered with a different model than was asked for (#112):
+   amber, the colour "changed" has on the rest of the inspector. */
+.f-head .chip.actual { border-color: var(--warn); color: var(--warn); }
 /* Kind chip: the same colour as that kind's dot in the transcript list
    (turnDot / .entry .row .dot.*, and the classifier child-row dot), so a kind
    reads the same in both places. A kind with no dot colour of its own (an
@@ -1028,12 +1031,37 @@ tr.more-row > td { padding: 12px 1rem; text-align: center; }
 .shaped-glyph { color: var(--accent); opacity: 0.75; font-family: var(--sans); }
 .entry .row .main .badge-line { display: inline-flex; align-items: baseline; gap: 2px; }
 .entry .row .main .shaped-glyph { font-size: 12.5px; cursor: help; }
-.route-line {
-  display: inline-block; font-family: var(--mono); font-size: 14.5px; color: var(--text);
-  margin-bottom: 8px;
+/* Routing & model card (#112): a two-column story — a right-aligned key
+   column (requested / served / reasoning) and the values, with the routing
+   hops indented between them on a left rule. */
+.route {
+  background: var(--panel); border: 1px solid var(--border-soft); border-radius: 6px; padding: 12px 14px;
+  display: grid; grid-template-columns: 84px 1fr; row-gap: 4px; column-gap: 12px; align-items: baseline;
 }
-.route-line.hc { cursor: help; }
-.route-line .route-more { color: var(--text-faint); font-size: 12px; margin-left: 4px; border-bottom: 1px dotted var(--text-faint); }
+.route .k { font-size: 12px; color: var(--text-faint); text-align: right; }
+.route .v { font-size: 14.5px; color: var(--text); overflow-wrap: anywhere; }
+.route .v .lit { color: var(--text-faint); font-style: italic; }
+.route .v .sub, .route .v .note { font-size: 12.5px; color: var(--text-faint); margin-left: 6px; }
+.route .changed { color: var(--warn); }
+.route .hop {
+  grid-column: 2; display: flex; align-items: baseline; gap: 8px; padding: 3px 0 3px 10px;
+  border-left: 2px solid var(--border-strong); margin-left: 2px;
+}
+.route .hop.failed { border-left-color: var(--err); }
+.route .hop .why { font-size: 13px; color: var(--text-dim); overflow-wrap: anywhere; }
+.route .hop .why.none { color: var(--text-faint); }
+.route .sep { grid-column: 1 / -1; border-top: 1px solid var(--border-soft); margin: 6px 0 4px; }
+/* Route source badges. Colours reuse tokens that already mean the same
+   thing elsewhere: --purple is the classifier, --err a failure. */
+.route .badge {
+  font-size: 11.5px; padding: 1px 7px; border-radius: var(--radius-pill); border: 1px solid; white-space: nowrap;
+  color: var(--text-dim); border-color: var(--border-strong);
+}
+.route .badge.pin { color: var(--note); border-color: var(--note); }
+.route .badge.rule { color: var(--accent); border-color: var(--accent); }
+.route .badge.alias { color: var(--ok); border-color: var(--ok); }
+.route .badge.fallback { color: var(--err); border-color: var(--err); }
+.route .badge.internal { color: var(--purple); border-color: var(--purple); }
 
 .error-block {
   background: rgba(255, 138, 128, 0.08); border: 1px solid var(--err); border-radius: 6px;

@@ -21,7 +21,12 @@ trip (transcript.js moves the full text into the content modal). */}}
   <div class="f-main">
   <div class="f-head">
     <h2>{{if .Seq}}#{{.Seq}}{{else}}request{{end}}</h2>
-    <span class="chip">{{.Provider}}/{{.Model}}</span>
+    {{/* The model that answered: the upstream-reported one when it names a
+    different model than was asked for (see sameModel), in amber; the
+    served provider/model otherwise. What was requested is in the routing
+    card below, so the header does not repeat it. */}}
+    {{if .Inspector.Route.Actual}}<span class="chip actual" title="model the upstream reported answering with; Arbiter asked for {{.Inspector.Route.Served}}">{{.Inspector.Route.Actual}}</span>
+    {{else}}<span class="chip">{{.Provider}}/{{.Model}}</span>{{end}}
     {{if eq .StatusCode 499}}<span class="chip cancel">{{outcome .StatusCode .Error .ErrorOrigin}}</span>
     {{else if ge .StatusCode 400}}<span class="chip err">HTTP {{.StatusCode}}{{with outcome .StatusCode .Error .ErrorOrigin}} · {{.}}{{end}}</span>{{end}}
     {{if eq .Kind "client"}}{{if .RequestKind}}<span class="chip kind k-{{.RequestKind}}">{{.RequestKind}}</span>{{end}}
@@ -76,47 +81,48 @@ trip (transcript.js moves the full text into the content modal). */}}
         is rather than folded into the value list. */}}
         {{if gt .Inspector.Confidence 0.0}}<span class="axis">confidence={{pct .Inspector.Confidence}}</span>{{end}}
       </div>
-      <div class="rationale">{{if .RoutingRationale}}{{.RoutingRationale}}{{else}}(no rationale captured){{end}}</div>
+      {{/* A classifier call's rationale is its verdict, so it stays here; a
+      client turn's rationale is a routing reason and lives in the routing
+      card, not twice. */}}
+      {{if .Inspector.IsClassifier}}<div class="rationale">{{if .RoutingRationale}}{{.RoutingRationale}}{{else}}(no rationale captured){{end}}</div>{{end}}
     </div>
   </div>
   {{end}}
 
-  {{/* The section leads with the short result (model · effort sent, plus ↯
-  when a rule's set: changed the reasoning); the long text — routing
-  rationale and the reasoning note — sits in a hover/tap card on that line
-  instead of crowding the grid. */}}
+  {{/* Routing & model (#112): requested → why → served → reasoning, read
+  top to bottom, with every reason on screen rather than behind a hover. The
+  hops come from buildRouteView; reasoning reads the row's own #88 fields. */}}
+  {{with .Inspector.Route}}
   <div class="f-section route-section">
     <div class="label">routing &amp; model</div>
-    {{$rationale := and .RoutingRationale (not .Inspector.ShowSignals)}}
-    <div class="route-line{{if or $rationale .ReasoningNote}} hc{{end}}"{{if or $rationale .ReasoningNote}} tabindex="0"{{end}}>
-      <span class="route-model">{{.Model}}</span>{{if .ReasoningNote}}{{if .SentEffort}} · {{.SentEffort}}{{end}}{{else if .ClientEffort}} · {{.ClientEffort}}{{end}}{{if .ReasoningShaped}} <span class="shaped-glyph" aria-label="reasoning changed by a rule">↯</span>{{end}}{{if or $rationale .ReasoningNote}} <span class="route-more">details</span>{{end}}
-      {{if or $rationale .ReasoningNote}}
-      <div class="hc-body" role="tooltip">
-        {{if $rationale}}<div class="hc-k">routing rationale</div><div class="hc-v">{{.RoutingRationale}}</div>{{end}}
-        {{if .ReasoningNote}}<div class="hc-k">reasoning changed</div><div class="hc-v changed">{{.ReasoningNote}}</div>{{end}}
-      </div>
+    <div class="route">
+      {{if not .Internal}}
+      <span class="k">requested</span>
+      <span class="v">{{if .Requested}}{{.Requested}}<span class="sub">alias</span>{{else}}<span class="lit">{{$.Model}}</span><span class="sub">literal model</span>{{end}}</span>
       {{end}}
-    </div>
-    <div class="meta-grid">
-      <div class="kv"><span class="k">alias requested</span><span class="v">{{if .AliasUsed}}{{.AliasUsed}}{{else}}(literal model){{end}}</span></div>
-      <div class="kv"><span class="k">model served</span><span class="v">{{.Model}}</span></div>
-      <div class="kv"><span class="k">actual model (upstream-reported)</span><span class="v{{if and .ActualModel (ne .ActualModel .Model)}} changed{{end}}">{{if .ActualModel}}{{.ActualModel}}{{else}}same as served{{end}}</span></div>
-      <div class="kv"><span class="k">provider</span><span class="v">{{.Provider}}</span></div>
-      {{/* The client's requested reasoning effort is a request FACT, shown
-      here beside model/provider/alias — never in the classifier-verdict
-      `axes` span above, which is classification output only (#79). It took
-      the slot config epoch vacated in the header. */}}
-      <div class="kv"><span class="k">client effort</span><span class="v">{{if .ClientEffort}}{{.ClientEffort}}{{else}}(not requested){{end}}</span></div>
-      {{if .ClientThinking}}<div class="kv"><span class="k">client thinking</span><span class="v">{{.ClientThinking}}</span></div>{{end}}
-      {{/* What the upstream was actually asked for (#88). Marked as changed
-      only when Arbiter altered it; the note saying what and why is in the
-      route-line card above, so a mapped or dropped reasoning field is never
-      silent. */}}
-      {{if .ReasoningNote}}
-      <div class="kv"><span class="k">sent upstream</span><span class="v changed">effort {{if .SentEffort}}{{.SentEffort}}{{else}}(none){{end}} · thinking {{if .SentThinking}}{{.SentThinking}}{{else}}(none){{end}}</span></div>
+      {{range .Hops}}
+      <div class="hop{{if .Failed}} failed{{end}}"><span class="badge {{.Kind}}">{{.Kind}}</span><span class="why">{{.Text}}</span></div>
+      {{else}}
+      <div class="hop"><span class="why none">(no routing reason recorded)</span></div>
+      {{end}}
+      <span class="k">served</span>
+      <span class="v">{{.Served}}{{if .Actual}}<span class="sub">upstream reported <span class="changed">{{.Actual}}</span></span>{{end}}</span>
+      {{/* Reasoning is a request fact (#79), never a classifier axis. When
+      Arbiter changed what went upstream (#88) the row shows client → sent,
+      with the note saying what and why inline; otherwise just what the
+      client asked for. No row when the client asked for nothing. */}}
+      {{if $.ReasoningNote}}
+      <div class="sep"></div>
+      <span class="k">reasoning</span>
+      <span class="v">client {{if $.ClientEffort}}effort {{$.ClientEffort}}{{end}}{{if and $.ClientEffort $.ClientThinking}} · {{end}}{{if $.ClientThinking}}thinking {{$.ClientThinking}}{{end}}{{if not (or $.ClientEffort $.ClientThinking)}}(none){{end}} → sent <span class="changed">effort {{if $.SentEffort}}{{$.SentEffort}}{{else}}(none){{end}} · thinking {{if $.SentThinking}}{{$.SentThinking}}{{else}}(none){{end}}</span>{{if $.ReasoningShaped}} <span class="shaped-glyph" aria-label="reasoning changed by a rule">↯</span>{{end}}<span class="note">{{$.ReasoningNote}}</span></span>
+      {{else if or $.ClientEffort $.ClientThinking}}
+      <div class="sep"></div>
+      <span class="k">reasoning</span>
+      <span class="v">{{if $.ClientEffort}}effort {{$.ClientEffort}}{{end}}{{if and $.ClientEffort $.ClientThinking}} · {{end}}{{if $.ClientThinking}}thinking {{$.ClientThinking}}{{end}}<span class="sub">as requested</span></span>
       {{end}}
     </div>
   </div>
+  {{end}}
 
   {{/* One request's own SSE reply (#117). A stream never spans requests:
       the next turn is a new request with a new stream, which is why each

@@ -91,12 +91,17 @@ conversation starts. */}}
 {{/* transcript-entry is one turn in the list: its row, plus a nested row for
 each internal call it spawned (a classifier call today). A child is
 selectable in its own right — it has its own inspector — so the nested row is
-a button, not a label. */}}
+a button, not a label.
+
+The left gutter is a git-graph (.graph): the server renders only the status
+dot, and transcript.js assigns each thread a lane over the loaded turns and
+draws the lines around it — lanes depend on which windows are loaded and
+which entries the filters hide, so they cannot be fixed at render time. The
+turn number lives on the gutter's tooltip and in the inspector heading. */}}
 {{define "transcript-entry"}}
 <div class="entry{{if .RequestKind}} sub-entry{{end}}" data-thread="{{.ThreadKey}}" data-search="{{.Badge}} {{.Summary}} {{.UserPreview}} {{.Provider}} {{.Model}} {{.Error}}">
   <div class="row{{if eq .Dot "err"}} error-row{{else if eq .Dot "warn"}} warn-row{{end}}{{if .RequestKind}} internal{{end}}" data-id="{{.ID}}" data-seq="{{.Seq}}" tabindex="0" role="button">
-    <span class="seq">#{{.Seq}}</span>
-    <span class="dot {{.Dot}}"></span>
+    <span class="graph" title="#{{.Seq}}"><span class="dot {{.Dot}}"></span></span>
     <span class="main">
       {{if .UserPreview}}<span class="u-preview">» {{.UserPreview}}</span>{{end}}
       <span class="badge-line">{{if .RequestKind}}<span class="badge kind">{{.RequestKind}}</span>{{else}}<span class="badge">{{.Badge}}</span>{{end}}{{if .ReasoningShaped}} <span class="hc shaped-glyph" tabindex="0" aria-label="reasoning changed by a rule">↯<span class="hc-body" role="tooltip"><span class="hc-k">reasoning changed</span>{{.ReasoningNote}}</span></span>{{end}}</span><span class="summary">{{if .SummaryIsReply}}<span class="dir-in" aria-label="received">« </span>{{end}}{{.Summary}}</span>
@@ -107,7 +112,7 @@ a button, not a label. */}}
   <div class="children">
     {{range .Children}}
     <div class="child-row" data-id="{{.ID}}" tabindex="0" role="button">
-      <span class="dot"></span>
+      <span class="graph"><span class="dot"></span></span>
       <span class="summary"><span class="badge">{{if .RequestKind}}{{.RequestKind}}{{else}}{{.Kind}}{{end}}</span> {{.Summary}}</span>
       <span class="side">{{dur .LatencyMs}}</span>
     </div>

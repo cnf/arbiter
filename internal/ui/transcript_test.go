@@ -65,6 +65,9 @@ func TestTranscriptRendersTurnsWithNestedInternalCalls(t *testing.T) {
 	for _, want := range []string{
 		// Numbering is the page's own (its conversation order), not the store's.
 		"#1", "#2", "#3",
+		// The number rides on the git-graph gutter's tooltip, not as a
+		// column of its own.
+		`class="graph" title="#1"`,
 		// The user message reaches the list as a preview and the inspector
 		// as a rendered body.
 		"list the files in the repo",
@@ -315,7 +318,7 @@ func TestTranscriptJumpResolvesTurnToItsPage(t *testing.T) {
 	if !strings.Contains(body, "TRANSCRIPT_SELECTED = ") {
 		t.Errorf("the jump did not hand the page a turn to open on:\n%s", body)
 	}
-	if strings.Contains(body, "#1<") {
+	if strings.Contains(body, `data-seq="1"`) {
 		t.Errorf("the jump rendered an earlier page than the one turn 5 falls on:\n%s", body)
 	}
 
@@ -356,10 +359,10 @@ func TestTranscriptJumpCentersTheWindow(t *testing.T) {
 	// 10 near its middle and offers a "load older" control, since offset 7
 	// is not the start of the conversation.
 	body := serve(t, h, "GET", "/admin/ui/session?key="+key+"&limit=4&seq=10", false).Body.String()
-	if !strings.Contains(body, "#8<") {
+	if !strings.Contains(body, `data-seq="8"`) {
 		t.Errorf("a centered jump to turn 10 (window 4) should include turn 8, the window's start:\n%s", body)
 	}
-	if !strings.Contains(body, "#10<") {
+	if !strings.Contains(body, `data-seq="10"`) {
 		t.Errorf("a centered jump to turn 10 did not land on a window containing it:\n%s", body)
 	}
 	if !strings.Contains(body, `id="older-row"`) {
@@ -370,7 +373,7 @@ func TestTranscriptJumpCentersTheWindow(t *testing.T) {
 	// negative offset, and offers no "load older" control since there is
 	// nothing before turn 1.
 	early := serve(t, h, "GET", "/admin/ui/session?key="+key+"&limit=4&seq=2", false).Body.String()
-	if !strings.Contains(early, "#1<") {
+	if !strings.Contains(early, `data-seq="1"`) {
 		t.Errorf("a jump near the start should still include turn 1:\n%s", early)
 	}
 	if strings.Contains(early, `id="older-row"`) {
@@ -422,7 +425,7 @@ func TestTranscriptLoadOlderPrependsWithInspectors(t *testing.T) {
 	// A reader sitting at offset 4 (having jumped or scrolled there) asks
 	// for what came before.
 	frag := serve(t, h, "GET", "/admin/ui/session?key="+key+"&limit=2&before=4", true).Body.String()
-	if !strings.Contains(frag, "#3<") || !strings.Contains(frag, "#4<") {
+	if !strings.Contains(frag, `data-seq="3"`) || !strings.Contains(frag, `data-seq="4"`) {
 		t.Errorf("load-older did not return the window immediately before position 4:\n%s", frag)
 	}
 	if !strings.Contains(frag, `class="inspector"`) {

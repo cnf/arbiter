@@ -589,4 +589,124 @@
   list.addEventListener("htmx:afterSwap", function () {
     if (followBox && followBox.checked) scrollToEnd();
   });
+
+  /* ---- the git-graph gutter ----
+   * Each thread (data-thread; "" is the main thread) gets a lane spanning its
+   * first to last visible entry. Main is laid out first, so it takes lane 0
+   * whenever it is present; child threads take the lowest lane free at their
+   * first entry, so a lane is reused once its thread has ended. A child
+   * thread curves off the main lane at its first entry; a turn's own internal
+   * calls (.child-row, classifier today) curve off its node's lane.
+   * Computed over the visible entries only, so it is redrawn after every
+   * filter change and every swap — the server renders just the status dot. */
+  var LANE_W = 16;
+  var DOT = 10, KID_DOT = 8; // must match the .graph .dot sizes in app.css
+  function laneX(l) { return l * LANE_W + LANE_W / 2; }
+  /* gCurve draws a smooth branch-off as an SVG cubic from (x0, top) to
+   * (x1, middle). The y axis is 0..100 of the row, stretched to its real
+   * height (preserveAspectRatio=none, non-scaling stroke keeps the line
+   * 2px); x is real pixels, so the viewBox is the gutter's own width.
+   * endFlat bends the curve into the target horizontally (a classifier
+   * tick reaching its dot) instead of vertically (a thread joining its
+   * lane at the node). */
+  var SVG = "http://www.w3.org/2000/svg";
+  function gCurve(graph, x0, x1, endFlat) {
+    var w = graph.getBoundingClientRect().width || 1;
+    var svg = document.createElementNS(SVG, "svg");
+    svg.setAttribute("class", "g g-curve");
+    svg.setAttribute("viewBox", "0 0 " + w + " 100");
+    svg.setAttribute("preserveAspectRatio", "none");
+    var d = endFlat
+      ? "M" + x0 + ",0 C" + x0 + ",50 " + x0 + ",50 " + x1 + ",50"
+      : "M" + x0 + ",0 C" + x0 + ",50 " + x1 + ",0 " + x1 + ",50";
+    var path = document.createElementNS(SVG, "path");
+    path.setAttribute("d", d);
+    path.setAttribute("vector-effect", "non-scaling-stroke");
+    svg.appendChild(path);
+    graph.appendChild(svg);
+  }
+  function gEl(graph, cls, css) {
+    var s = document.createElement("span");
+    s.className = "g " + cls;
+    for (var k in css) s.style[k] = css[k];
+    graph.appendChild(s);
+  }
+  function gLine(graph, l, top, bottom) {
+    // A line that continues runs 1px past the row, over the entry's border.
+    gEl(graph, "g-line", { left: (laneX(l) - 1) + "px", top: top, bottom: bottom === "0" ? "-1px" : bottom });
+  }
+  function clearGraph(graph) {
+    var old = graph.querySelectorAll(".g");
+    for (var k = 0; k < old.length; k++) old[k].remove();
+  }
+  function drawGraph() {
+    var all = list.querySelectorAll(".entry");
+    var entries = [];
+    for (var a = 0; a < all.length; a++) if (!all[a].hidden) entries.push(all[a]);
+
+    var span = {}, keys = [];
+    entries.forEach(function (e, i) {
+      var key = e.getAttribute("data-thread") || "";
+      if (!(key in span)) { span[key] = { start: i, end: i }; keys.push(key); } else span[key].end = i;
+    });
+    keys.sort(function (x, y) {
+      if (x === "") return -1;
+      if (y === "") return 1;
+      return span[x].start - span[y].start;
+    });
+    var laneEnd = [];
+    keys.forEach(function (key) {
+      var s = span[key], l = 0;
+      while (l < laneEnd.length && laneEnd[l] >= s.start) l++;
+      laneEnd[l] = s.end;
+      s.lane = l;
+    });
+    var lanes = Math.max(laneEnd.length, 1);
+    listPane.style.setProperty("--graph-w", (lanes * LANE_W + 8) + "px");
+
+    var main = span[""];
+    entries.forEach(function (e, i) {
+      var own = span[e.getAttribute("data-thread") || ""];
+      var kids = e.querySelectorAll(".child-row .graph");
+      var graph = e.querySelector(".row .graph");
+      if (!graph) return;
+      clearGraph(graph);
+      // Lanes passing through this row (any thread other than this row's).
+      keys.forEach(function (key) {
+        var s = span[key];
+        if (s === own || s.start > i || s.end < i) return;
+        if (s.start < i || s.end > i) gLine(graph, s.lane, s.start < i ? "0" : "50%", s.end > i ? "0" : "50%");
+      });
+      // This row's own lane: in from above if the thread began earlier, out
+      // below if it continues or the turn has internal calls hanging off it.
+      if (own.start < i) gLine(graph, own.lane, "0", "50%");
+      if (own.end > i || kids.length) gLine(graph, own.lane, "50%", "0");
+      // A child thread's first entry curves off the main lane into its node.
+      if (own.start === i && own !== main && main && main.start < i && main.end > i && main.lane < own.lane) {
+        gCurve(graph, laneX(main.lane), laneX(own.lane), false);
+      }
+      var dot = graph.querySelector(".dot");
+      if (dot) dot.style.left = (laneX(own.lane) - DOT / 2) + "px";
+
+      for (var c = 0; c < kids.length; c++) {
+        var kg = kids[c];
+        clearGraph(kg);
+        keys.forEach(function (key) {
+          var s = span[key];
+          if (s !== own && s.start <= i && s.end > i) gLine(kg, s.lane, "0", "0");
+        });
+        var last = c === kids.length - 1;
+        // The lane carries on below only if something on it follows.
+        if (own.end > i || !last) gLine(kg, own.lane, "0", "0");
+        var kx = laneX(own.lane) + LANE_W * 0.75;
+        gCurve(kg, laneX(own.lane), kx - KID_DOT / 2, true);
+        var kd = kg.querySelector(".dot");
+        if (kd) kd.style.left = (kx - KID_DOT / 2) + "px";
+      }
+    });
+  }
+  drawGraph();
+  if (filter) filter.addEventListener("input", drawGraph);
+  if (threadFilter) threadFilter.addEventListener("change", drawGraph);
+  document.addEventListener("htmx:afterSettle", drawGraph);
 })();

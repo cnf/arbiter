@@ -400,6 +400,7 @@ func (pr *PolicyRouter) routeFor(rule PolicyRule, req *types.NormalizedRequest, 
 		Model:     model,
 		Config:    cfg,
 		Rationale: fmt.Sprintf("policy router %q: %s -> provider %q", pr.name, rule.When, rule.Provider),
+		Source:    "rule",
 	}, nil
 }
 
@@ -431,6 +432,7 @@ func (pr *PolicyRouter) routeViaAlias(rule PolicyRule, req *types.NormalizedRequ
 		Model:     model,
 		Config:    cfg,
 		Rationale: fmt.Sprintf("policy router %q: %s -> alias %q -> %s/%s", pr.name, rule.When, rule.Target, provider, model),
+		Source:    "rule",
 	}
 	route.Fallbacks = pr.resolver.GroupFallbacks(rule.Target, AliasMember{Provider: provider, Model: model})
 	return route, nil

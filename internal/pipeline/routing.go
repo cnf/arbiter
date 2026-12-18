@@ -38,6 +38,8 @@ func (p *Pipeline) resolveRoute(ctx context.Context, req *types.NormalizedReques
 						Model:     model,
 						Config:    cfg,
 						Rationale: "session affinity pin",
+						Source:    "pin",
+						PinOrigin: pin.Origin,
 						// The hit skips the router, so the shaping decided
 						// on the first turn comes from the pin (#88).
 						Shaping: pin.Shaping,
@@ -225,6 +227,7 @@ func (p *Pipeline) literalModelRoute(model string) (types.Route, bool) {
 		Model:     model,
 		Config:    cfg,
 		Rationale: fmt.Sprintf("explicit model %q -> provider %q", model, name),
+		Source:    "explicit",
 		// The one place this is set: the client named a concrete model, so a
 		// rate-limited provider must surface rather than be substituted.
 		ExplicitModel: true,
@@ -260,6 +263,7 @@ func (p *Pipeline) aliasRoute(name string) (types.Route, bool) {
 		Model:     model,
 		Config:    cfg,
 		Rationale: fmt.Sprintf("client requested alias %q -> %s/%s", name, provider, model),
+		Source:    "alias",
 	}
 	route.Fallbacks = p.aliasResolver.GroupFallbacks(name, router.AliasMember{Provider: provider, Model: model})
 	return route, true

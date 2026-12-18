@@ -267,6 +267,8 @@ func (p *Pipeline) executeStream(ctx context.Context, traceID string, route type
 			Model:                route.Model,
 			AliasUsed:            p.aliasName(req.Model),
 			RoutingRationale:     route.Rationale,
+			RouteSource:          route.Source,
+			PinOriginJSON:        encodeOrigin(route.PinOrigin),
 			Domain:               sig.Domain,
 			RequestKind:          sig.RequestKind,
 			Difficulty:           sig.Difficulty,
@@ -287,7 +289,7 @@ func (p *Pipeline) executeStream(ctx context.Context, traceID string, route type
 		return nil, err
 	}
 	if hasKey && p.pins(sig.RequestKind) {
-		p.affinity.pinShaped(ctx, sessionKey, promptHash, req.Model, sig.RequestKind, req.Shaping, served.Provider, served.Model, p.cacheTTLFor(served.Provider))
+		p.affinity.pinShaped(ctx, sessionKey, promptHash, req.Model, sig.RequestKind, req.Shaping, pinOriginFor(traceID, served), served.Provider, served.Model, p.cacheTTLFor(served.Provider))
 	}
 
 	// Forward upstream events, stamping each with the trace ID — the
@@ -432,6 +434,8 @@ func (p *Pipeline) executeStream(ctx context.Context, traceID string, route type
 			ActualModel:      actualModel,
 			AliasUsed:        p.aliasName(req.Model),
 			RoutingRationale: served.Rationale,
+			RouteSource:      served.Source,
+			PinOriginJSON:    encodeOrigin(served.PinOrigin),
 			Domain:           sig.Domain,
 			RequestKind:      sig.RequestKind,
 			Difficulty:       sig.Difficulty,

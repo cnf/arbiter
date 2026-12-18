@@ -506,6 +506,7 @@ func (p *Pipeline) fallbackRoutes(failed types.Route, req *types.NormalizedReque
 			Model:     model,
 			Config:    cfg,
 			Rationale: fmt.Sprintf("fallback after provider %q failed (%s)", failed.Provider, failed.Rationale),
+			Source:    "fallback",
 		})
 	}
 	return routes

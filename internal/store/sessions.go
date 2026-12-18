@@ -330,6 +330,27 @@ WHERE r2.session_key = ? AND r2.kind = 'client'
 	return key, n, true, nil
 }
 
+// ClientTurnForTrace finds the client row a trace id names within a session,
+// and its turn number — what a pin hit's origin (#112) links to. ok=false when
+// the session holds no client row for that trace (aged out, or recorded under
+// another session).
+func (r *Reader) ClientTurnForTrace(ctx context.Context, key, traceID string) (id int64, turn int, ok bool, err error) {
+	if key == "" || traceID == "" {
+		return 0, 0, false, nil
+	}
+	err = r.db.QueryRowContext(ctx,
+		`SELECT id FROM requests WHERE session_key = ? AND kind = 'client' AND trace_id = ? ORDER BY id LIMIT 1`,
+		key, traceID).Scan(&id)
+	if err == sql.ErrNoRows {
+		return 0, 0, false, nil
+	}
+	if err != nil {
+		return 0, 0, false, fmt.Errorf("client turn for trace: %w", err)
+	}
+	_, turn, ok, err = r.SessionTurnForRequest(ctx, id)
+	return id, turn, ok, err
+}
+
 // SessionThread is one child thread of a session (a title call family, one
 // subagent run): its key, its request kind, and how many turns it holds.
 type SessionThread struct {

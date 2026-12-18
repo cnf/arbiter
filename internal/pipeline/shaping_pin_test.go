@@ -44,7 +44,7 @@ func TestPinShapingSurvivesRebuild(t *testing.T) {
 		Effort:   types.ShapeKnob{Set: true, Value: "low", Rule: "r0"},
 		Thinking: types.ShapeKnob{Set: true, Rule: "r1"}, // clear
 	}
-	newAffinityStore(pinner).pinShaped(ctx, "s", "ph", "auto", "", want, "primary", "m", time.Hour)
+	newAffinityStore(pinner).pinShaped(ctx, "s", "ph", "auto", "", want, nil, "primary", "m", time.Hour)
 
 	pin, ok := newAffinityStore(pinner).getPin(ctx, "s", "ph", "auto")
 	if !ok {

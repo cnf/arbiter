@@ -327,3 +327,30 @@ func TestPinShapingRoundTrip(t *testing.T) {
 		}
 	}
 }
+
+// #112: the pin's origin round-trips through SQLite like its shaping, and a
+// pin without one loads back as "".
+func TestPinOriginRoundTrip(t *testing.T) {
+	r, db := newTestReader(t)
+	ctx := context.Background()
+	w := &SQLiteWriter{db: db}
+	exp := time.Now().Add(time.Hour).UTC()
+	const origin = `{"trace_id":"t1","source":"rule"}`
+	if err := w.SavePin(ctx, AffinityPin{SessionKey: "s", PromptHash: "a", RequestedModel: "auto",
+		OriginJSON: origin, Provider: "p", Model: "m", ExpiresAt: exp}); err != nil {
+		t.Fatalf("SavePin: %v", err)
+	}
+	if err := w.SavePin(ctx, AffinityPin{SessionKey: "s", PromptHash: "b", RequestedModel: "auto",
+		Provider: "p", Model: "m", ExpiresAt: exp}); err != nil {
+		t.Fatalf("SavePin: %v", err)
+	}
+	for ph, want := range map[string]string{"a": origin, "b": ""} {
+		got, ok, err := r.LoadPin(ctx, "s", ph)
+		if err != nil || !ok {
+			t.Fatalf("LoadPin(%s) = %v, %v", ph, ok, err)
+		}
+		if got.OriginJSON != want {
+			t.Errorf("pin %s origin = %q, want %q", ph, got.OriginJSON, want)
+		}
+	}
+}

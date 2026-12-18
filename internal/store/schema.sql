@@ -72,7 +72,9 @@ CREATE TABLE IF NOT EXISTS requests (
     billing               TEXT,                -- how the provider was paid for when this was served (#89): 'metered' or 'subscription'. cost_usd is the list price; on 'subscription' it is virtual and real cost is 0. NULL = never reached an upstream (or recorded before #89: treated as metered)
     stop_reason           TEXT,                -- normalized upstream completion reason; NULL when absent or no terminal reason arrived
     reasoning_shaped      INTEGER,             -- 1 when an operator rule's set: made the reasoning_note change; NULL = only a wire-format mapping, or no change
-    reply_headers_json    TEXT                 -- JSON object of the upstream reply headers (#117), credentials redacted; NULL = no upstream reply
+    reply_headers_json    TEXT,                -- JSON object of the upstream reply headers (#117), credentials redacted; NULL = no upstream reply
+    route_source          TEXT,                -- what decided the route (#112): explicit | alias | pin | rule | router | fallback. NULL = recorded before the field, or an internal call
+    pin_origin_json       TEXT                 -- on a pin hit, the turn that recorded the pin and why it routed there (#112): {"trace_id","source","rationale"}. NULL = not a pin hit, or the pin predates origins
 );
 
 CREATE INDEX IF NOT EXISTS idx_requests_trace ON requests(trace_id);
@@ -279,6 +281,7 @@ CREATE TABLE IF NOT EXISTS affinity_pins (
     expires_at      TIMESTAMP NOT NULL,
     request_kind    TEXT,                -- the family's request kind, restored on a pin hit (which skips classification)
     shaping_json    TEXT,                -- the reasoning shaping decided on the first turn (#88), frozen for the pin's life. NULL = none
+    origin_json     TEXT,                -- the turn that recorded the pin and why it routed there (#112): {"trace_id","source","rationale"}. NULL = recorded before origins were kept
     PRIMARY KEY (session_key, prompt_hash)
 );
 -- Feeds the expiry sweep, which deletes pins whose deadline has passed.

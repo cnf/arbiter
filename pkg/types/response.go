@@ -135,12 +135,35 @@ type ProviderConfig struct {
 	Billing string
 }
 
+// PinOrigin is the turn that recorded a session affinity pin, and why that
+// turn went where it did. A pin hit's own rationale only says "session
+// affinity pin"; this is what lets the UI say which turn and which rule.
+type PinOrigin struct {
+	TraceID   string `json:"trace_id"`
+	Source    string `json:"source,omitempty"`
+	Rationale string `json:"rationale,omitempty"`
+}
+
 // Route is the routing decision: which provider/model handles this request.
 type Route struct {
 	Provider  string
 	Model     string
 	Config    ProviderConfig
 	Rationale string // one-line explanation, always populated
+
+	// Source is what decided this route, as one stable word the UI can badge
+	// without parsing Rationale (#112): "explicit" (the client named a
+	// declared model), "alias" (a client-named pinned/group alias), "pin"
+	// (session affinity), "rule" (a policy router rule), "router" (a simple
+	// router's default), "fallback" (a candidate tried after another failed).
+	// Empty on a route built before the field existed or by a caller that
+	// does not route (dry run).
+	Source string
+
+	// PinOrigin is how the conversation came to be pinned, set on a pin hit
+	// from the pin itself: the route of the turn that recorded the pin. Nil
+	// on every other route, and on a pin recorded before origins were kept.
+	PinOrigin *PinOrigin
 
 	// Fallbacks are extra candidate routes to try, in order, if this one
 	// fails retriably — populated when the route came from a group alias, so

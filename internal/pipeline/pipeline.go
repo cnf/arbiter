@@ -68,6 +68,7 @@ type AffinityPinRecord struct {
 	RequestedModel string
 	RequestKind    string
 	ShapingJSON    string // see affinityPin.Shaping; "" = none
+	OriginJSON     string // see affinityPin.Origin; "" = none
 	Provider       string
 	Model          string
 	ExpiresAt      time.Time

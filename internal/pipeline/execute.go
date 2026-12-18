@@ -168,6 +168,8 @@ func (p *Pipeline) Execute(ctx context.Context, payload []byte, format string, t
 			Model:                route.Model,
 			AliasUsed:            p.aliasName(req.Model),
 			RoutingRationale:     route.Rationale,
+			RouteSource:          route.Source,
+			PinOriginJSON:        encodeOrigin(route.PinOrigin),
 			Domain:               sig.Domain,
 			RequestKind:          sig.RequestKind,
 			Difficulty:           sig.Difficulty,
@@ -187,7 +189,7 @@ func (p *Pipeline) Execute(ctx context.Context, payload []byte, format string, t
 		return nil, err
 	}
 	if hasKey && p.pins(sig.RequestKind) {
-		p.affinity.pinShaped(ctx, sessionKey, promptHash, req.Model, sig.RequestKind, req.Shaping, served.Provider, served.Model, p.cacheTTLFor(served.Provider))
+		p.affinity.pinShaped(ctx, sessionKey, promptHash, req.Model, sig.RequestKind, req.Shaping, pinOriginFor(traceID, served), served.Provider, served.Model, p.cacheTTLFor(served.Provider))
 	}
 	// Captured before any post-guardrail can touch resp: this is what the
 	// upstream itself reported, which is what a meta-router alias (e.g.
@@ -238,6 +240,8 @@ func (p *Pipeline) Execute(ctx context.Context, payload []byte, format string, t
 		ActualModel:          actualModel,
 		AliasUsed:            p.aliasName(req.Model),
 		RoutingRationale:     served.Rationale,
+		RouteSource:          served.Source,
+		PinOriginJSON:        encodeOrigin(served.PinOrigin),
 		Domain:               sig.Domain,
 		RequestKind:          sig.RequestKind,
 		Difficulty:           sig.Difficulty,

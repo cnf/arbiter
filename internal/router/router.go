@@ -146,6 +146,7 @@ func (sr *SimpleRouter) Route(ctx context.Context, req *types.NormalizedRequest,
 		Model:     model,
 		Config:    cfg,
 		Rationale: rationale,
+		Source:    "router",
 	}
 	return route, nil
 }

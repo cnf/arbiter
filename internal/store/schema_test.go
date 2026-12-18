@@ -311,6 +311,16 @@ func TestMigrationAddsRequestKindToAnExistingTable(t *testing.T) {
 	if workloadColumns != 1 {
 		t.Fatal("workload column missing after migrating an existing requests table")
 	}
+	// #112's two columns ride the same pass.
+	for _, col := range []string{"route_source", "pin_origin_json"} {
+		var n int
+		if err := r.db.QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info('requests') WHERE name = ?`, col).Scan(&n); err != nil {
+			t.Fatalf("check %s migration: %v", col, err)
+		}
+		if n != 1 {
+			t.Fatalf("%s column missing after migrating an existing requests table", col)
+		}
+	}
 }
 
 // TestMigrationRenamesEffortToDifficulty is the upgrade path for #79: the
@@ -961,5 +971,57 @@ func TestTTFTRoundTrips(t *testing.T) {
 		if err != nil || !ok || d.TTFTMs != want {
 			t.Errorf("%s detail ttft = %d (%v, %v), want %d", row.TraceID, d.TTFTMs, ok, err, want)
 		}
+	}
+}
+
+// #112: route_source and pin_origin_json are written and read back through
+// every projection that shares requestRowColumns — the list, the detail
+// lookup and the discovery drill-down's CTE — and a row without them reads
+// back empty.
+func TestRouteSourceColumnsRoundTrip(t *testing.T) {
+	w, r := captureFixture(t)
+	ctx := context.Background()
+	const origin = `{"trace_id":"t1","source":"rule","rationale":"policy router"}`
+	const body = "a shared block long enough to be captured and drilled into"
+	block := func() *CapturedContent {
+		return &CapturedContent{Request: []Block{textBlock("user", 0, 0, body)}}
+	}
+	w.Record(Event{TraceID: "pinned", SessionKey: "s1", Format: "openai", Provider: "p", Model: "m", StatusCode: 200,
+		RouteSource: "pin", PinOriginJSON: origin, Content: block()})
+	w.Record(Event{TraceID: "plain", SessionKey: "s2", Format: "openai", Provider: "p", Model: "m", StatusCode: 200,
+		Content: block()})
+	if err := w.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	want := map[string][2]string{"pinned": {"pin", origin}, "plain": {"", ""}}
+	check := func(where string, got RequestRow) {
+		t.Helper()
+		if w := want[got.TraceID]; got.RouteSource != w[0] || got.PinOriginJSON != w[1] {
+			t.Errorf("%s %s: source %q origin %q, want %q %q", where, got.TraceID, got.RouteSource, got.PinOriginJSON, w[0], w[1])
+		}
+	}
+
+	rows, err := r.ListRequests(ctx, RequestFilter{})
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("ListRequests = %d rows, %v", len(rows), err)
+	}
+	for _, row := range rows {
+		check("list", row)
+		d, ok, err := r.GetRequest(ctx, row.ID)
+		if err != nil || !ok {
+			t.Fatalf("GetRequest: %v %v", ok, err)
+		}
+		check("detail", d.RequestRow)
+	}
+	repeated, err := r.RepeatedContent(ctx, WindowFrom(time.Hour), 2, 0, 50)
+	if err != nil || len(repeated) != 1 {
+		t.Fatalf("RepeatedContent = %+v, %v", repeated, err)
+	}
+	drill, err := r.SessionsForContent(ctx, repeated[0].Hash, 50)
+	if err != nil || len(drill) != 2 {
+		t.Fatalf("SessionsForContent = %d rows, %v", len(drill), err)
+	}
+	for _, row := range drill {
+		check("discovery", row)
 	}
 }

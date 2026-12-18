@@ -24,8 +24,8 @@ trip (transcript.js moves the full text into the content modal). */}}
     <span class="chip">{{.Provider}}/{{.Model}}</span>
     {{if eq .StatusCode 499}}<span class="chip cancel">{{outcome .StatusCode .Error .ErrorOrigin}}</span>
     {{else if ge .StatusCode 400}}<span class="chip err">HTTP {{.StatusCode}}{{with outcome .StatusCode .Error .ErrorOrigin}} · {{.}}{{end}}</span>{{end}}
-    {{if eq .Kind "client"}}{{if .RequestKind}}<span class="chip kind">{{.RequestKind}}</span>{{end}}
-    {{else}}<span class="chip kind">{{.Kind}}</span>{{end}}
+    {{if eq .Kind "client"}}{{if .RequestKind}}<span class="chip kind k-{{.RequestKind}}">{{.RequestKind}}</span>{{end}}
+    {{else}}<span class="chip kind k-{{.Kind}}">{{.Kind}}</span>{{end}}
     {{if .Inspector.SystemPrompt.Present}}
     <button class="preamble-btn{{if .Inspector.SystemPrompt.Guardrailed}} touched{{end}}" type="button"
             data-preamble-trigger

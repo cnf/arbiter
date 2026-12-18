@@ -1049,13 +1049,12 @@ func TestTranscriptListBadgesInternalRequestKinds(t *testing.T) {
 		t.Errorf("an internal row lost its content summary:\n--- body ---\n%s", body)
 	}
 
-	// The inspector header's kind chip: the LABEL is the change (it names the
-	// internal call), and the class records the intent that it is a kind label
-	// rather than a warning. Its colour is a follow-up — see
-	// TestKindChipKeepsKindClassOnWarnColour for why it is still warn.
+	// The inspector header's kind chip names the internal call, and carries a
+	// per-kind class so it takes that kind's dot colour (see
+	// TestKindChipMatchesTranscriptDot).
 	for _, want := range []string{
-		`<span class="chip kind">title</span>`,
-		`<span class="chip kind">subagent</span>`,
+		`<span class="chip kind k-title">title</span>`,
+		`<span class="chip kind k-subagent">subagent</span>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("inspector header missing %q — the kind must be labelled for a client turn\n--- body ---\n%s", want, body)
@@ -1092,32 +1091,42 @@ func TestInternalRowsCarryNoColourYet(t *testing.T) {
 	}
 }
 
-// The kind chip's CLASS is what says "this is a kind label, not a warning".
-// Its colour is deliberately unchanged for now — it still resolves to the warn
-// token, which reads as a problem indicator on ordinary title/subagent traffic,
-// but repainting it means picking a palette token, and DESIGN.md's drift means
-// that choice has to be made with the rest of the colours, not ahead of it.
-// This pins the class so the intent is recorded; the colour is a follow-up.
-func TestKindChipKeepsKindClassOnWarnColour(t *testing.T) {
+// The kind chip is painted with the same token as that kind's dot in the
+// transcript list, so a kind reads the same in the list and the inspector
+// (it used to be warn amber here and teal/pink there). Pairs each chip rule
+// with the dot rule it must agree with, so changing one without the other
+// fails here.
+func TestKindChipMatchesTranscriptDot(t *testing.T) {
 	css, err := assets.ReadFile("static/app.css")
 	if err != nil {
 		t.Fatalf("read embedded CSS: %v", err)
 	}
 	sheet := string(css)
-
-	at := strings.Index(sheet, ".f-head .chip.kind {")
-	if at < 0 {
-		t.Fatal("the kind chip has no rule of its own")
+	rule := func(sel string) string {
+		at := strings.Index(sheet, sel+" {")
+		if at < 0 {
+			t.Fatalf("no rule for %s", sel)
+		}
+		return sheet[at : strings.Index(sheet[at:], "}")+at]
 	}
-	rule := sheet[at : strings.Index(sheet[at:], "}")+at]
-	// Unchanged on purpose. When the palette is settled, this assertion and
-	// the rule change together — that pairing is the reminder.
-	if !strings.Contains(rule, "var(--warn)") {
-		t.Errorf("the kind chip's colour changed outside the palette decision; it should still\n"+
-			"resolve to the old token until a colour is chosen deliberately, got:\n%s", rule)
+	token := regexp.MustCompile(`var\(--[a-z-]+\)`)
+	for _, p := range []struct{ chip, dot string }{
+		{".f-head .chip.kind.k-title", ".entry .row .dot.title"},
+		{".f-head .chip.kind.k-subagent", ".entry .row .dot.subagent"},
+		{".f-head .chip.kind.k-classifier", ".entry .child-row .dot"},
+	} {
+		want := token.FindString(rule(p.dot))
+		chip := rule(p.chip)
+		for _, prop := range []string{"border-color: " + want, "color: " + want} {
+			if !strings.Contains(chip, prop) {
+				t.Errorf("%s should use its dot's colour %s (%s), got:\n%s", p.chip, want, prop, chip)
+			}
+		}
 	}
-	if strings.Contains(sheet, ".f-head .chip.warn {") {
-		t.Error("the chip rule kept a .warn selector while the markup uses .kind — the class would not apply")
+	// The old shared amber rule must not come back: it would repaint every
+	// kind chip as a warning.
+	if strings.Contains(sheet, ".f-head .chip.kind {") {
+		t.Error("a generic .chip.kind colour rule is back; kind chips take their dot's colour per kind")
 	}
 }
 

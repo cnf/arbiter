@@ -961,7 +961,13 @@ tr.more-row > td { padding: 12px 1rem; text-align: center; }
 }
 .f-head .chip.err { border-color: var(--err); color: var(--err); }
 .f-head .chip.cancel { border-color: var(--border-strong); color: var(--text-dim); }
-.f-head .chip.kind { border-color: var(--warn); color: var(--warn); }
+/* Kind chip: the same colour as that kind's dot in the transcript list
+   (turnDot / .entry .row .dot.*, and the classifier child-row dot), so a kind
+   reads the same in both places. A kind with no dot colour of its own (an
+   alias-declared kind other than title/subagent) stays neutral. */
+.f-head .chip.kind.k-title { border-color: var(--kind-title); color: var(--kind-title); }
+.f-head .chip.kind.k-subagent { border-color: var(--kind-subagent); color: var(--kind-subagent); }
+.f-head .chip.kind.k-classifier { border-color: var(--purple); color: var(--purple); }
 /* Inspector header: title + time line on the left, identifier stack on the
    right, as two columns so the taller stack cannot push the time line down.
    flex-wrap lets the stack drop under them on narrow panes. */

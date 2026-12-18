@@ -1197,10 +1197,10 @@ func TestTranscriptListColumnIsResizable(t *testing.T) {
 	}
 }
 
-// Received text gets « beside it, mirroring » on sent text (#116) — but only
-// when the summary really is the reply. A turn with no reply content falls
-// back to its own user preview as summary, and a « there would label sent
-// text as received.
+// Received text gets a download glyph, mirroring the upload glyph on sent
+// text (#116) — but only when the summary really is the reply. A turn with
+// no reply content falls back to its own user preview as summary, and a
+// received glyph there would label sent text as received.
 func TestTranscriptListMarksReplyDirection(t *testing.T) {
 	now := time.Now().UTC()
 	key := "sess-dir"
@@ -1222,11 +1222,23 @@ func TestTranscriptListMarksReplyDirection(t *testing.T) {
 	h, _ := newSeededHandler(t, replied, userOnly)
 	body := serve(t, h, "GET", "/admin/ui/session?key="+key, false).Body.String()
 
-	chevron := `<span class="dir-in" aria-label="received">« </span>`
-	if !strings.Contains(body, chevron+"thinking about routing") {
-		t.Errorf("a reply summary lost its « marker:\n--- body ---\n%s", body)
+	chevron := `<svg class="dir-glyph dir-in" viewBox="0 0 24 24" role="img" aria-label="received">`
+	if !regexp.MustCompile(regexp.QuoteMeta(chevron) + `.*?</svg>thinking about routing`).MatchString(body) {
+		t.Errorf("a reply summary lost its received icon:\n--- body ---\n%s", body)
 	}
 	if n := strings.Count(body, chevron); n != 1 {
-		t.Errorf("got %d « markers, want 1: a user-only turn's summary is sent text, not a reply", n)
+		t.Errorf("got %d received icons, want 1: a user-only turn's summary is sent text, not a reply", n)
+	}
+	// Both turns introduced user text, so both previews carry the sent icon.
+	sent := `<svg class="dir-glyph dir-out" viewBox="0 0 24 24" role="img" aria-label="sent">`
+	if n := strings.Count(body, sent); n != 2 {
+		t.Errorf("got %d sent icons, want 2 (one per user preview):\n--- body ---\n%s", n, body)
+	}
+	// The icons are drawn, not typed: neither the old «/» chevrons nor the
+	// Nerd Font codepoints (which render as boxes without that font) remain.
+	for _, gone := range []string{"« ", "» ", "\U000F01DA", "\U000F0552", "&#xF01DA;", "&#xF0552;"} {
+		if strings.Contains(body, gone) {
+			t.Errorf("the list still renders %q as a direction marker", gone)
+		}
 	}
 }

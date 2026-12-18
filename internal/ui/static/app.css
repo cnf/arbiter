@@ -880,8 +880,17 @@ footer.appfoot .spacer {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%;
 }
 .entry .row .main .u-preview { color: var(--user-text); }
-/* « marks a summary that is the reply (#116), mirroring » on sent text.
- * Faint, so it reads as a direction cue, not as part of the text. */
+/* Direction icons (#116): inline SVGs (templates "icon-sent" /
+ * "icon-received" in transcriptList.html), adapted from Material Design
+ * Icons mdi-upload / mdi-download — the shapes Nerd Fonts ships at U+F0552 /
+ * U+F01DA — with the arrow thinned to a stroke so it stays crisp small.
+ * Sized in em so they stay slightly larger than the row text; they paint
+ * with currentColor, so the reply icon is faint (a direction cue) and the
+ * sent one keeps the user tint. */
+.entry .row .main .dir-glyph {
+  width: 1.15em; height: 1.15em; margin-right: 4px;
+  vertical-align: -0.2em; flex: none;
+}
 .entry .row .main .summary .dir-in { color: var(--text-faint); }
 .entry .row .main .badge { color: var(--text-faint); font-size: 12px; font-family: var(--fixed); }
 .entry .row .side { display: flex; gap: 8px; justify-content: flex-end; color: var(--text-faint); font-size: 12px; align-self: center; }

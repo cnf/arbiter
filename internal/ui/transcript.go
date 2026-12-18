@@ -118,7 +118,8 @@ type transcriptTurnView struct {
 
 	// SummaryIsReply is true when Summary describes what came back (the
 	// assistant's reasoning or tool calls) rather than echoing the user
-	// preview. The row marks it with « to mirror the » on sent text (#116);
+	// preview. The row marks it with a download glyph to mirror the upload
+	// glyph on sent text (#116);
 	// a user-only turn falls back to its own preview, and a chevron there
 	// would label sent text as received.
 	SummaryIsReply bool

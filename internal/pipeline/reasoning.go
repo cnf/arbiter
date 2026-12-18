@@ -37,6 +37,7 @@ func (p *Pipeline) stampReasoning(ev *store.Event, req *types.NormalizedRequest,
 func (p *Pipeline) recordClient(req *types.NormalizedRequest, provider string, ev store.Event) {
 	p.stampReasoning(&ev, req, provider)
 	ev.Billing = p.billingOf(provider)
+	ev.UserTurn = req.UserTurn
 	p.record(ev)
 }
 

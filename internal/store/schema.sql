@@ -74,7 +74,8 @@ CREATE TABLE IF NOT EXISTS requests (
     reasoning_shaped      INTEGER,             -- 1 when an operator rule's set: made the reasoning_note change; NULL = only a wire-format mapping, or no change
     reply_headers_json    TEXT,                -- JSON object of the upstream reply headers (#117), credentials redacted; NULL = no upstream reply
     route_source          TEXT,                -- what decided the route (#112): explicit | alias | pin | rule | router | fallback. NULL = recorded before the field, or an internal call
-    pin_origin_json       TEXT                 -- on a pin hit, the turn that recorded the pin and why it routed there (#112): {"trace_id","source","rationale"}. NULL = not a pin hit, or the pin predates origins
+    pin_origin_json       TEXT,                -- on a pin hit, the turn that recorded the pin and why it routed there (#112): {"trace_id","source","rationale"}. NULL = not a pin hit, or the pin predates origins
+    user_turn             INTEGER              -- which user turn of its conversation this request serves (#123): the count of user messages carrying no tool_result, as the client sent them. NULL = no user message, or recorded before #123
 );
 
 CREATE INDEX IF NOT EXISTS idx_requests_trace ON requests(trace_id);

@@ -404,7 +404,7 @@ The store records one row per *request*, but a conversation is the unit a client
 actually has, and the transcript is what makes the captured content readable.
 The index renders one *lane* per conversation — a header line (session id,
 counts, first-message preview, cost) above a full-width timeline of that
-session's requests, with collapsed streamed runs drawn as stack nodes. Clicking
+session's requests, with each user turn's requests collapsed into a stack node. Clicking
 a node opens a detail panel; the timeline compresses its own nodes
 (`laneTimeline.js`) so a 20-request session fits the lane width instead of
 scrolling sideways.
@@ -435,9 +435,16 @@ conversation.
 
 **The grouping rule survives the rebuild** and now lives in the lanes view.
 Rows are folded by `foldRequestLines` (`internal/ui/requests.go`): one line per
-distinct thing that happened, keyed on session plus routing facts (provider,
-model, alias, status, request kind), with **only streamed runs folding**. A
-non-streamed request never joins a line with another. Two consequences that are
+distinct thing that happened, keyed on session, **user turn** and routing facts
+(provider, model, alias, status, request kind). A user turn (#123) is one message
+the person typed plus every request that serves it: an agent loop of
+tool_use/tool_result round trips folds into one node, whether its requests
+streamed or not. Streaming is not in the key, because each request is its own
+stream (#117); the node reports "N requests · 1 turn (k streamed)" instead. The
+turn number is `requests.user_turn`, written at record time as the count of user
+messages without a tool_result block (`pipeline.UserTurn`). Rows recorded before
+it have no turn and render one node each (no backfill). A model switch or an
+error status inside a turn still splits the node. Two consequences that are
 deliberate rather than incidental: there is **no time window** (the gap between
 two turns is a tuning knob with no correct value, so identity binds a line, not
 proximity), and **a burst of one row per different session is not folded at
@@ -658,7 +665,7 @@ own escape hatch and went with that page; the group-placement logic in `live.js`
 is still there for the rebuild to reuse — note it targets `.reqrow` list rows,
 which the lanes view does not have, so #57 prices that reuse.)
 
-## Grouping: a run of streamed turns is one line
+## Grouping: the requests of one user turn are one line
 
 The folding rule is described under "Admin web UI" above, where it now lives
 (the lanes view). Kept here are the two data points that motivated it, since they

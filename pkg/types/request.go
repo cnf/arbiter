@@ -57,6 +57,12 @@ type NormalizedRequest struct {
 	// request kind is known; see pipeline.ThreadKey.
 	ThreadKey string
 
+	// UserTurn is which user turn of its conversation this request serves
+	// (#123): see pipeline.UserTurn. Set by the pipeline from the messages
+	// as the client sent them, before any pre-guardrail; 0 when the request
+	// carries no user message.
+	UserTurn int
+
 	// UpstreamSessionID is the X-Session-Id sent to a provider with
 	// send_session_id: the thread key for a child thread, the session key for
 	// the main thread, and empty for a request kind listed in

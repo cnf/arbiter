@@ -88,6 +88,48 @@ func ThreadKey(sessionKey, requestKind, promptHash string) string {
 	return sessionKey + "/" + requestKind + "/" + h
 }
 
+// UserTurn numbers the user turn a request serves within its conversation
+// (#123): the count of user messages that carry no tool_result block.
+//
+// A client re-sends the whole history every request, so this count is the
+// same on every request of one agent loop (user prompt → tool_use →
+// tool_result → … → end_turn) and grows by one when the person types the
+// next message. That makes it a grouping key the UI can fold on directly,
+// instead of streaming, which says nothing about turns: each request is its
+// own stream (#117).
+//
+// Counting rather than flagging "this request starts a turn" is deliberate.
+// A start flag needs the previous request to be on the page to tell where a
+// turn ends; a count is self-contained per row. A client that trims or
+// compacts its history lowers the count, and a retried request repeats it.
+// Both still group correctly, because only contiguous rows with the same
+// count fold together.
+//
+// OpenAI's role="tool" messages normalize to a user message holding one
+// tool_result (translator.convert), so both wires count the same way.
+//
+// Must be called on the messages as the client sent them, BEFORE
+// pre-guardrails, for the same reason as SessionKey.
+func UserTurn(req *types.NormalizedRequest) int {
+	n := 0
+	for _, m := range req.Messages {
+		if m.Role != "user" {
+			continue
+		}
+		toolResult := false
+		for _, b := range m.Content {
+			if b.Type == "tool_result" {
+				toolResult = true
+				break
+			}
+		}
+		if !toolResult {
+			n++
+		}
+	}
+	return n
+}
+
 // PromptHash identifies the prompt FAMILY a request belongs to, separately
 // from SessionKey. It exists because a client's session header (when sent)
 // groups a whole chat session, but one chat session routinely contains

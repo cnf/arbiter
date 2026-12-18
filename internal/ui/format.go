@@ -20,6 +20,7 @@ var funcs = stdhtml.FuncMap{
 	"cost":        fmtCost,
 	"cost2":       fmtCost2,
 	"costMark":    fmtCostMark,
+	"vusd":        fmtVirtualUSD,
 	"tokens":      fmtTokens,
 	"dur":         fmtDur,
 	"ago":         fmtAgo,
@@ -182,6 +183,9 @@ func fmtCostMark(list, real float64) string {
 	}
 	return fmtUSD(real) + " (+" + fmtMoney(virtualSign, virtual) + ")"
 }
+
+// fmtVirtualUSD renders a wholly virtual amount at full precision: "¤2.1000".
+func fmtVirtualUSD(v float64) string { return fmtMoney(virtualSign, v) }
 
 // fmtCost renders a cost that may be partly or wholly virtual (#89): list is
 // the list price of everything counted, real the part actually paid. The two

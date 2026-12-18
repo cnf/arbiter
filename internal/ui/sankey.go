@@ -443,7 +443,7 @@ func nodeSubLine(requests int64, cost, realCost, cacheHit float64, allErrored bo
 	}
 	s := fmtTokens(requests) + " req"
 	if cost > 0 {
-		s += " · " + fmtCost(cost, realCost)
+		s += " · " + fmtCost2(cost, realCost)
 	}
 	if cacheHit >= 0 {
 		s += " · " + fmtPct(cacheHit) + " cache"

@@ -12,6 +12,17 @@ the loaded page. */}}
   <div class="f-sub">{{if .FirstTs}}<span title="{{ts .FirstTs}}">{{clock .FirstTs}}</span> → <span title="{{ts .LastTs}}">{{clock .LastTs}}</span> UTC{{end}}</div>
   {{end}}
 
+  {{/* What the session is, named the way its Sessions lane names it: the
+  generated title when there is one, with the opening message under it;
+  otherwise the opening message alone. */}}
+  <div class="f-section ov-heading">
+    {{if .Title}}<div class="ov-title">{{.Title}}</div>{{end}}
+    {{if .Opening}}
+    <div class="label">{{if .Title}}opened with{{else}}first message{{end}}</div>
+    <div class="ov-opening">&quot;{{.Opening}}&quot;</div>
+    {{else if not .Title}}<span class="f-note">{{.PreviewNote}}</span>{{end}}
+  </div>
+
   {{if .StatsErr}}
   <div class="f-section"><span class="f-note">the session's statistics could not be read — see the logs.</span></div>
   {{else}}

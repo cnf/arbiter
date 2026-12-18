@@ -20,6 +20,14 @@ type sessionOverview struct {
 	LatestContext *contextUsageView
 	LatestSeq     int64
 
+	// Title is the session's generated title and Opening its first user
+	// message, the same pair the Sessions lane leads with (laneTitle,
+	// lanePreview). Both empty with content capture off; PreviewNote then
+	// says why.
+	Title       string
+	Opening     string
+	PreviewNote string
+
 	// StatsErr marks a failed stats read, so the pane says so instead of
 	// showing zeroes as if they were real.
 	StatsErr bool
@@ -44,6 +52,7 @@ func (h *Handler) buildOverview(r *http.Request, view *sessionView) *sessionOver
 		o.StatsErr = true
 	}
 	o.Stats = stats
+	h.fillOverviewHeading(r, view.Key, o)
 
 	if view.Total > 0 {
 		o.LatestSeq = view.Total
@@ -55,6 +64,30 @@ func (h *Handler) buildOverview(r *http.Request, view *sessionView) *sessionOver
 		}
 	}
 	return o
+}
+
+// fillOverviewHeading reads the session's title and opening message with the
+// Sessions lane's own helpers, so both pages name a session the same way.
+// Each helper only needs a few rows: laneTitle the title calls (newest
+// first, as ListRequests returns them), lanePreview the first client turn.
+func (h *Handler) fillOverviewHeading(r *http.Request, key string, o *sessionOverview) {
+	ctx := r.Context()
+	first, err := h.reader.SessionClientPage(ctx, key, 1, 0)
+	if err != nil {
+		h.logger.LogError(ctx, "warn", err, map[string]interface{}{"phase": "admin_ui_transcript_overview_opening", "session": key})
+	}
+	o.Opening, o.PreviewNote = h.lanePreview(ctx, first)
+	if !h.captureContent.Load() {
+		return
+	}
+	titles, err := h.reader.ListRequests(ctx, store.RequestFilter{
+		SessionKey: key, Kind: "client", RequestKind: "title", Limit: 20,
+	})
+	if err != nil {
+		h.logger.LogError(ctx, "warn", err, map[string]interface{}{"phase": "admin_ui_transcript_overview_title", "session": key})
+		return
+	}
+	o.Title = h.laneTitle(ctx, titles)
 }
 
 // requestContextUsage is one request's breakdown, read on its own — the

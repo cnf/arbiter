@@ -807,6 +807,10 @@ footer.appfoot .spacer {
 }
 .ov-ctx-head { color: var(--text-dim); margin-bottom: 6px; }
 .ov-models .h-row .hk { flex: 1; min-width: 0; }
+/* The overview's heading (#94): the session's title, then its opening
+ * message, styled like the Sessions detail panel's session-heading/text. */
+.ov-title { font-size: 16px; font-weight: 600; color: var(--text); line-height: 1.4; margin-bottom: 10px; overflow-wrap: anywhere; }
+.ov-opening { font-size: 14.5px; color: var(--text-dim); line-height: 1.45; overflow-wrap: anywhere; }
 /* Grouped meta-grid (#94): the box stacks its groups as rows, and every
  * group lays its tiles on the same auto-fill tracks, so a column in one row
  * sits under the same column in the next and all rows wrap together. */

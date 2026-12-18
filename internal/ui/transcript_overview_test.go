@@ -89,6 +89,66 @@ func TestTranscriptShowsSessionOverview(t *testing.T) {
 	}
 }
 
+// The overview names the session the way its Sessions lane does: the
+// generated title, with the opening message under it; without a title, the
+// opening message alone. A turn's tool result never stands in for either.
+func TestTranscriptOverviewShowsTitleAndOpening(t *testing.T) {
+	now := time.Now().UTC()
+	user := func(i int, s string) store.Block {
+		return store.Block{MsgIndex: i, Role: "user", Kind: "text", Body: []byte(s)}
+	}
+	turn := func(key, trace string, at time.Duration, blocks ...store.Block) store.Event {
+		return store.Event{TraceID: trace, SessionKey: key, Kind: "client", Provider: "p", Model: "m",
+			StatusCode: 200, Ts: now.Add(at), LatencyMs: 1, Content: &store.CapturedContent{Request: blocks}}
+	}
+	title := store.Event{TraceID: "t2", SessionKey: "titled", ThreadKey: "titled/title/abcd1234", RequestKind: "title",
+		Kind: "client", Provider: "p", Model: "m", StatusCode: 200, Ts: now.Add(time.Second), LatencyMs: 1,
+		Content: &store.CapturedContent{
+			Request:  []store.Block{user(0, "fix the parser")},
+			Response: []store.Block{{MsgIndex: 0, Role: "assistant", Kind: "text", Body: []byte(`{"title": "Parser repair"}`)}},
+		}}
+	h, _ := newSeededHandler(t,
+		turn("titled", "t1", 0, user(0, "fix the parser")),
+		title,
+		turn("titled", "t3", 2*time.Second, user(0, "fix the parser"), user(2, "now add tests")),
+		turn("untitled", "u1", 0, user(0, "just a question")),
+	)
+	h.SetCaptureContent(true)
+
+	overview := func(key string) string {
+		body := serve(t, h, "GET", "/admin/ui/session?key="+key, false).Body.String()
+		i := strings.Index(body, `class="inspector overview-inspector"`)
+		if i < 0 {
+			t.Fatalf("%s: no overview inspector", key)
+		}
+		return body[i:]
+	}
+
+	ov := overview("titled")
+	for _, want := range []string{
+		`<div class="ov-title">Parser repair</div>`,
+		`<div class="label">opened with</div>`,
+		`<div class="ov-opening">&quot;fix the parser&quot;</div>`,
+	} {
+		if !strings.Contains(ov, want) {
+			t.Errorf("titled overview missing %q", want)
+		}
+	}
+
+	ov = overview("untitled")
+	if strings.Contains(ov, `class="ov-title"`) {
+		t.Error("untitled session should have no title line")
+	}
+	for _, want := range []string{
+		`<div class="label">first message</div>`,
+		`<div class="ov-opening">&quot;just a question&quot;</div>`,
+	} {
+		if !strings.Contains(ov, want) {
+			t.Errorf("untitled overview missing %q", want)
+		}
+	}
+}
+
 // An unknown session has no overview to show.
 func TestTranscriptUnknownSessionHasNoOverview(t *testing.T) {
 	h, _ := newSeededHandler(t)

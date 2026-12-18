@@ -26,6 +26,25 @@ func TestFmtBytes(t *testing.T) {
 	}
 }
 
+// Per-request costs keep full precision but write the virtual part in ¤
+// (#94), the transcript row's and inspector's compact form.
+func TestFmtCostMarkKeepsPrecision(t *testing.T) {
+	for _, tc := range []struct {
+		list, real float64
+		want       string
+	}{
+		{0, 0, "$0"},
+		{0.0185, 0.0185, "$0.0185"},
+		{5.0952, 0, "\u00a45.0952"},
+		{5.1137, 0.0185, "$0.0185 (+\u00a45.0952)"},
+		{0.002, 0, "\u00a40.002000"},
+	} {
+		if got := fmtCostMark(tc.list, tc.real); got != tc.want {
+			t.Errorf("fmtCostMark(%v, %v) = %q, want %q", tc.list, tc.real, got, tc.want)
+		}
+	}
+}
+
 // Sessions-page summary costs round to cents (#114); a nonzero amount below
 // half a cent must not read as free, and the real/virtual split survives with
 // the virtual part written in ¤ rather than labelled "virtual".

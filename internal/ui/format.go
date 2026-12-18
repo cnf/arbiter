@@ -19,6 +19,7 @@ var funcs = stdhtml.FuncMap{
 	"usd":         fmtUSD,
 	"cost":        fmtCost,
 	"cost2":       fmtCost2,
+	"costMark":    fmtCostMark,
 	"tokens":      fmtTokens,
 	"dur":         fmtDur,
 	"ago":         fmtAgo,
@@ -152,14 +153,34 @@ func sessionsNavHref(raw string) string {
 // fmtUSD renders a cost. Per-request costs are fractions of a cent, so two
 // decimals would render most rows as $0.00 and hide the differences the page
 // exists to show.
-func fmtUSD(v float64) string {
+func fmtUSD(v float64) string { return fmtMoney("$", v) }
+
+// fmtMoney is fmtUSD with the currency sign as a parameter, so a virtual
+// amount can carry ¤ at full precision (see fmtCostMark).
+func fmtMoney(sign string, v float64) string {
 	if v == 0 {
-		return "$0"
+		return sign + "0"
 	}
 	if v < 0.01 {
-		return fmt.Sprintf("$%.6f", v)
+		return fmt.Sprintf("%s%.6f", sign, v)
 	}
-	return fmt.Sprintf("$%.4f", v)
+	return fmt.Sprintf("%s%.4f", sign, v)
+}
+
+// fmtCostMark is fmtCost's compact form at full precision: the virtual part
+// is written in ¤ instead of labelled — "$0.0185 (+¤5.0952)", or "¤5.0952"
+// when nothing was paid. For per-request figures, where fmtCost2's cent
+// rounding would hide the differences; the word "virtual" belongs in the
+// hover title (fmtCost).
+func fmtCostMark(list, real float64) string {
+	virtual := list - real
+	switch {
+	case virtual <= 0:
+		return fmtUSD(real)
+	case real == 0:
+		return fmtMoney(virtualSign, virtual)
+	}
+	return fmtUSD(real) + " (+" + fmtMoney(virtualSign, virtual) + ")"
 }
 
 // fmtCost renders a cost that may be partly or wholly virtual (#89): list is

@@ -786,6 +786,34 @@ footer.appfoot .spacer {
 }
 #list { min-height: 0; }
 
+/* The list's pinned head (#94): toolbar plus the session-overview entry,
+ * sticky as one block so the overview never scrolls out of view. */
+.list-head { position: sticky; top: 0; z-index: 10; background: var(--bg); }
+.list-head .list-toolbar { position: static; }
+.overview-row {
+  display: grid; grid-template-columns: 1fr 92px; gap: 8px; align-items: center;
+  padding: 7px 10px 7px 52px; cursor: pointer; border-bottom: 1px solid var(--border-soft);
+}
+.overview-row:hover { background: var(--panel); }
+.overview-row.selected { background: var(--panel-2); box-shadow: inset 2px 0 0 0 var(--accent); }
+.overview-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.overview-row .badge { color: var(--text-dim); font-family: var(--sans); font-size: 13px; font-weight: 600; }
+.overview-row .side { display: flex; justify-content: flex-end; color: var(--text-faint); font-size: 12px; }
+/* The overview's context breakdown: the newest turn's prompt, in a panel. */
+.ov-ctx { margin-bottom: 6px; }
+.ov-ctx-col {
+  background: var(--panel); border: 1px solid var(--border-soft); border-radius: 6px; padding: 10px 12px;
+  font-family: var(--mono); font-size: 12.5px; color: var(--text-faint);
+}
+.ov-ctx-head { color: var(--text-dim); margin-bottom: 6px; }
+.ov-models .h-row .hk { flex: 1; min-width: 0; }
+/* Grouped meta-grid (#94): the box stacks its groups as rows, and every
+ * group lays its tiles on the same auto-fill tracks, so a column in one row
+ * sits under the same column in the next and all rows wrap together. */
+.meta-grid.ov-groups { display: flex; flex-direction: column; gap: 10px; }
+.ov-group { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px 18px; }
+.ov-group + .ov-group { border-top: 1px solid var(--border-soft); padding-top: 10px; }
+
 /* ---- one turn. Two of .row's four grid tracks — .side and (in .child-row)
  * the summary column — must be a fixed width, not auto/1fr: each .row is its
  * own grid container (one per entry, not one shared table), so an `auto`
@@ -1086,8 +1114,14 @@ tr.more-row > td { padding: 12px 1rem; text-align: center; }
 .ctxuse-bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; margin: 2px 0 8px; background: var(--border); }
 .ctxuse-seg { display: block; height: 100%; min-width: 1px; }
 .ctxuse-key { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
-.ctxuse-box .h-row .hk { min-width: 140px; }
 .ctxuse-num { min-width: 64px; text-align: right; font-variant-numeric: tabular-nums; font-family: var(--fixed); }
+/* Every breakdown row is one fixed grid (label, tokens, bytes, share), so
+ * the numbers line up as columns rather than each row sizing to its own
+ * content (#94). It follows the generic .headers-box .h-row flex rule,
+ * which it overrides. */
+.ctxuse-box .h-row { display: grid; grid-template-columns: minmax(0, 1fr) 64px 92px 56px; gap: 8px; padding: 2px 0; }
+.ctxuse-box .h-row .hk { min-width: 0; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ctxuse-box .ctxuse-num { min-width: 0; white-space: nowrap; }
 .ctxuse-system { background: var(--note); }
 .ctxuse-tool-definitions { background: var(--purple); }
 .ctxuse-user { background: var(--user); }

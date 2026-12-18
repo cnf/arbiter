@@ -74,6 +74,11 @@ type sessionView struct {
 	HasOlder bool
 	OlderURL string
 
+	// Overview is the session-wide inspector (#94), the pane's default.
+	// Built only for a render that includes the pane, never for a load-more
+	// fragment; nil otherwise.
+	Overview *sessionOverview
+
 	// Set only by a jump (?seq=N): the turn the page should open with.
 	SelectedID int64
 
@@ -455,6 +460,9 @@ func (h *Handler) SessionHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if view.Found {
+		view.Overview = h.buildOverview(r, &view)
+	}
 	h.render(w, r, "session", "session-turns", view)
 }
 

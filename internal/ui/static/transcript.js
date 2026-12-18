@@ -64,8 +64,22 @@
     for (var j = 0; j < rows.length; j++) {
       rows[j].classList.toggle("selected", rows[j].getAttribute("data-id") === String(id));
     }
+    if (overviewRow) overviewRow.classList.toggle("selected", String(id) === OVERVIEW);
     currentId = String(id);
     return true;
+  }
+
+  /* The session overview (#94) is selectable like a turn, under the id
+   * "overview": its entry sits pinned above the list (outside #list, so a
+   * filter or a lazy-load swap never touches it) and it is what the pane
+   * shows whenever no turn is. */
+  var OVERVIEW = "overview";
+  var overviewRow = document.getElementById("overview-row");
+  if (overviewRow) {
+    overviewRow.addEventListener("click", function () { select(OVERVIEW); });
+    overviewRow.addEventListener("keydown", function (ev) {
+      if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); select(OVERVIEW); }
+    });
   }
 
   /* unselect puts the inspector back on the shelf, so it is still there to be
@@ -105,7 +119,9 @@
     for (var j = 0; j < rows.length; j++) {
       if (rows[j].getAttribute("data-id") === currentId) { at = j; break; }
     }
+    if (currentId === OVERVIEW && delta < 0) return;
     var next = at === -1 ? (delta > 0 ? 0 : rows.length - 1) : at + delta;
+    if (next < 0 && overviewRow) { select(OVERVIEW); overviewRow.focus({ preventScroll: true }); return; }
     if (next < 0 || next >= rows.length) return;
     select(rows[next].getAttribute("data-id"));
     rows[next].scrollIntoView({ block: "nearest" });
@@ -186,7 +202,10 @@
      * show a turn the list no longer offers. */
     if (currentId !== null) {
       var row = list.querySelector('.row[data-id="' + currentId + '"], .child-row[data-id="' + currentId + '"]');
-      if (row && row.offsetParent === null) unselect();
+      if (row && row.offsetParent === null) {
+        unselect();
+        select(OVERVIEW);
+      }
     }
   }
   if (filter) filter.addEventListener("input", applyFilters);
@@ -374,6 +393,8 @@
   if (wanted && select(wanted)) {
     var row = list.querySelector('.row[data-id="' + wanted + '"], .child-row[data-id="' + wanted + '"]');
     if (row) row.scrollIntoView({ block: "center" });
+  } else {
+    select(OVERVIEW);
   }
 
   /* ---- lazy-load pagination (#73): "load more"/"load older" each swap in a

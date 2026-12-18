@@ -568,6 +568,9 @@
         rebuildIndex();
         observeLoadButtons();
         if (typeof applyFilters === "function") applyFilters();
+        // This fetch fires no htmx event, so the htmx:afterSettle redraw
+        // never sees followed turns — lay the graph out over them here.
+        drawGraph();
         if (added > 0) scrollToEnd();
       })
       .catch(function () { /* retry on the next tick */ })

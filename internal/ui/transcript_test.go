@@ -635,6 +635,29 @@ func TestPreambleHiddenAndEscapeRestoresIt(t *testing.T) {
 	}
 }
 
+// Live follow appends turns with its own fetch, which fires no htmx event,
+// so the htmx:afterSettle redraw never runs for them — followed turns
+// arrived with a bare dot and no graph lines. followTick has to redraw the
+// graph itself after it inserts them.
+func TestFollowRedrawsTheGitGraph(t *testing.T) {
+	js, err := assets.ReadFile("static/transcript.js")
+	if err != nil {
+		t.Fatalf("read embedded transcript script: %v", err)
+	}
+	script := string(js)
+	start := strings.Index(script, "function followTick() {")
+	if start < 0 {
+		t.Fatal("followTick not found in transcript.js")
+	}
+	end := strings.Index(script[start:], "\n  function setFollow(")
+	if end < 0 {
+		t.Fatal("end of followTick not found in transcript.js")
+	}
+	if !strings.Contains(script[start:start+end], "drawGraph();") {
+		t.Error("followTick inserts turns without an htmx event, so it must call drawGraph() itself")
+	}
+}
+
 // The preamble modal shows the session's standing instructions in both forms,
 // and only claims a guardrail touched them when the two actually differ.
 func TestTranscriptPreambleModalShowsBothForms(t *testing.T) {

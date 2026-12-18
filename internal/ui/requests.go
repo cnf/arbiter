@@ -60,7 +60,10 @@ type requestRowView struct {
 // "literal" / the alias name are what the two stored fields actually give.
 //
 // The second segment (ActualModel) appears only when the upstream reported a
-// model other than the one routed to — never a redundant "X → X".
+// different model than the one routed to — never a redundant "X → X". Same
+// model is decided by sameModel, the rule the inspector uses (#112): a
+// report that only drops the provider prefix is the same model; an upstream
+// alias or group resolving to a concrete one is not.
 //
 // This lives on requestRowView (not a free function taking store.RequestRow)
 // so the template can call it as a zero-arg method: {{.Head.RoutingChain}}.
@@ -70,10 +73,17 @@ func (r requestRowView) RoutingChain() []string {
 		qualifier = r.AliasUsed
 	}
 	first := strings.TrimSpace(qualifier + ": " + strings.TrimSpace(r.Provider+" "+r.Model))
-	if r.ActualModel == "" || r.ActualModel == r.Model {
+	if sameModel(r.Provider+"/"+r.Model, r.ActualModel) {
 		return []string{first}
 	}
 	return []string{first, r.ActualModel}
+}
+
+// RouteLabel is RoutingChain as one line, for the places that show a route
+// in a single string (a lane node's tooltip and detail panel, the block
+// drill-down's route column): "alias: provider model → upstream-reported".
+func (r requestRowView) RouteLabel() string {
+	return strings.Join(r.RoutingChain(), " → ")
 }
 
 // requestLineView is one displayed line: either a single request, or a run of

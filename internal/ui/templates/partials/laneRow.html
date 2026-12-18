@@ -203,7 +203,7 @@ fetch — the data is already server-rendered, just not visible until clicked. *
 {{range .Children}}{{template "lane-satellite" .}}{{end}}
 {{if .Run}}
 <div class="node stack{{with .Head.RequestKind}} rk-{{.}}{{end}}{{if .Head.ReasoningShaped}} shaped{{end}}" tabindex="0" role="button"
-     data-route="{{index .Head.RoutingChain 0}}" data-provider="{{.Head.Provider}}" data-kind="{{.Head.Kind}}" data-request-kind="{{.Head.RequestKind}}"
+     data-route="{{.Head.RouteLabel}}" data-provider="{{.Head.Provider}}" data-kind="{{.Head.Kind}}" data-request-kind="{{.Head.RequestKind}}"
      data-status="{{.Head.StatusCode}}" data-count="{{.Count}}" data-cost="{{costMark .TotalCostUSD .TotalRealUSD}}"
      data-latency="{{dur .Head.LatencyMs}}" data-trace="{{.Head.TraceID}}" data-open-href="{{.OpenHref}}" data-reasoning="{{if .Head.ReasoningShaped}}{{.Head.ReasoningNote}}{{end}}"
      data-rationale="{{.Count}}× streamed turns, same route, collapsed into one node — click to open its transcript.">
@@ -212,11 +212,11 @@ fetch — the data is already server-rendered, just not visible until clicked. *
 </div>
 {{else}}
 <div class="node client {{statusClass .Head.StatusCode}}{{with .Head.RequestKind}} rk-{{.}}{{end}}{{if .Head.ReasoningShaped}} shaped{{end}}" tabindex="0" role="button"
-     data-route="{{index .Head.RoutingChain 0}}" data-provider="{{.Head.Provider}}" data-kind="{{.Head.Kind}}" data-request-kind="{{.Head.RequestKind}}"
+     data-route="{{.Head.RouteLabel}}" data-provider="{{.Head.Provider}}" data-kind="{{.Head.Kind}}" data-request-kind="{{.Head.RequestKind}}"
      data-status="{{.Head.StatusCode}}" data-cost="{{costMark .Head.CostUSD .Head.RealCostUSD}}" data-latency="{{dur .Head.LatencyMs}}"
      data-trace="{{.Head.TraceID}}" data-open-href="{{.OpenHref}}" data-reasoning="{{if .Head.ReasoningShaped}}{{.Head.ReasoningNote}}{{end}}"
      data-rationale="{{.Head.RoutingRationale}}">
-  <span class="tip">{{index .Head.RoutingChain 0}} · {{dur .Head.LatencyMs}} · {{.Head.StatusCode}}{{with outcome .Head.StatusCode .Head.Error .Head.ErrorOrigin}} · {{.}}{{end}}{{if .Head.ReasoningShaped}} · reasoning changed{{end}}</span>
+  <span class="tip">{{.Head.RouteLabel}} · {{dur .Head.LatencyMs}} · {{.Head.StatusCode}}{{with outcome .Head.StatusCode .Head.Error .Head.ErrorOrigin}} · {{.}}{{end}}{{if .Head.ReasoningShaped}} · reasoning changed{{end}}</span>
 </div>
 {{end}}
 {{end}}
@@ -228,11 +228,11 @@ call), else Kind (a classifier call). */}}
 {{define "lane-satellite"}}
 <div class="node sat {{if .Head.RequestKind}}{{.Head.RequestKind}}{{else}}{{.Head.Kind}}{{end}} {{statusClass .Head.StatusCode}}"
      tabindex="0" role="button"
-     data-route="{{index .Head.RoutingChain 0}}" data-provider="{{.Head.Provider}}" data-kind="{{.Head.Kind}}" data-request-kind="{{.Head.RequestKind}}"
+     data-route="{{.Head.RouteLabel}}" data-provider="{{.Head.Provider}}" data-kind="{{.Head.Kind}}" data-request-kind="{{.Head.RequestKind}}"
      data-status="{{.Head.StatusCode}}" data-cost="{{costMark .Head.CostUSD .Head.RealCostUSD}}" data-latency="{{dur .Head.LatencyMs}}"
      data-trace="{{.Head.TraceID}}" data-open-href="{{.OpenHref}}"
      data-rationale="{{.Head.RoutingRationale}}">
-  <span class="tip">{{index .Head.RoutingChain 0}} · {{dur .Head.LatencyMs}} · {{.Head.StatusCode}}</span>
+  <span class="tip">{{.Head.RouteLabel}} · {{dur .Head.LatencyMs}} · {{.Head.StatusCode}}</span>
 </div>
 {{end}}
 

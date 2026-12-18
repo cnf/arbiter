@@ -1050,6 +1050,10 @@ tr.more-row > td { padding: 12px 1rem; text-align: center; }
 .route .hop.failed { border-left-color: var(--err); }
 .route .hop .why { font-size: 13px; color: var(--text-dim); overflow-wrap: anywhere; }
 .route .hop .why.none { color: var(--text-faint); }
+/* A pin hit's origin (#112): which turn set the pin and why, on the pin
+   hop itself; the inner badge is the origin's own source. */
+.route .hop .origin { color: var(--text-faint); }
+.route .hop .origin .badge { margin: 0 2px; }
 .route .sep { grid-column: 1 / -1; border-top: 1px solid var(--border-soft); margin: 6px 0 4px; }
 /* Route source badges. Colours reuse tokens that already mean the same
    thing elsewhere: --purple is the classifier, --err a failure. */

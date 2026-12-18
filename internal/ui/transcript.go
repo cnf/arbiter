@@ -681,7 +681,51 @@ func (h *Handler) buildTurns(r *http.Request, rows []store.RequestRow, offset in
 		}
 		out = append(out, turn)
 	}
+	h.resolvePinOrigins(r, out)
 	return out
+}
+
+// resolvePinOrigins turns each pin hit's origin trace into a turn number and
+// link (#112). A session's pin hits nearly all point at one or two origin
+// turns, so each distinct trace is resolved once: from this page's own rows
+// when the origin is loaded, else with one store lookup. An origin that
+// cannot be found (aged out) keeps its reason and loses only the link.
+func (h *Handler) resolvePinOrigins(r *http.Request, turns []transcriptTurnView) {
+	type found struct {
+		id   int64
+		turn int
+	}
+	onPage := make(map[string]found, len(turns))
+	for _, t := range turns {
+		if t.TraceID != "" {
+			onPage[t.TraceID] = found{t.ID, t.Seq}
+		}
+	}
+	resolved := map[string]found{}
+	for i := range turns {
+		rv := &turns[i].Inspector.Route
+		if rv.originTrace == "" || len(rv.Hops) == 0 {
+			continue
+		}
+		f, ok := resolved[rv.originTrace]
+		if !ok {
+			if f, ok = onPage[rv.originTrace]; !ok {
+				id, n, hit, err := h.reader.ClientTurnForTrace(r.Context(), turns[i].SessionKey, rv.originTrace)
+				if err != nil {
+					h.logger.LogError(r.Context(), "warn", err,
+						map[string]interface{}{"phase": "admin_ui_transcript_pin_origin"})
+				}
+				if hit {
+					f = found{id, n}
+				}
+			}
+			resolved[rv.originTrace] = f
+		}
+		if o := rv.Hops[len(rv.Hops)-1].Origin; o != nil && f.turn > 0 {
+			o.Turn, o.ID = f.turn, f.id
+			o.Href = "/admin/ui/session?key=" + url.QueryEscape(turns[i].SessionKey) + "&id=" + strconv.FormatInt(f.id, 10)
+		}
+	}
 }
 
 // transcriptPageContent is one page's worth of per-request reads, fetched

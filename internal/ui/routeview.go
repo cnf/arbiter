@@ -1,10 +1,12 @@
 package ui
 
 import (
+	"encoding/json"
 	"regexp"
 	"strings"
 
 	"github.com/cnf/arbiter/internal/store"
+	"github.com/cnf/arbiter/pkg/types"
 )
 
 // routeView is the inspector's "routing & model" card (#112): what the client
@@ -27,6 +29,23 @@ type routeView struct {
 	// different model than Served (see sameModel) — the header shows it in
 	// place of the served chip, and the card repeats it on the served line.
 	Actual string
+
+	// originTrace is the pin origin's trace id, resolved to a turn by
+	// resolvePinOrigins once the whole page is built.
+	originTrace string
+}
+
+// decodePinOrigin reads a row's pin origin. Unreadable, or without a trace
+// id, is no origin: the pin hop then says only "session affinity pin".
+func decodePinOrigin(raw string) *types.PinOrigin {
+	if raw == "" {
+		return nil
+	}
+	var o types.PinOrigin
+	if err := json.Unmarshal([]byte(raw), &o); err != nil || o.TraceID == "" {
+		return nil
+	}
+	return &o
 }
 
 // routeHop is one routing step: a short source badge plus its reason.
@@ -37,6 +56,20 @@ type routeHop struct {
 	Text string
 	// Failed marks the step whose provider failed and was fallen back from.
 	Failed bool
+	// Origin is set on a pin hit whose pin recorded where it came from: the
+	// turn that set it and that turn's own reason.
+	Origin *pinOriginView
+}
+
+// pinOriginView is a pin hit's origin as the card shows it: "pinned on #N
+// by <kind> <text>". Turn/ID are zero when the origin turn is not in this
+// session any more; the card then names the reason without a link.
+type pinOriginView struct {
+	Turn int
+	ID   int64
+	Href string
+	Kind string
+	Text string
 }
 
 // sameModel reports whether the upstream-reported model is the model Arbiter
@@ -118,6 +151,10 @@ func when(pred string) string {
 }
 
 // buildRouteView derives the card from the row's stored routing facts.
+//
+// Rows recorded with a route source (#112 phase 2) take their badge from it;
+// older rows fall back to recognising the rationale text. The hop text is
+// the rationale made readable either way.
 func buildRouteView(row store.RequestRow) routeView {
 	v := routeView{
 		Requested: row.AliasUsed,
@@ -130,6 +167,26 @@ func buildRouteView(row store.RequestRow) routeView {
 		v.Hops = []routeHop{{Kind: "internal", Text: "Arbiter's own " + row.Kind + " call"}}
 	} else {
 		v.Hops = parseRationale(row.RoutingRationale)
+		if n := len(v.Hops); n > 0 && row.RouteSource != "" {
+			// The stored source is what decided the route that served, which
+			// is the last step: a fallback's earlier steps keep their parse.
+			v.Hops[n-1].Kind = row.RouteSource
+		}
+		if o := decodePinOrigin(row.PinOriginJSON); o != nil && len(v.Hops) > 0 {
+			ov := &pinOriginView{Kind: o.Source}
+			if hops := parseRationale(o.Rationale); len(hops) > 0 {
+				last := hops[len(hops)-1]
+				ov.Text = last.Text
+				if ov.Kind == "" {
+					ov.Kind = last.Kind
+				}
+			}
+			if ov.Kind == "" {
+				ov.Kind = "route"
+			}
+			v.Hops[len(v.Hops)-1].Origin = ov
+			v.originTrace = o.TraceID
+		}
 	}
 	if !sameModel(v.Served, row.ActualModel) {
 		v.Actual = row.ActualModel

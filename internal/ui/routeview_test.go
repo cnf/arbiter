@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -127,5 +129,48 @@ func TestTranscriptRouteCard(t *testing.T) {
 	}
 	if !strings.Contains(same, `<span class="lit">claude-opus-5-5</span><span class="sub">literal model</span>`) {
 		t.Error("a literal-model request did not say so")
+	}
+}
+
+// #112 phase 2: a pin hit names the turn that set the pin and that turn's
+// reason, linked; the badge comes from the stored source, not the text.
+func TestTranscriptPinOrigin(t *testing.T) {
+	now := time.Now().UTC()
+	const rule = `policy router "p": domain="code" -> provider "claude"`
+	origin := `{"trace_id":"turn-1","source":"rule","rationale":` + strconv.Quote(rule) + `}`
+	ev := func(trace string, at time.Duration, source, rationale, originJSON string) store.Event {
+		return store.Event{TraceID: trace, SessionKey: "pin-origin", Kind: "client", Provider: "claude", Model: "m",
+			StatusCode: 200, Ts: now.Add(at), RoutingRationale: rationale, RouteSource: source, PinOriginJSON: originJSON}
+	}
+	h, _ := newSeededHandler(t,
+		ev("turn-1", 0, "rule", rule, ""),
+		ev("turn-2", time.Second, "pin", "session affinity pin", origin),
+		ev("turn-3", 2*time.Second, "pin", "session affinity pin", `{"trace_id":"gone","source":"alias","rationale":"client requested alias \"a\" -> claude/m"}`),
+		// A group member tried after the selected one failed: the stored
+		// source wins over the text, which no pattern recognises.
+		ev("turn-4", 3*time.Second, "fallback", `group alias "g" member, after the selected member failed`, ""),
+	)
+	body := serve(t, h, "GET", "/admin/ui/session?key=pin-origin", false).Body.String()
+
+	link := regexp.MustCompile(`pinned on <a class="jump-link" href="/admin/ui/session\?key=pin-origin&amp;id=(\d+)" data-jump="(\d+)">#1</a> by <span class="badge rule">rule</span> policy p: domain=&#34;code&#34; → provider claude`)
+	m := link.FindStringSubmatch(body)
+	if m == nil {
+		t.Fatalf("turn 2's pin hop does not link to #1 with its rule:\n%s", body)
+	}
+	if m[1] != m[2] {
+		t.Errorf("origin href id %s and data-jump %s differ", m[1], m[2])
+	}
+	// The origin turn is not in this session: the reason stays, the link goes.
+	if !strings.Contains(body, `pinned earlier by <span class="badge alias">alias</span> alias a → claude/m`) {
+		t.Error("an origin no longer in the session lost its reason")
+	}
+	if !strings.Contains(body, `<span class="badge fallback">fallback</span><span class="why">group alias &#34;g&#34; member, after the selected member failed</span>`) {
+		t.Error("the stored route source did not set the badge")
+	}
+
+	// Turn 2 alone on its page: the origin is found with a store lookup.
+	alone := serve(t, h, "GET", "/admin/ui/session?key=pin-origin&limit=1&offset=1", false).Body.String()
+	if !link.MatchString(alone) {
+		t.Error("an origin turn on another page was not resolved to #1")
 	}
 }

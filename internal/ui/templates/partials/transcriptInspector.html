@@ -101,7 +101,7 @@ trip (transcript.js moves the full text into the content modal). */}}
       <span class="v">{{if .Requested}}{{.Requested}}<span class="sub">alias</span>{{else}}<span class="lit">{{$.Model}}</span><span class="sub">literal model</span>{{end}}</span>
       {{end}}
       {{range .Hops}}
-      <div class="hop{{if .Failed}} failed{{end}}"><span class="badge {{.Kind}}">{{.Kind}}</span><span class="why">{{.Text}}</span></div>
+      <div class="hop{{if .Failed}} failed{{end}}"><span class="badge {{.Kind}}">{{.Kind}}</span><span class="why">{{.Text}}{{with .Origin}}<span class="origin"> · pinned {{if .Turn}}on <a class="jump-link" href="{{.Href}}" data-jump="{{.ID}}">#{{.Turn}}</a>{{else}}earlier{{end}}{{if .Text}} by <span class="badge {{.Kind}}">{{.Kind}}</span> {{.Text}}{{end}}</span>{{end}}</span></div>
       {{else}}
       <div class="hop"><span class="why none">(no routing reason recorded)</span></div>
       {{end}}

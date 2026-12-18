@@ -144,10 +144,15 @@
     if (!link) return;
     var id = link.getAttribute("data-jump");
     if (select(id)) {
+      // A link (a pin origin, #112) selects in place when its turn is loaded
+      // instead of reloading the page onto it.
+      if (link.hasAttribute("href")) ev.preventDefault();
       var row = list.querySelector('.row[data-id="' + id + '"], .child-row[data-id="' + id + '"]');
       if (row) row.scrollIntoView({ block: "nearest" });
       return;
     }
+    // Not loaded: a link opens the page centred on it; anything else says so.
+    if (link.hasAttribute("href")) return;
     say("request " + id + " is not on this page — load more turns, or use jump to #");
   });
 

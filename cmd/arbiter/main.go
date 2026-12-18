@@ -145,7 +145,7 @@ func main() {
 	r := newRouter(handler, admin, stats, adminUI, cfg.Admin.ForwardAuthHeader, cfg.Admin.BasePath)
 
 	srv := &stdhttp.Server{
-		Handler: r,
+		Handler: stripBasePath(cfg.Admin.BasePath, r),
 		// Deliberately no WriteTimeout: it caps the entire response write,
 		// which on an SSE stream means severing a long generation mid-flight
 		// at an arbitrary wall-clock point. A stream ends when the upstream

@@ -42,7 +42,7 @@ func newTestRouterAt(t *testing.T, configPath, forwardAuthHeader, basePath strin
 	}, logger)
 	stats := arbiterhttp.NewStatsHandler(nil, logger)
 	adminUI.SetBasePath(basePath)
-	return h, newRouter(h, admin, stats, adminUI, forwardAuthHeader, basePath)
+	return h, stripBasePath(basePath, newRouter(h, admin, stats, adminUI, forwardAuthHeader, basePath))
 }
 
 // The UI is wired onto the same gate as the rest of /admin/*, and that

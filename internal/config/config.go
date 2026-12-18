@@ -234,20 +234,34 @@ type AdminConfig struct {
 	ForwardAuthHeader string `yaml:"forward_auth_header,omitempty"`
 	// The subpath a reverse proxy serves Arbiter under, e.g. "/arbiter" for
 	// https://host/arbiter/. Every link, asset, form and script request the
-	// admin UI emits, and its redirects, are prefixed with it. The proxy must
-	// strip the prefix before forwarding: Arbiter's own routes stay at the
-	// root. Unset serves the UI at the root.
+	// admin UI emits, and its redirects, are prefixed with it. The proxy may
+	// strip the prefix before forwarding or pass it through: a request still
+	// carrying it has it removed, and every other request is served as is, so
+	// the API (/v1/...) answers either way. Unset serves the UI at the root.
 	//
 	// A leading "/", no trailing "/", and segments of letters, digits, ".",
 	// "_", "~" or "-" only — the value is written into every URL the UI
 	// renders, so anything that could change how a browser resolves it is
-	// refused rather than escaped. Read at startup; a reload does not change it.
+	// refused rather than escaped. Its first segment may not be one of
+	// Arbiter's own top-level paths (admin, v1, messages, chat, responses,
+	// models, health), which removing it would break. Read at startup; a
+	// reload does not change it.
 	BasePath string `yaml:"base_path,omitempty"`
 }
 
 // basePathSegment is one segment of admin.base_path: URL-unreserved characters
 // only, so the prefix needs no escaping anywhere it is written.
 var basePathSegment = regexp.MustCompile(`^[A-Za-z0-9._~-]+$`)
+
+// basePathReserved are the first segments of Arbiter's own routes. A base path
+// starting with one would be stripped from Arbiter's own requests too (a
+// "/admin" prefix turns /admin/ui/overview into /ui/overview), so it is
+// refused. cmd/arbiter's TestBasePathReservesEveryRouteRoot walks the real
+// route table, so a new top-level route cannot be missed here.
+var basePathReserved = map[string]bool{
+	"admin": true, "v1": true, "messages": true, "chat": true,
+	"responses": true, "models": true, "health": true,
+}
 
 // validateBasePath enforces AdminConfig.BasePath's shape — see its doc comment.
 func validateBasePath(p string) error {
@@ -260,10 +274,14 @@ func validateBasePath(p string) error {
 	if !strings.HasPrefix(p, "/") {
 		return bad()
 	}
-	for _, seg := range strings.Split(p[1:], "/") {
+	segs := strings.Split(p[1:], "/")
+	for _, seg := range segs {
 		if seg == "." || seg == ".." || !basePathSegment.MatchString(seg) {
 			return bad()
 		}
+	}
+	if basePathReserved[segs[0]] {
+		return arbitererrors.NewConfigError(fmt.Sprintf("admin: base_path %q starts with /%s, one of Arbiter's own routes; pick a prefix that does not, e.g. \"/arbiter\"", p, segs[0]), nil)
 	}
 	return nil
 }

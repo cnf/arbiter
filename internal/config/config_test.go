@@ -385,7 +385,7 @@ admin:
 			t.Errorf("base_path %q rejected: %v", ok, err)
 		}
 	}
-	for _, bad := range []string{"arbiter", "/", "/arbiter/", "//evil.example", "/a//b", "/a/../b", "/./a", "/a b", "/a?x", "/a#x", "/a%2F", "https://host/a", `/a"b`} {
+	for _, bad := range []string{"arbiter", "/", "/arbiter/", "//evil.example", "/a//b", "/a/../b", "/./a", "/a b", "/a?x", "/a#x", "/a%2F", "https://host/a", `/a"b`, "/admin", "/v1/arbiter", "/health"} {
 		if err := load(bad); err == nil {
 			t.Errorf("base_path %q accepted, want a config error", bad)
 		} else if !strings.Contains(err.Error(), "base_path") {

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log/slog"
 	stdhttp "net/http"
+	"strings"
 
 	arbiterhttp "github.com/cnf/arbiter/internal/http"
 	"github.com/cnf/arbiter/internal/ui"
@@ -14,9 +15,10 @@ import (
 // inline in main so the /admin/* gate is exercised by a real request in tests
 // rather than asserted by reading the wiring. forwardAuthHeader is the
 // configured admin gate header ("" = ungated). basePath is admin.base_path,
-// the subpath a reverse proxy serves Arbiter under ("" = the root): the proxy
-// strips it before forwarding, so routes stay at the root and only the
-// redirects below, which the browser resolves, carry it.
+// the subpath a reverse proxy serves Arbiter under ("" = the root): routes stay
+// at the root (stripBasePath removes the prefix from a request that still
+// carries it), and only the redirects below, which the browser resolves, carry
+// it.
 func newRouter(handler *arbiterhttp.Handler, admin *arbiterhttp.AdminHandler, stats *arbiterhttp.StatsHandler, adminUI *ui.Handler, forwardAuthHeader, basePath string) *mux.Router {
 	r := mux.NewRouter()
 	r.NotFoundHandler = stdhttp.HandlerFunc(notFoundJSON)
@@ -140,6 +142,48 @@ func newRouter(handler *arbiterhttp.Handler, admin *arbiterhttp.AdminHandler, st
 	// method value rather than as an http.Handler.
 	r.PathPrefix("/admin/ui/static/").HandlerFunc(arbiterhttp.Gate(forwardAuthHeader, adminUI.StaticHandler)).Methods("GET")
 	return r
+}
+
+// stripBasePath removes admin.base_path from a request that still carries it,
+// so Arbiter answers both a proxy that strips the prefix and one that passes
+// it through (#129). A request without the prefix is served unchanged: the
+// API keeps answering at the root whatever the proxy does. A bare base path
+// ("/arbiter") becomes "/", which redirects into the UI. Config validation
+// keeps the prefix off Arbiter's own top-level paths, so stripping it can
+// never rewrite one of Arbiter's own requests.
+func stripBasePath(basePath string, h stdhttp.Handler) stdhttp.Handler {
+	if basePath == "" {
+		return h
+	}
+	strip := func(p string) (string, bool) {
+		if p == basePath {
+			return "/", true
+		}
+		if strings.HasPrefix(p, basePath+"/") {
+			return p[len(basePath):], true
+		}
+		return p, false
+	}
+	return stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, req *stdhttp.Request) {
+		p, ok := strip(req.URL.Path)
+		if !ok {
+			h.ServeHTTP(w, req)
+			return
+		}
+		r2 := req.Clone(req.Context())
+		r2.URL.Path = p
+		if req.URL.RawPath != "" {
+			// RawPath is only set when it differs from Path's own encoding;
+			// a value that no longer lines up with the new Path is dropped
+			// rather than kept stale.
+			if rp, rok := strip(req.URL.RawPath); rok {
+				r2.URL.RawPath = rp
+			} else {
+				r2.URL.RawPath = ""
+			}
+		}
+		h.ServeHTTP(w, r2)
+	})
 }
 
 // notFoundJSON answers an unmatched route with a JSON body instead of Go's

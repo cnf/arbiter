@@ -335,6 +335,52 @@ func TestRecordedOnUpstreamFailure(t *testing.T) {
 	}
 }
 
+// TestRecordedOnUpstreamFailureNamesResolvedModel is the regression guard for
+// the "kilo/arbiter" display bug: on the FAILURE path the recorded `model` used
+// to be req.Model — the alias the client named ("arbiter") — rather than what
+// routing resolved ("kilo-auto/free"). The inspector renders `provider/model`,
+// so a failed alias request showed kilo/arbiter, a model string that never
+// existed, instead of the target that actually failed. The resolved target
+// lives on the route even when tryUpstream fails, so it is the honest value.
+func TestRecordedOnUpstreamFailureNamesResolvedModel(t *testing.T) {
+	providers := map[string]types.ProviderConfig{
+		"kilo": {Name: "kilo", Type: "openai", Models: []string{"kilo-auto/free"}},
+	}
+	// "arbiter" is a pinned alias so resolveRoute's aliasRoute path selects the
+	// kilo member directly — the same shape as the deployment's group alias.
+	resolver := router.NewAliasResolver(map[string]router.Alias{
+		"arbiter": {Name: "arbiter", Type: "pinned", Provider: "kilo", Model: "kilo-auto/free"},
+	}, providers, nil, nil)
+
+	fu := &fakeUpstream{sendErr: map[string]error{
+		"kilo": arbitererrors.NewUpstreamError("kilo", 401, "invalid_token", nil),
+	}}
+	w := &capturingWriter{}
+	p := NewPipeline(
+		nil, fakeNormalizer{model: "arbiter"}, fakeDenormalizer{},
+		nil, &fakeRouter{}, fu, providers, nil, nil, nil,
+		fakeLogger{}, time.Minute, resolver, w, nil, nil, nil)
+
+	if _, err := p.Execute(context.Background(), []byte("hello"), "openai", "t1", ""); err == nil {
+		t.Fatal("expected Execute to fail on the 401")
+	}
+
+	ev, ok := w.last()
+	if !ok {
+		t.Fatal("failed request was not recorded")
+	}
+	if ev.Provider != "kilo" {
+		t.Errorf("Provider = %q, want kilo", ev.Provider)
+	}
+	// The bug: this was req.Model ("arbiter"), which reads as kilo/arbiter.
+	if ev.Model != "kilo-auto/free" {
+		t.Errorf("Model = %q, want the resolved kilo-auto/free, not the client alias", ev.Model)
+	}
+	if ev.AliasUsed != "arbiter" {
+		t.Errorf("AliasUsed = %q, want arbiter — the alias is still recorded separately", ev.AliasUsed)
+	}
+}
+
 // TestExecuteStreamRecordsCompletedRequest proves the stream write path
 // records after the event channel drains, carrying the accumulated usage and
 // stream=true.

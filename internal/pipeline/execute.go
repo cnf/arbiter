@@ -165,7 +165,7 @@ func (p *Pipeline) Execute(ctx context.Context, payload []byte, format string, t
 			ThreadKey:            req.ThreadKey,
 			Format:               format,
 			Provider:             provider,
-			Model:                req.Model,
+			Model:                route.Model,
 			AliasUsed:            p.aliasName(req.Model),
 			RoutingRationale:     route.Rationale,
 			Domain:               sig.Domain,

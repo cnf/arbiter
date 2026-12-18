@@ -264,7 +264,7 @@ func (p *Pipeline) executeStream(ctx context.Context, traceID string, route type
 			ThreadKey:            req.ThreadKey,
 			Format:               req.OriginalFormat,
 			Provider:             provider,
-			Model:                req.Model,
+			Model:                route.Model,
 			AliasUsed:            p.aliasName(req.Model),
 			RoutingRationale:     route.Rationale,
 			Domain:               sig.Domain,

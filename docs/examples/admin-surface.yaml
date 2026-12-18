@@ -46,3 +46,6 @@ storage:
 
 admin:
   forward_auth_header: "X-Forwarded-User"   # unset = /admin/* is ungated
+  # Serve the UI under https://host/arbiter/ (see "Serving under a subpath"
+  # in docs/observability.md). Unset = the root.
+  # base_path: "/arbiter"

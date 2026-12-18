@@ -219,6 +219,54 @@ When set, a request to `/admin/*` without that header gets **401**; when unset,
 the header is *present* — it cannot verify the proxy set it — so this is sound
 only while Arbiter is unreachable except through that proxy.
 
+### Serving under a subpath
+
+To put Arbiter at `https://host/arbiter/` instead of a host of its own, set
+the prefix:
+
+```yaml
+admin:
+  base_path: "/arbiter"
+```
+
+Every link, asset, form, htmx request and script request the UI emits then
+starts with `/arbiter`, and so do the `/` and `/admin/ui/` redirects. Arbiter's
+own routes do not move. The proxy can strip the prefix before forwarding or
+pass it through: a request that still carries it has it removed, and any other
+request is served as is. So API clients work either way, with
+`https://host/arbiter/v1` as their base URL.
+
+A Caddy site that strips the prefix (`handle_path` removes the matched part):
+
+```caddyfile
+host.example {
+	redir /arbiter /arbiter/
+	handle_path /arbiter/* {
+		# your forward_auth block goes here, setting the header named in
+		# admin.forward_auth_header
+		reverse_proxy 127.0.0.1:8080
+	}
+}
+```
+
+To pass the prefix through instead, use `handle /arbiter/*` in place of
+`handle_path`.
+
+Notes:
+
+- The value needs a leading `/` and no trailing `/`, and each segment may hold
+  only letters, digits, `.`, `_`, `~` and `-`. It is written into every URL the
+  UI renders, so a value that could change how a browser resolves one (`//host`,
+  `..`, `?`, `#`, `%`) is rejected when the config loads. Its first segment may
+  not be one of Arbiter's own top-level paths (`admin`, `v1`, `messages`,
+  `chat`, `responses`, `models`, `health`).
+- It is read at startup only, so a reload does not change it.
+- `X-Forwarded-Prefix` is not used to build URLs. Arbiter only logs it, in the
+  `path` field of a failed request's log line.
+- The static assets sit behind the same `/admin/*` gate (see "Admin web UI"
+  below), so the `forward_auth` block must cover the whole `/arbiter/*` mount,
+  not just the pages.
+
 The `/admin/stats*` endpoints are read-only and need the event store enabled
 (`storage.path` set); without it they return **503** rather than an empty
 result, so "store disabled" and "no traffic yet" stay distinguishable. Each

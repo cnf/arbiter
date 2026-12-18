@@ -494,8 +494,14 @@ routers:
 # loopback (see --bind/--socket); a listener exposed on the tailnet lets any
 # peer forge the header. Unset => /admin/* ungated (dev only).
 #
+# `base_path` serves the UI under a subpath behind a reverse proxy, e.g.
+# https://host/arbiter/: every UI URL and redirect carries it, and a request
+# still carrying it has it removed, so the proxy may strip it or not. See
+# docs/observability.md, "Serving under a subpath". Unset => the root.
+#
 # admin:
 #   forward_auth_header: "X-Forwarded-User"
+#   base_path: "/arbiter"
 
 # Event store. Unset (the default) means no persistence: requests run exactly
 # as before, nothing is recorded. Set `path` to enable a sqlite store holding

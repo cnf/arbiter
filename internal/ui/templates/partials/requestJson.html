@@ -21,6 +21,7 @@ is missing altogether, so the view never passes for the bytes on the wire. */}}
       <button class="tab{{if not .AsSent}} active{{end}}" type="button" hx-get="{{base}}/admin/ui/requests/{{.ID}}/json?view=guardrailed" hx-target="#json-dock">after guardrails</button>
     </div>
     {{end}}
+    <label class="json-wrap-toggle" title="wrap long lines, and break strings at their \n"><input type="checkbox" data-json-wrap> wrap</label>
     <span class="x" data-json-close title="back to the turn list (Esc)">✕</span>
   </div>
   <div class="box-body json-body">
@@ -44,4 +45,4 @@ is missing altogether, so the view never passes for the bytes on the wire. */}}
 {{/* json-render writes renderJSON's tokens: classed spans for colour, and a
 .jn span around each linked node. On one line so the <pre> keeps only the
 document's own whitespace. */}}
-{{define "json-render"}}{{range .}}{{if .Open}}<span class="jn{{if not .Open.Here}} jn-earlier{{end}}" data-hash="{{.Open.Hash}}" data-origin="{{.Open.Origin}}"{{if .Open.Seq}} data-seq="{{.Open.Seq}}" title="first sent on turn #{{.Open.Seq}}"{{end}}>{{if .Open.Seq}}<span class="jn-tag">↩ #{{.Open.Seq}}</span>{{end}}{{else if .Close}}</span>{{else if .Class}}<span class="j-{{.Class}}">{{.Text}}</span>{{else}}{{.Text}}{{end}}{{end}}{{end}}
+{{define "json-render"}}{{range .}}{{if .Open}}<span class="jn{{if not .Open.Here}} jn-earlier{{end}}" data-hash="{{.Open.Hash}}" data-origin="{{.Open.Origin}}"{{with .Open.Alt}} data-hash-alt="{{.}}"{{end}}{{if .Open.Seq}} data-seq="{{.Open.Seq}}" title="first sent on turn #{{.Open.Seq}}"{{end}}>{{if .Open.Seq}}<span class="jn-tag">↩ #{{.Open.Seq}}</span>{{end}}{{else if .Close}}</span>{{else if .Class}}<span class="j-{{.Class}}">{{range $i, $p := splitEsc .Text}}{{if $i}}<span class="j-nl">\n</span><br class="j-br">{{end}}{{$p}}{{end}}</span>{{else}}{{.Text}}{{end}}{{end}}{{end}}

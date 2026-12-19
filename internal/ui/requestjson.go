@@ -71,7 +71,15 @@ func (h *Handler) RequestJSONHandler(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, http.StatusInternalServerError, "query failed: "+err.Error())
 		return
 	}
-	view := buildRequestJSON(row, blocks, h.blockOrigins(r.Context(), row, blocks))
+	var alt map[string]string
+	if guardrailed {
+		other, _, err := h.reader.ContentForRequest(r.Context(), id, !asSent)
+		if err != nil {
+			h.logger.LogError(r.Context(), "warn", err, map[string]interface{}{"phase": "admin_ui_request_json_alt"})
+		}
+		alt = counterparts(blocks, other)
+	}
+	view := buildRequestJSON(row, blocks, h.blockOrigins(r.Context(), row, blocks, alt))
 	view.Guardrailed, view.AsSent = guardrailed, asSent || !guardrailed
 	h.exec(w, r, h.fragments, "fragments", "request-json", view)
 }
@@ -308,7 +316,7 @@ func firstNonEmpty(vs ...string) string {
 // its newest message, its reply) are the ones its inspector shows, so they
 // link here; every earlier message links to the first turn of the same thread
 // that carried it. A failed lookup degrades to linking everything here.
-func (h *Handler) blockOrigins(ctx context.Context, row store.RequestDetail, blocks []store.ContentBlock) *linker {
+func (h *Handler) blockOrigins(ctx context.Context, row store.RequestDetail, blocks []store.ContentBlock, alt map[string]string) *linker {
 	newest := int64(-1)
 	for _, b := range blocks {
 		if b.Direction == "request" && b.BlockType != "tool_def" && b.MsgIndex > newest {
@@ -351,5 +359,28 @@ func (h *Handler) blockOrigins(ctx context.Context, row store.RequestDetail, blo
 	if err != nil {
 		h.logger.LogError(ctx, "warn", err, map[string]interface{}{"phase": "admin_ui_request_json_seq"})
 	}
-	return newLinker(blocks, row.ID, origin, seq)
+	return newLinker(blocks, row.ID, origin, seq, alt)
+}
+
+// counterparts maps each request block's hash to the hash of the block at the
+// same (msg_index, position) in the other view, where the two differ: the
+// blocks a pre-guardrail rewrote.
+func counterparts(shown, other []store.ContentBlock) map[string]string {
+	type key struct{ msg, pos int64 }
+	at := map[key]string{}
+	for _, b := range other {
+		if b.Direction != "response" {
+			at[key{b.MsgIndex, b.Position}] = b.Hash
+		}
+	}
+	out := map[string]string{}
+	for _, b := range shown {
+		if b.Direction == "response" {
+			continue
+		}
+		if h, ok := at[key{b.MsgIndex, b.Position}]; ok && h != b.Hash {
+			out[b.Hash] = h
+		}
+	}
+	return out
 }

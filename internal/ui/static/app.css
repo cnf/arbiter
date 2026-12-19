@@ -1249,6 +1249,14 @@ tr.more-row > td { padding: 12px 1rem; text-align: center; }
 .json-block .jn { border-radius: 3px; cursor: pointer; }
 .json-block .jn-earlier { opacity: 0.72; }
 .json-block .jn-tag, .jn-legend { font-family: var(--sans); font-size: 11px; color: var(--text-faint); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; margin-right: 4px; }
+/* Wrap mode (#119 toggle): wrap long lines and show strings' \n as real
+ * breaks; off, a \n stays the visible escape and lines scroll. */
+.json-block .j-br { display: none; }
+.json-dock.json-wrap .json-block { white-space: pre-wrap; overflow-wrap: anywhere; }
+.json-dock.json-wrap .json-block .j-br { display: inline; }
+.json-dock.json-wrap .json-block .j-nl { color: var(--text-faint); }
+.json-wrap-toggle { display: inline-flex; align-items: center; gap: 4px; font-family: var(--sans); font-size: 12px; color: var(--text-faint); cursor: pointer; margin-left: auto; }
+.json-wrap-toggle + .x { margin-left: 10px; }
 .linked-hit { outline: 2px solid var(--accent); outline-offset: 1px; background: color-mix(in srgb, var(--accent) 10%, transparent); opacity: 1 !important; }
 /* JSON syntax colours: theme tokens only, so light mode follows. A not-stored
  * placeholder gets the warn colour so gaps stand out from real values. */

@@ -348,13 +348,48 @@
     var q = '[data-hash="' + hash + '"], [data-hash-alt="' + hash + '"]';
     return Array.prototype.slice.call(pane.querySelectorAll(q));
   }
+  /* inspectorForNode adds the node's data-hash-alt: the same block in the
+   * other view, when a guardrail rewrote it (the inspector shows the
+   * after-guardrails form, the JSON defaults to the client original). */
+  function inspectorForNode(node) {
+    var out = inspectorFor(node.getAttribute("data-hash"));
+    var alt = node.getAttribute("data-hash-alt");
+    return alt ? out.concat(inspectorFor(alt)) : out;
+  }
   function jsonFor(hashes) {
     if (!jsonOpen() || !hashes.length) return [];
     var out = [];
     hashes.forEach(function (h) {
-      Array.prototype.forEach.call(jsonDock.querySelectorAll('.jn[data-hash="' + h + '"]'), function (n) { out.push(n); });
+      var q = '.jn[data-hash="' + h + '"], .jn[data-hash-alt="' + h + '"]';
+      Array.prototype.forEach.call(jsonDock.querySelectorAll(q), function (n) {
+        if (out.indexOf(n) < 0) out.push(n);
+      });
     });
     return out;
+  }
+
+  /* Wrap mode: long lines wrap and strings break at their \n. Remembered
+   * across visits, like the list width. */
+  var WRAP_KEY = "arbiter.transcript.jsonWrap";
+  var jsonWrap = false;
+  try { jsonWrap = window.localStorage.getItem(WRAP_KEY) === "1"; } catch (err) { /* private mode */ }
+  function applyWrap() {
+    if (!jsonDock) return;
+    jsonDock.classList.toggle("json-wrap", jsonWrap);
+    var box = jsonDock.querySelector("[data-json-wrap]");
+    if (box) box.checked = jsonWrap;
+  }
+
+  /* scrollToNode brings a JSON node into view vertically only. The browser's
+   * own scrollIntoView also scrolls a <pre> sideways to a deep node, which
+   * leaves the document cut off on the left. */
+  function scrollToNode(node) {
+    var body = node.closest(".json-body");
+    if (!body) return;
+    var nb = node.getBoundingClientRect(), bb = body.getBoundingClientRect();
+    if (nb.top < bb.top || nb.bottom > bb.bottom) {
+      body.scrollTop += nb.top - bb.top - bb.height / 3;
+    }
   }
 
   if (jsonDock) {
@@ -363,6 +398,7 @@
       jsonDock.hidden = false;
       if (tbody) tbody.classList.add("json-open");
       jsonDock.scrollTop = 0;
+      applyWrap();
     });
     jsonDock.addEventListener("click", function (ev) {
       if (ev.target.hasAttribute("data-json-close")) { closeJSON(); return; }
@@ -377,7 +413,7 @@
         if (!select(origin)) window.location.href = urlForId(origin);
         return;
       }
-      var hit = inspectorFor(node.getAttribute("data-hash"));
+      var hit = inspectorForNode(node);
       if (hit.length) {
         hit[0].scrollIntoView({ block: "center", behavior: "smooth" });
         light(hit.concat([node]));
@@ -386,7 +422,13 @@
     jsonDock.addEventListener("mouseover", function (ev) {
       var node = ev.target.closest(".jn");
       if (!node) { clearLit(); return; }
-      light([node].concat(inspectorFor(node.getAttribute("data-hash"))));
+      light([node].concat(inspectorForNode(node)));
+    });
+    jsonDock.addEventListener("change", function (ev) {
+      if (!ev.target.hasAttribute("data-json-wrap")) return;
+      jsonWrap = ev.target.checked;
+      try { window.localStorage.setItem(WRAP_KEY, jsonWrap ? "1" : ""); } catch (err) { /* private mode */ }
+      applyWrap();
     });
     jsonDock.addEventListener("mouseleave", clearLit);
     pane.addEventListener("mouseover", function (ev) {
@@ -398,7 +440,7 @@
       var nodes = jsonFor(hashes);
       if (nodes.length) {
         light([el].concat(nodes));
-        nodes[0].scrollIntoView({ block: "nearest" });
+        scrollToNode(nodes[0]);
       } else {
         clearLit();
       }

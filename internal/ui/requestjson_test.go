@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"encoding/json"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -49,7 +50,7 @@ func rebuilt(t *testing.T, h *Handler) requestJSONView {
 	if err != nil {
 		t.Fatalf("ContentForRequest: %v", err)
 	}
-	v := buildRequestJSON(row, blocks, h.blockOrigins(ctx, row, blocks))
+	v := buildRequestJSON(row, blocks, h.blockOrigins(ctx, row, blocks, nil))
 	if v.Note != "" {
 		t.Fatalf("rebuild failed: %s", v.Note)
 	}
@@ -345,5 +346,48 @@ func TestRequestJSONLinksHistoryToItsTurn(t *testing.T) {
 	hash := n[i : i+64]
 	if !strings.Contains(page, `<div data-hash="`+hash+`">`) {
 		t.Errorf("no inspector element carries the JSON node's hash %s", hash)
+	}
+}
+
+// A pre-guardrail rewrote the system prompt: the inspector's preamble button
+// carries the after-guardrails hash, the default JSON view the client's. The
+// JSON node must carry the other one too, or the two never link (seen live).
+func TestRequestJSONLinksGuardrailedPreamble(t *testing.T) {
+	req, err := translator.NewDefaultTranslator().ToNormalized([]byte(`{"model":"m","messages":[{"role":"system","content":"be terse"},{"role":"user","content":"hi"}]}`), "openai")
+	if err != nil {
+		t.Fatal(err)
+	}
+	guarded := *req
+	guarded.SystemPrompt = "GUARD\n\n" + req.SystemPrompt
+	now := time.Now().UTC()
+	h, _ := newSeededHandler(t, store.Event{TraceID: "t", SessionKey: "s-gr", Kind: "client", Format: "openai", Provider: "p", Model: "m",
+		StatusCode: 200, Ts: now, ArrivalTs: now, Content: &store.CapturedContent{
+			Request: store.CaptureRequest(req), RequestGuardrailed: store.CaptureRequest(&guarded),
+			Response: store.CaptureResponse(&types.NormalizedResponse{Content: []types.ContentBlock{types.TextBlock("ok")}}, "assistant"),
+		}})
+	page := serve(t, h, "GET", "/admin/ui/session?key=s-gr", false).Body.String()
+	m := regexp.MustCompile(`data-preamble-trigger data-hash="([0-9a-f]{64})"`).FindStringSubmatch(page)
+	if m == nil {
+		t.Fatal("preamble button carries no hash")
+	}
+	for _, view := range []string{"", "?view=guardrailed"} {
+		frag := serve(t, h, "GET", "/admin/ui/requests/1/json"+view, true).Body.String()
+		if !strings.Contains(frag, `data-hash="`+m[1]+`"`) && !strings.Contains(frag, `data-hash-alt="`+m[1]+`"`) {
+			t.Errorf("JSON view %q has no node for the preamble button's block %s", view, m[1])
+		}
+	}
+}
+
+func TestSplitNewlineEscapes(t *testing.T) {
+	for in, want := range map[string][]string{
+		`"a\nb"`:      {`"a`, `b"`},
+		`"a\\nb"`:     {`"a\\nb"`}, // an escaped backslash, then a plain n
+		`"a\\\nb"`:    {`"a\\`, `b"`},
+		`"no breaks"`: {`"no breaks"`},
+	} {
+		got := splitNewlineEscapes(in)
+		if strings.Join(got, "|") != strings.Join(want, "|") {
+			t.Errorf("split %s = %q, want %q", in, got, want)
+		}
 	}
 }

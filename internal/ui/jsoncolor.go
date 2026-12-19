@@ -32,6 +32,11 @@ type jsonLink struct {
 	Here   bool
 	// Seq is the origin turn's number, 0 when Here or unknown.
 	Seq int
+	// Alt is the hash of the same block in the other view (client original
+	// vs after guardrails) when a guardrail rewrote it: the inspector shows
+	// the after-guardrails form, so without it a rewritten block would link
+	// nowhere from the client-original JSON.
+	Alt string
 }
 
 // linker decides which parts of an encoded request are which stored block.
@@ -100,7 +105,7 @@ func (l *linker) link(v interface{}, key string) *jsonLink {
 // origin maps a block hash to the request that first carried it and seq maps
 // that request to its turn number; a block with no known origin is still
 // linked (to this request), since the inspector may show it.
-func newLinker(blocks []store.ContentBlock, here int64, origin map[string]int64, seq map[int64]int) *linker {
+func newLinker(blocks []store.ContentBlock, here int64, origin map[string]int64, seq map[int64]int, alt map[string]string) *linker {
 	l := &linker{byText: map[string]*jsonLink{}, byCall: map[string]*jsonLink{}, byRes: map[string]*jsonLink{}, byTool: map[string]*jsonLink{}}
 	for _, b := range blocks {
 		if !b.Captured {
@@ -110,7 +115,7 @@ func newLinker(blocks []store.ContentBlock, here int64, origin map[string]int64,
 		if !ok {
 			at = here
 		}
-		link := &jsonLink{Hash: b.Hash, Origin: at, Here: at == here}
+		link := &jsonLink{Hash: b.Hash, Origin: at, Here: at == here, Alt: alt[b.Hash]}
 		if !link.Here {
 			link.Seq = seq[at]
 		}
@@ -236,4 +241,24 @@ func quote(s string) string {
 	enc.SetEscapeHTML(false)
 	_ = enc.Encode(s)
 	return strings.TrimSuffix(buf.String(), "\n")
+}
+
+// splitNewlineEscapes splits a JSON string token at its \n escapes, so the
+// JSON view's wrap mode can break the line there. A \\ is an escaped
+// backslash, so the n after it is a plain letter, not a newline. The pieces
+// keep everything but the \n escapes themselves; the template escapes them.
+func splitNewlineEscapes(tok string) []string {
+	var out []string
+	start := 0
+	for i := 0; i < len(tok); i++ {
+		if tok[i] != '\\' || i+1 >= len(tok) {
+			continue
+		}
+		if tok[i+1] == 'n' {
+			out = append(out, tok[start:i])
+			start = i + 2
+		}
+		i++ // skip the escaped character, whatever it is
+	}
+	return append(out, tok[start:])
 }

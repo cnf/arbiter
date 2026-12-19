@@ -142,3 +142,16 @@ func WrongModeTarget(cfg ProviderConfig, model, requestKind string) string {
 	}
 	return ""
 }
+
+// decisionsPath is TypeSafe's System One path, the default for a provider's
+// decision calls (also used by DigitalOcean and GoModel).
+const decisionsPath = "/systemone"
+
+// DecisionsEndpoint is the complete URL a provider's decision calls go to:
+// DecisionsURL when set, else Endpoint + /systemone.
+func (p ProviderConfig) DecisionsEndpoint() string {
+	if p.DecisionsURL != "" {
+		return p.DecisionsURL
+	}
+	return p.Endpoint + decisionsPath
+}

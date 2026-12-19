@@ -130,9 +130,10 @@ func TestDecisionsQuestionRejectsUnknownKeys(t *testing.T) {
 version: "1.0"
 providers:
   dec:
-    type: "decisions"
+    type: "openai"
     endpoint: "http://localhost:9000"
-    models: ["judge"]
+    decisions_url: "http://localhost:9000"
+    decisions: ["judge"]
 routers:
   - name: "primary"
     type: "simple"

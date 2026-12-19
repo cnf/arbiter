@@ -98,9 +98,10 @@ func TestPolicyRuleAcceptsTagProducedByDecisionsQuestions(t *testing.T) {
 version: "1.0"
 providers:
   or-decisions:
-    type: "decisions"
+    type: "openai"
     endpoint: "https://openrouter.ai/api/alpha/decisions"
-    models: ["~typesafe/jev-latest"]
+    decisions_url: "https://openrouter.ai/api/alpha/decisions"
+    decisions: ["~typesafe/jev-latest"]
 routers:
   - name: "policy"
     type: "policy"

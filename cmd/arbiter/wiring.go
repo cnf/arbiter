@@ -36,16 +36,18 @@ func buildPipeline(cfg *config.Config, logger logging.Logger, writer store.Write
 			}
 		}
 		providers[name] = types.ProviderConfig{
-			Name:       name,
-			Type:       pc.Type,
-			Endpoint:   pc.Endpoint,
-			APIKey:     pc.Key,
-			Models:     pc.Models,
-			Embeddings: pc.Embeddings,
-			Headers:    pc.Headers,
-			Timeout:    timeout,
-			RetryMax:   pc.RetryMax,
-			CacheTTL:   cacheTTL,
+			Name:         name,
+			Type:         pc.Type,
+			Endpoint:     pc.Endpoint,
+			APIKey:       pc.Key,
+			Models:       pc.Models,
+			Embeddings:   pc.Embeddings,
+			Decisions:    pc.Decisions,
+			DecisionsURL: pc.DecisionsURL,
+			Headers:      pc.Headers,
+			Timeout:      timeout,
+			RetryMax:     pc.RetryMax,
+			CacheTTL:     cacheTTL,
 
 			SendSessionID: pc.SendSessionID,
 			Billing:       pc.Billing,

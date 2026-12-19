@@ -54,13 +54,13 @@ func noulAnswer(p float64) types.DecisionAnswer {
 	return types.DecisionAnswer{Type: types.DecisionNoul, Noul: p}
 }
 
-// decisionsProvider is a provider that speaks the decisions protocol: its
-// endpoint is the complete URL, not an API root.
+// decisionsProvider is a provider listing a decision model, with OpenRouter's
+// complete decisions URL.
 func decisionsProvider(name string) types.ProviderConfig {
 	return types.ProviderConfig{
-		Name: name, Type: "decisions",
-		Endpoint: "https://openrouter.ai/api/alpha/decisions",
-		APIKey:   "test-key", Models: []string{"~typesafe/jev-latest"},
+		Name: name, Type: "openai",
+		Endpoint: "https://openrouter.ai/api/v1", DecisionsURL: "https://openrouter.ai/api/alpha/decisions",
+		APIKey: "test-key", Decisions: []string{"~typesafe/jev-latest"},
 	}
 }
 
@@ -118,7 +118,7 @@ func TestDecisionsClassifierModelTargetSendsToDeclaringProvider(t *testing.T) {
 		testProvider: decisionReply(map[string]types.DecisionAnswer{"domain": choice("chat", 0.9, nil)}),
 	}}
 	c := NewDecisionsClassifier(
-		"domain-decisions", nil, &Target{Model: "~typesafe/jev-latest"},
+		"domain-decisions", nil, &Target{Model: "~typesafe/jev-latest", Decisions: true},
 		client, map[string]types.ProviderConfig{testProvider: decisionsProvider(testProvider)},
 		[]DecisionQuestionConfig{{
 			Name: "domain", Axis: AxisDomain, Type: types.DecisionChoice,

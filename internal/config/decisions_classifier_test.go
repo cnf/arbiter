@@ -17,9 +17,10 @@ providers:
     endpoint: "https://api.anthropic.com"
     models: ["claude-3-haiku"]
   or-decisions:
-    type: "decisions"
+    type: "openai"
     endpoint: "https://openrouter.ai/api/alpha/decisions"
-    models: ["~typesafe/jev-latest"]
+    decisions_url: "https://openrouter.ai/api/alpha/decisions"
+    decisions: ["~typesafe/jev-latest"]
 routers:
   - name: "primary"
     type: "simple"
@@ -526,8 +527,84 @@ classifiers:`+domainHeuristic+`
           labels: ["code_generation", "chat"]
       fallback: "domain-heuristic"
 `)
-	if err == nil || !strings.Contains(err.Error(), `needs a provider of type "decisions"`) {
-		t.Fatalf("want a wrong-provider-type error, got %v", err)
+	if err == nil || !strings.Contains(err.Error(), "not listed under that provider's decisions:") {
+		t.Fatalf("want a not-a-decision-model error, got %v", err)
+	}
+}
+
+// The model: form gets the same check, and says when the model is a chat one.
+func TestDecisionsClassifierRejectsChatModelTarget(t *testing.T) {
+	err := loadConfig(t, decisionsBase+`
+classifiers:`+domainHeuristic+`
+  - name: "domain-decisions"
+    type: "decisions"
+    config:
+      model: "claude-3-haiku"
+      questions:
+        domain:
+          axis: "domain"
+          type: "choice"
+          labels: ["code_generation", "chat"]
+      fallback: "domain-heuristic"
+`)
+	if err == nil || !strings.Contains(err.Error(), "is a chat model") {
+		t.Fatalf("want a chat-model error, got %v", err)
+	}
+}
+
+// A group alias is checked member by member: one chat member is enough to
+// refuse it.
+func TestDecisionsClassifierRejectsGroupWithChatMember(t *testing.T) {
+	err := loadConfig(t, decisionsBase+`
+  mixed:
+    type: "group"
+    members:
+      - { provider: "or-decisions", model: "~typesafe/jev-latest" }
+      - { provider: "claude", model: "claude-3-haiku" }
+classifiers:`+domainHeuristic+`
+  - name: "domain-decisions"
+    type: "decisions"
+    config:
+      alias: "mixed"
+      questions:
+        domain:
+          axis: "domain"
+          type: "choice"
+          labels: ["code_generation", "chat"]
+      fallback: "domain-heuristic"
+`)
+	if err == nil || !strings.Contains(err.Error(), "claude/claude-3-haiku, which is not listed") {
+		t.Fatalf("want the chat member named, got %v", err)
+	}
+}
+
+// The removed provider type fails load with the migration in the message.
+func TestDecisionsProviderTypeIsRemoved(t *testing.T) {
+	err := loadConfig(t, strings.Replace(decisionsBase, `type: "openai"
+    endpoint: "https://openrouter.ai/api/alpha/decisions"`, `type: "decisions"
+    endpoint: "https://openrouter.ai/api/alpha/decisions"`, 1))
+	if err == nil || !strings.Contains(err.Error(), `type "decisions" was removed`) || !strings.Contains(err.Error(), "decisions_url") {
+		t.Fatalf("want the migration error, got %v", err)
+	}
+}
+
+func TestDecisionsListRules(t *testing.T) {
+	for name, tc := range map[string]struct{ from, to, want string }{
+		"anthropic type": {`type: "openai"
+    endpoint: "https://openrouter.ai/api/alpha/decisions"`, `type: "anthropic"
+    endpoint: "https://openrouter.ai/api/alpha/decisions"`, `decisions need type "openai"`},
+		"also a chat model": {`decisions: ["~typesafe/jev-latest"]`, `decisions: ["~typesafe/jev-latest"]
+    models: ["~typesafe/jev-latest"]`, "listed under decisions and under models"},
+		"url not absolute":   {`decisions_url: "https://openrouter.ai/api/alpha/decisions"`, `decisions_url: "/api/alpha/decisions"`, "must be a complete http(s) URL"},
+		"url without models": {`decisions: ["~typesafe/jev-latest"]`, `decisions: []`, "no decisions: models are listed"},
+	} {
+		cfg := strings.Replace(decisionsBase, tc.from, tc.to, 1)
+		if cfg == decisionsBase {
+			t.Fatalf("%s: replacement did not apply", name)
+		}
+		if err := loadConfig(t, cfg); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: err = %v, want %q", name, err, tc.want)
+		}
 	}
 }
 

@@ -56,7 +56,7 @@ not measured, and sits apart from the recorded columns for that reason. */}}
       <tbody>
         {{range .Models}}
         <tr{{if not .Usage}} class="idle"{{end}}>
-          <td class="mono">{{.Model}}{{if .Embedding}} <span class="models-nocat" title="listed under the provider's embeddings: served by /v1/embeddings">embedding</span>{{end}}{{if not .Catalog}} <span class="models-nocat" title="no model_catalog row: cost is unknown and the model ranks last in cheapest/fastest groups">no catalog</span>{{end}}</td>
+          <td class="mono">{{.Model}}{{if .Embedding}} <span class="models-nocat" title="listed under the provider's embeddings: served by /v1/embeddings">embedding</span>{{end}}{{if .Decision}} <span class="models-nocat" title="listed under the provider's decisions: asked by decisions classifiers only">decisions</span>{{end}}{{if not .Catalog}} <span class="models-nocat" title="no model_catalog row: cost is unknown and the model ranks last in cheapest/fastest groups">no catalog</span>{{end}}</td>
           {{with .Catalog}}
           <td class="num">{{tokenLimit .MaxInputTokens}}</td>
           <td class="num">{{tokenLimit .MaxOutputTokens}}</td>

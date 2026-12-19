@@ -278,7 +278,8 @@ func buildLLMClassifier(cc config.ClassifierConfig, resolver *router.AliasResolv
 
 // buildDecisionsClassifier builds a "decisions" classifier: alias (required)
 // names the configured alias its decision calls route through — which must
-// resolve to a provider of type "decisions" (config validation enforces that),
+// resolve to a model listed under a provider's decisions: (config validation
+// enforces that),
 // questions (required) are the typed questions asked in ONE call, each with its
 // own `axis` choosing the Signals field it fills, escape (optional) names the
 // label meaning "no option fits", instructions (optional) is the question's
@@ -300,9 +301,9 @@ func buildDecisionsClassifier(cc config.ClassifierConfig, resolver *router.Alias
 	}
 	var target *classifier.Target
 	if alias != "" {
-		target = &classifier.Target{Alias: alias}
+		target = &classifier.Target{Alias: alias, Decisions: true}
 	} else {
-		target = &classifier.Target{Model: model}
+		target = &classifier.Target{Model: model, Decisions: true}
 	}
 	rawQuestions, ok := cc.Config["questions"].(map[string]interface{})
 	if !ok || len(rawQuestions) == 0 {

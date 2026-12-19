@@ -26,9 +26,10 @@ providers:
     endpoint: "`+srv+`"
     models: ["big", "small", "judge"]
   dec:
-    type: "decisions"
+    type: "openai"
     endpoint: "`+srv+`"
-    models: ["decider"]
+    decisions_url: "`+srv+`"
+    decisions: ["decider"]
 aliases:
   cheap: { type: "pinned", provider: "up", model: "small" }
   classify: { type: "pinned", provider: "up", model: "judge" }

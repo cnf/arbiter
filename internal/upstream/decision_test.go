@@ -43,9 +43,10 @@ func decisionRoute(url string) types.Route {
 		Provider: "or-decisions",
 		Model:    "~typesafe/jev-latest",
 		Config: types.ProviderConfig{
-			Name: "or-decisions", Type: "decisions",
-			Endpoint: url, APIKey: "test-key",
-			Headers: map[string]string{"X-Custom": "yes"},
+			Name: "or-decisions", Type: "openai",
+			Endpoint: "http://api-root.invalid", DecisionsURL: url, APIKey: "test-key",
+			Decisions: []string{"~typesafe/jev-latest"},
+			Headers:   map[string]string{"X-Custom": "yes"},
 		},
 	}
 }
@@ -66,12 +67,10 @@ func sampleDecisionRequest() *types.DecisionRequest {
 	}
 }
 
-// The endpoint is called verbatim, with no path appended: for a "decisions"
-// provider `endpoint` is the COMPLETE URL. Every other provider type appends
-// its own suffix, so this is the one assertion that pins the deliberate
-// inconsistency in place — and it is what lets a vendor path change be a config
-// edit rather than a code change.
-func TestDecideCallsEndpointVerbatim(t *testing.T) {
+// decisions_url is called verbatim, with no path appended: it is the COMPLETE
+// URL. This is what lets a vendor path change (OpenRouter's alpha path) be a
+// config edit rather than a code change.
+func TestDecideCallsDecisionsURLVerbatim(t *testing.T) {
 	const body = `{"model":"jev-1.13.0","answers":{"domain":{"type":"choice","choice":"code_generation","confidence":0.92,"probabilities":{"code_generation":0.92,"other":0.08}}},"usage":{"input_tokens":190,"output_tokens":0}}`
 	srv := newDecisionServer(t, 200, body)
 	// A path with no /chat/completions in it, so an appended suffix would show.
@@ -208,5 +207,20 @@ func TestDecideHonoursProviderTimeout(t *testing.T) {
 	client := NewHTTPClient(nil)
 	if _, err := client.Decide(context.Background(), route, sampleDecisionRequest()); err == nil {
 		t.Fatal("want a timeout error")
+	}
+}
+
+// Without decisions_url the call goes to endpoint + /systemone, TypeSafe's
+// own path.
+func TestDecideDefaultsToSystemOnePath(t *testing.T) {
+	const body = `{"model":"jev-1","answers":{"x":{"type":"noul","noul":0.9}},"usage":{"input_tokens":3,"output_tokens":0}}`
+	srv := newDecisionServer(t, 200, body)
+	route := decisionRoute("")
+	route.Config.Endpoint = srv.URL + "/v1"
+	if _, err := NewHTTPClient(nil).Decide(context.Background(), route, sampleDecisionRequest()); err != nil {
+		t.Fatalf("Decide: %v", err)
+	}
+	if srv.lastPath != "/v1/systemone" {
+		t.Fatalf("path = %q, want /v1/systemone", srv.lastPath)
 	}
 }

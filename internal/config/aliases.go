@@ -47,6 +47,9 @@ func (c *Config) validateAliases() error {
 		for _, m := range pc.Embeddings {
 			declaredModels[m] = provider
 		}
+		for _, m := range pc.Decisions {
+			declaredModels[m] = provider
+		}
 	}
 
 	for name, a := range c.Aliases {

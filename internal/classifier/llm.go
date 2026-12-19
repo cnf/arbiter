@@ -301,6 +301,9 @@ func (c *LLMClassifier) matchVerdict(reply string) (label *types.Label, isLabel 
 type Target struct {
 	Alias string // configured alias name (pinned/group); empty when Model is set
 	Model string // declared provider model name; empty when Alias is set
+	// Decisions looks Model up in providers' decisions: lists instead of
+	// their chat models (#127): a decisions classifier's target.
+	Decisions bool
 }
 
 // routes resolves the target into candidate routes (primary + group
@@ -328,7 +331,7 @@ func (t *Target) routes(resolver *router.AliasResolver, providers map[string]typ
 		return append([]types.Route{primary}, fallbacks...), nil
 	}
 	// A literal model name: find the provider that declares it.
-	provider, ok := providerForModel(providers, t.Model)
+	provider, ok := providerForModel(providers, t.Model, t.Decisions)
 	if !ok {
 		return nil, fmt.Errorf("model %q is not a declared model of any configured provider", t.Model)
 	}
@@ -336,16 +339,21 @@ func (t *Target) routes(resolver *router.AliasResolver, providers map[string]typ
 	return []types.Route{{Provider: provider, Model: t.Model, Config: cfg, Rationale: fmt.Sprintf("classifier model %q", t.Model)}}, nil
 }
 
-// providerForModel finds the provider that declares model. Providers are
-// checked in sorted order so the result is stable.
-func providerForModel(providers map[string]types.ProviderConfig, model string) (string, bool) {
+// providerForModel finds the provider that declares model, among chat models
+// or, with decisions, among decision models. Providers are checked in sorted
+// order so the result is stable.
+func providerForModel(providers map[string]types.ProviderConfig, model string, decisions bool) (string, bool) {
 	names := make([]string, 0, len(providers))
 	for name := range providers {
 		names = append(names, name)
 	}
 	sort.Strings(names)
 	for _, name := range names {
-		if types.ModelDeclaredIn(providers[name].Models, model) {
+		list := providers[name].Models
+		if decisions {
+			list = providers[name].Decisions
+		}
+		if types.ModelDeclaredIn(list, model) {
 			return name, true
 		}
 	}

@@ -869,12 +869,22 @@ A complete, loadable config showing all three question types (`choice`,
 guard is in
 **[docs/examples/classifier-decisions.yaml](examples/classifier-decisions.yaml)**.
 
-**Decision models are listed under a provider's `decisions:`**, apart from its
-chat `models:` (an `openai`-type provider; a model may not be in both). A
-decision call is not a chat completion: it goes to `endpoint` + `/systemone`
-(TypeSafe's own path), or to `decisions_url` when set — a **complete URL**,
-nothing appended. OpenRouter serves decisions at an unversioned
-`/api/alpha/decisions`, so it needs one:
+**Decision models are listed under a provider's `decisions:`**, beside its
+chat `models:` (an `openai`-type provider). A model may be in both: OpenAI's
+`gpt-6-luna` is a chat model and the Decisions API's model. A decision call is
+not a chat completion, and two protocols exist, chosen by `decisions_type`:
+
+| `decisions_type` | Protocol | Default path |
+|---|---|---|
+| `systemone` (default) | TypeSafe's System One (`state`, questions keyed by name, `noul`); also OpenRouter, DigitalOcean, GoModel | `endpoint` + `/systemone` |
+| `openai` | OpenAI's Decisions API (`input`, a questions array, `predicate`) | `endpoint` + `/decisions` |
+
+The protocol is explicit rather than guessed from the endpoint, because a
+proxy or an unknown vendor would defeat the guess. The classifier's config is
+the same either way (`noul` questions go out as `predicate`); only the wire
+differs. `decisions_url`, when set, is the **complete URL** instead of the
+default path, with nothing appended. OpenRouter serves System One at an
+unversioned `/api/alpha/decisions`, so it needs one:
 
 ```yaml
 providers:
@@ -885,6 +895,22 @@ providers:
     decisions: ["~typesafe/jev-latest"]
     decisions_url: "https://openrouter.ai/api/alpha/decisions"
 ```
+
+OpenAI needs only the type:
+
+```yaml
+providers:
+  openai:
+    type: "openai"
+    endpoint: "https://api.openai.com/v1"
+    models: ["gpt-6-luna"]
+    decisions: ["gpt-6-luna"]
+    decisions_type: "openai"
+```
+
+A model in both lists has one `model_catalog` row, so one price: a
+`gpt-6-luna` decision call (input $0.10/M, output free) and a chat call are
+priced alike. Use the row for the use that matters more.
 
 The whole URL, rather than a path, is in config because the decisions path is
 known to be unstable, so a vendor move is a config edit rather than a code

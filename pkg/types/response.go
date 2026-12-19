@@ -134,12 +134,13 @@ type ProviderConfig struct {
 	// complete URL decision calls go to (#127, see
 	// config.ProviderConfig.Decisions). Empty URL means Endpoint +
 	// /systemone.
-	Decisions    []string
-	DecisionsURL string
-	Headers      map[string]string
-	Timeout      time.Duration
-	RetryMax     int
-	CacheTTL     time.Duration // 0 means "use the pipeline's default session affinity TTL"
+	Decisions     []string
+	DecisionsURL  string
+	DecisionsType string // "systemone" (or empty) | "openai"
+	Headers       map[string]string
+	Timeout       time.Duration
+	RetryMax      int
+	CacheTTL      time.Duration // 0 means "use the pipeline's default session affinity TTL"
 	// SendSessionID sets X-Session-Id on outbound requests to the request's
 	// SessionKey (see config.ProviderConfig.SendSessionID).
 	SendSessionID bool

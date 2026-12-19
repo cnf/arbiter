@@ -349,9 +349,19 @@ type ProviderConfig struct {
 	//
 	// #127. Replaces the removed `type: decisions` provider.
 	Decisions []string `yaml:"decisions,omitempty"`
+	// Which decisions protocol the provider speaks: systemone (TypeSafe's
+	// System One, also served by OpenRouter; the default) or openai
+	// (OpenAI's Decisions API, POST /v1/decisions).
+	//
+	// #127. The two are different wire formats (state vs input, questions as
+	// a map vs an array, noul vs predicate), so this is explicit rather than
+	// guessed from the endpoint: a proxy or an unknown vendor would defeat a
+	// guess.
+	DecisionsType string `yaml:"decisions_type,omitempty"`
 	// The complete URL decision calls are posted to. Omit for endpoint +
-	// /systemone (TypeSafe's own path); set it where the vendor uses
-	// another, for example https://openrouter.ai/api/alpha/decisions.
+	// /systemone (systemone) or endpoint + /decisions (openai); set it where
+	// the vendor uses another, for example
+	// https://openrouter.ai/api/alpha/decisions.
 	//
 	// A full URL rather than a path because the decisions path is unstable
 	// (OpenRouter's is unversioned alpha): a vendor move is a config edit.
@@ -600,9 +610,14 @@ func (c *Config) Validate() error {
 			if m == "" {
 				return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: decisions: empty model name", name), nil)
 			}
-			if modelDeclaredIn(p.Models, m) || modelDeclaredIn(p.Embeddings, m) || modelDeclaredIn(p.Rerank, m) {
-				return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: %q is listed under decisions and under models, embeddings or rerank; a decision model only answers decision calls", name, m), nil)
-			}
+		}
+		switch p.DecisionsType {
+		case "", DecisionsSystemOne, DecisionsOpenAI:
+		default:
+			return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: unknown decisions_type %q (want %q or %q)", name, p.DecisionsType, DecisionsSystemOne, DecisionsOpenAI), nil)
+		}
+		if p.DecisionsType != "" && len(p.Decisions) == 0 {
+			return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: decisions_type is set but no decisions: models are listed", name), nil)
 		}
 		if p.DecisionsURL != "" {
 			if len(p.Decisions) == 0 {
@@ -858,6 +873,12 @@ func validateClassifierAxes(cs []ClassifierConfig) error {
 func modelDeclaredIn(models []string, model string) bool {
 	return types.ModelDeclaredIn(models, model)
 }
+
+// Decisions protocols (#127). See ProviderConfig.DecisionsType.
+const (
+	DecisionsSystemOne = "systemone"
+	DecisionsOpenAI    = "openai"
+)
 
 // Catalog row modes (#127). See ModelCatalogEntry.Mode.
 const (

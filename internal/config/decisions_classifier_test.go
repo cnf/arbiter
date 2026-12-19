@@ -593,8 +593,10 @@ func TestDecisionsListRules(t *testing.T) {
 		"anthropic type": {`type: "openai"
     endpoint: "https://openrouter.ai/api/alpha/decisions"`, `type: "anthropic"
     endpoint: "https://openrouter.ai/api/alpha/decisions"`, `decisions need type "openai"`},
-		"also a chat model": {`decisions: ["~typesafe/jev-latest"]`, `decisions: ["~typesafe/jev-latest"]
-    models: ["~typesafe/jev-latest"]`, "listed under decisions and under models"},
+		"unknown type": {`decisions: ["~typesafe/jev-latest"]`, `decisions: ["~typesafe/jev-latest"]
+    decisions_type: "jev"`, `unknown decisions_type "jev"`},
+		"type without models": {`decisions: ["~typesafe/jev-latest"]`, `decisions: []
+    decisions_type: "openai"`, "decisions_type is set but no decisions: models"},
 		"url not absolute":   {`decisions_url: "https://openrouter.ai/api/alpha/decisions"`, `decisions_url: "/api/alpha/decisions"`, "must be a complete http(s) URL"},
 		"url without models": {`decisions: ["~typesafe/jev-latest"]`, `decisions: []`, "no decisions: models are listed"},
 	} {
@@ -732,5 +734,44 @@ classifiers:`+domainHeuristic+`
 `)
 	if err == nil || !strings.Contains(err.Error(), `requires "axis"`) {
 		t.Fatalf("want a missing-axis error, got %v", err)
+	}
+}
+
+// OpenAI names one model for chat and for its Decisions API (gpt-6-luna), so
+// a model may be under models: and decisions: at once.
+func TestDecisionModelMayAlsoBeAChatModel(t *testing.T) {
+	cfg := loadConfigOK(t, `
+version: "1.0"
+providers:
+  openai:
+    type: "openai"
+    endpoint: "https://api.openai.com/v1"
+    models: ["gpt-6-luna"]
+    decisions: ["gpt-6-luna"]
+    decisions_type: "openai"
+routers:
+  - name: "primary"
+    type: "simple"
+    config:
+      default_provider: "openai"
+classifiers:
+  - name: "domain-heuristic"
+    type: "heuristic"
+    axis: "domain"
+    config:
+      keywords: { code_generation: ["write"] }
+  - name: "luna"
+    type: "decisions"
+    config:
+      model: "gpt-6-luna"
+      questions:
+        domain:
+          axis: "domain"
+          type: "choice"
+          labels: ["code_generation", "chat"]
+      fallback: "domain-heuristic"
+`)
+	if cfg.Providers["openai"].DecisionsType != DecisionsOpenAI {
+		t.Fatalf("decisions_type = %q", cfg.Providers["openai"].DecisionsType)
 	}
 }

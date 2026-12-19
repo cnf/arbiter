@@ -67,7 +67,7 @@ func TestUnknownRouteReturnsJSON404(t *testing.T) {
 	}
 	_, r := newTestRouter(t, path, "")
 
-	for _, target := range []string{"/nope", "/v1/nope", "/v1/embeddings"} {
+	for _, target := range []string{"/nope", "/v1/nope", "/v1/audio/speech"} {
 		resp := httptest.NewRecorder()
 		r.ServeHTTP(resp, httptest.NewRequest(http.MethodGet, target, nil))
 		if resp.Code != http.StatusNotFound {
@@ -99,6 +99,7 @@ func TestChatEndpointsRegisteredBothPlainAndV1(t *testing.T) {
 	pairs := [][2]string{
 		{"/v1/messages", "/messages"},
 		{"/chat/completions", "/v1/chat/completions"},
+		{"/v1/embeddings", "/embeddings"},
 	}
 	for _, pair := range pairs {
 		var codes [2]int

@@ -641,6 +641,10 @@
           "description": "Free-form extra data, passed through to the /models list. Arbiter itself does not use it.",
           "type": "object"
         },
+        "mode": {
+          "description": "What kind of model this is: chat or embedding. Omitted means chat. A row marked embedding must be for a model listed under the provider's embeddings, or load fails.",
+          "type": "string"
+        },
         "model": {
           "description": "The model this row is for, as declared on the provider.",
           "type": "string"
@@ -823,6 +827,13 @@
         "cache_ttl": {
           "description": "How long a conversation pin to this provider lasts, overriding session_affinity.default_ttl (for example to match its prompt-cache lifetime).",
           "type": "string"
+        },
+        "embeddings": {
+          "description": "The embedding models this provider serves, by their upstream names (openai and ollama types only). Kept apart from models so a chat request can never be routed to one; a model that does both is listed in both.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         "endpoint": {
           "description": "Base URL of the upstream API, for example https://api.anthropic.com or http://localhost:4000/v1. A trailing slash is removed.",

@@ -12,6 +12,7 @@ recorded.
 | `POST /v1/messages`, `POST /messages` | Anthropic Messages API |
 | `POST /chat/completions`, `POST /v1/chat/completions` | OpenAI Chat Completions |
 | `POST /responses`, `POST /v1/responses` | OpenAI Responses API, stateless (see [Codex](#codex-and-the-responses-api)) |
+| `POST /embeddings`, `POST /v1/embeddings` | OpenAI embeddings (see [Embeddings](#embeddings)) |
 | `GET /models`, `GET /v1/models` | model list (OpenAI shape): provider models, aliases, and advertised capabilities |
 | `GET /health` | liveness |
 | `GET /` | 302 to `/admin/ui/` |
@@ -116,6 +117,53 @@ and route it somewhere cheap, and it
 nests such a call under the conversation it named in the Sessions view.
 
 Nothing is hidden from the store. If a call was made, there is a row.
+
+## Embeddings
+
+`POST /v1/embeddings` (and `/embeddings`) takes the OpenAI embeddings body —
+for example from a memory store — and returns the upstream's reply unchanged.
+Only `model` is replaced with the routed model; every other field
+(`dimensions`, `encoding_format`, provider extras) is passed through.
+
+Embedding models are declared apart from chat models, on `openai` and
+`ollama` providers only:
+
+```yaml
+providers:
+  openrouter:
+    type: "openai"
+    endpoint: "https://openrouter.ai/api/v1"
+    models: ["anthropic/claude-haiku-5.5"]          # chat
+    embeddings: ["openai/text-embedding-3-small"]  # /v1/embeddings
+```
+
+A model serving both is listed in both. A chat request never reaches a model
+listed only under `embeddings:`, and `/v1/embeddings` never reaches a chat
+model.
+
+The `model` field may name a declared embedding model, or a pinned or group
+alias that targets one. Without a `model` (or with a force alias), the
+routers decide: an embeddings request carries `request_kind: "embedding"`
+and no other signal (no classifier runs on it), so
+`when: { request_kind: "embedding" }` picks it out. A rule whose target is not
+an embedding model is skipped.
+
+**The model never changes on a retry or fallback.** Vectors from two models
+cannot be compared, so a memory store whose request quietly moved to another
+model would store vectors its searches no longer match. A failed request is
+tried again only on the same model at another provider, matched by the last
+segment of its name (`openai/text-embedding-3-small` on OpenRouter is
+`text-embedding-3-small` on OpenAI). `routing.fallback_providers` is not used,
+and a group alias may hold only one embedding model, on as many providers as
+you like.
+
+None of the chat pipeline's conversation features apply: no session key, no
+affinity pin, no guardrails, and the input and vectors are not captured even
+with `capture_content` on. Each call is recorded with format `embeddings`,
+input tokens only, and a cost from the catalog's `input_cost_per_mtok`.
+
+`/v1/models` lists embedding models with `"mode": "embedding"` (chat models
+carry no `mode`), and the Models page tags them `embedding`.
 
 ## Attachments (images, PDFs, documents)
 

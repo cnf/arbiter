@@ -162,3 +162,31 @@ func TestModelsPageFragment(t *testing.T) {
 		t.Error("fragment carried the full layout")
 	}
 }
+
+// Embedding models (#127) get a row tagged "embedding", and their usage is
+// shown on it instead of counted as not shown.
+func TestModelsPageListsEmbeddingModels(t *testing.T) {
+	now := time.Now().UTC()
+	h, _ := newSeededHandler(t,
+		store.Event{TraceID: "e", Ts: now, Format: types.FormatEmbeddings, Provider: "openrouter", Model: "openai/text-embedding-3-small",
+			RoutingRationale: "r", StatusCode: 200, LatencyMs: 120, RequestKind: types.RequestKindEmbedding,
+			Usage: types.Usage{InputTokens: 4000}},
+	)
+	cfg := modelsTestConfig()
+	p := cfg.Providers["openrouter"]
+	p.Embeddings = []string{"openai/text-embedding-3-small"}
+	cfg.Providers["openrouter"] = p
+	h.SetConfig(cfg)
+
+	body := serve(t, h, "GET", "/admin/ui/models", false).Body.String()
+	row := rowFor(t, body, "openai/text-embedding-3-small")
+	if !strings.Contains(row, ">embedding</span>") || !strings.Contains(row, "120ms") {
+		t.Errorf("embedding row wrong:\n%s", row)
+	}
+	if strings.Contains(body, "not shown") {
+		t.Error("embedding usage counted as not shown")
+	}
+	if strings.Contains(rowFor(t, body, "vendor/model"), ">embedding</span>") {
+		t.Error("chat model tagged as embedding")
+	}
+}

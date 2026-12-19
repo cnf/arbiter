@@ -130,6 +130,9 @@ type Pipeline struct {
 	// configured, so tests and local dev without a DB file work unchanged.
 	store store.Writer
 
+	// embeddings sends /v1/embeddings calls (#127); nil refuses them.
+	embeddings upstream.EmbeddingsClient
+
 	// costCatalog answers cost lookups for computing cost_usd when the
 	// upstream didn't report one. nil means no catalog configured — cost
 	// then stays 0 for those requests.

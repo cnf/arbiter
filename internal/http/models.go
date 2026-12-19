@@ -32,6 +32,8 @@ type modelRecord struct {
 	MaxInputTokens  *int                   `json:"max_input_tokens,omitempty"`
 	MaxOutputTokens *int                   `json:"max_output_tokens,omitempty"`
 	Metadata        map[string]interface{} `json:"metadata,omitempty"`
+	// Mode is "embedding" for an embedding model (#127); omitted for chat.
+	Mode string `json:"mode,omitempty"`
 }
 
 // ModelsHandler lists every model declared in the current configuration.
@@ -49,6 +51,7 @@ func (h *Handler) ModelsHandler(w http.ResponseWriter, r *http.Request) {
 			MaxInputTokens:  model.MaxInputTokens,
 			MaxOutputTokens: model.MaxOutputTokens,
 			Metadata:        model.Metadata,
+			Mode:            model.Mode,
 		})
 	}
 

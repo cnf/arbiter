@@ -138,6 +138,14 @@ type ModelCatalogEntry struct {
 	// fastest.
 	LatencyMsP50 int `yaml:"latency_ms_p50,omitempty"`
 
+	// What kind of model this is: chat or embedding. Omitted means chat. A
+	// row marked embedding must be for a model listed under the provider's
+	// embeddings, or load fails.
+	//
+	// #127. The provider's lists decide what a model is used for; this only
+	// lets a generated catalog catch an embedder filed under models.
+	Mode string `yaml:"mode,omitempty"`
+
 	// Price of prompt-cache reads, US dollars per million tokens. Omitted
 	// means cache reads are priced at 0.
 	//
@@ -260,7 +268,7 @@ var basePathSegment = regexp.MustCompile(`^[A-Za-z0-9._~-]+$`)
 // route table, so a new top-level route cannot be missed here.
 var basePathReserved = map[string]bool{
 	"admin": true, "v1": true, "messages": true, "chat": true,
-	"responses": true, "models": true, "health": true,
+	"responses": true, "models": true, "health": true, "embeddings": true,
 }
 
 // validateBasePath enforces AdminConfig.BasePath's shape — see its doc comment.
@@ -313,6 +321,15 @@ type ProviderConfig struct {
 	// The models this provider serves, by their upstream names. Only these
 	// can be routed to.
 	Models []string `yaml:"models"`
+	// The embedding models this provider serves, by their upstream names
+	// (openai and ollama types only). Kept apart from models so a chat
+	// request can never be routed to one; a model that does both is listed
+	// in both.
+	//
+	// #127. Every chat path (literal routing, aliases, "first model is the
+	// default", fallbacks, /models) reads Models alone, so a separate list is
+	// what keeps them chat-only without each one learning about modes.
+	Embeddings []string `yaml:"embeddings,omitempty"`
 	// Extra HTTP headers sent with every request to this provider. They
 	// override Arbiter's own, but never a client's anthropic-beta.
 	Headers map[string]string `yaml:"headers,omitempty"`
@@ -536,6 +553,14 @@ func (c *Config) Validate() error {
 		}
 		if p.Endpoint == "" {
 			return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: missing endpoint", name), nil)
+		}
+		if len(p.Embeddings) > 0 && p.Type != "openai" && p.Type != "ollama" {
+			return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: embeddings need type \"openai\" or \"ollama\" (type %q has no embeddings endpoint)", name, p.Type), nil)
+		}
+		for _, m := range p.Embeddings {
+			if m == "" {
+				return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: embeddings: empty model name", name), nil)
+			}
 		}
 		if p.Timeout != "" {
 			if _, err := time.ParseDuration(p.Timeout); err != nil {
@@ -784,6 +809,19 @@ func modelDeclaredIn(models []string, model string) bool {
 	return types.ModelDeclaredIn(models, model)
 }
 
+// Catalog row modes (#127). See ModelCatalogEntry.Mode.
+const (
+	ModeChat      = "chat"
+	ModeEmbedding = "embedding"
+)
+
+// declaresAny reports whether the provider declares model in any of its
+// lists (chat models or embeddings). A catalog row prices a model whatever it
+// is used for, so this, not Models alone, is what a row must match.
+func (p ProviderConfig) declaresAny(model string) bool {
+	return modelDeclaredIn(p.Models, model) || modelDeclaredIn(p.Embeddings, model)
+}
+
 func classifierNames(cs []ClassifierConfig) []string {
 	names := make([]string, len(cs))
 	for i, c := range cs {
@@ -955,7 +993,7 @@ func (c *Config) mergeModelCatalogFile(configPath string) error {
 		// cost, ranking it last). Drop it rather than failing config load;
 		// validateModelCatalog below still applies its full strictness to the
 		// inline block, where a typo is still worth catching.
-		if p, ok := c.Providers[e.Provider]; !ok || !modelDeclaredIn(p.Models, e.Model) {
+		if p, ok := c.Providers[e.Provider]; !ok || !p.declaresAny(e.Model) {
 			continue
 		}
 		merged = append(merged, e)

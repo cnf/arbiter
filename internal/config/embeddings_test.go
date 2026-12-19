@@ -1,0 +1,233 @@
+package config
+
+import (
+	"strings"
+	"testing"
+)
+
+// embeddingsConfig declares an embedding model beside the chat models (#127).
+const embeddingsConfig = `
+version: "1.0"
+providers:
+  claude:
+    type: "anthropic"
+    endpoint: "https://api.anthropic.com"
+    models: ["claude-3-haiku"]
+  gpt4:
+    type: "openai"
+    endpoint: "https://api.openai.com/v1"
+    models: ["gpt-4o"]
+    embeddings: ["text-embedding-3-small"]
+routers:
+  - name: "primary"
+    type: "simple"
+    config:
+      default_provider: "claude"
+logging:
+  level: "info"
+`
+
+func TestEmbeddingsListLoads(t *testing.T) {
+	cfg := loadConfigOK(t, embeddingsConfig)
+	p := cfg.Providers["gpt4"]
+	if len(p.Embeddings) != 1 || p.Embeddings[0] != "text-embedding-3-small" {
+		t.Fatalf("Embeddings = %v, want [text-embedding-3-small]", p.Embeddings)
+	}
+	// The chat list is untouched: every chat path reads Models alone, which
+	// is what keeps an embedding model out of chat routing.
+	if len(p.Models) != 1 || p.Models[0] != "gpt-4o" {
+		t.Fatalf("Models = %v, want only the chat model", p.Models)
+	}
+}
+
+func TestEmbeddingsRejectedOnAnthropicProvider(t *testing.T) {
+	err := loadConfig(t, strings.Replace(embeddingsConfig,
+		`models: ["claude-3-haiku"]`,
+		`models: ["claude-3-haiku"]
+    embeddings: ["voyage-3"]`, 1))
+	if err == nil || !strings.Contains(err.Error(), `embeddings need type "openai" or "ollama"`) {
+		t.Fatalf("Load: want embeddings-on-anthropic error, got %v", err)
+	}
+}
+
+func TestEmbeddingsRejectsEmptyName(t *testing.T) {
+	err := loadConfig(t, strings.Replace(embeddingsConfig,
+		`embeddings: ["text-embedding-3-small"]`, `embeddings: [""]`, 1))
+	if err == nil || !strings.Contains(err.Error(), "empty model name") {
+		t.Fatalf("Load: want empty-name error, got %v", err)
+	}
+}
+
+// An alias named like an embedding model would be unreachable once
+// /v1/embeddings resolves declared names first, same as for chat models.
+func TestAliasCollidingWithEmbeddingModelIsRejected(t *testing.T) {
+	err := loadConfig(t, embeddingsConfig+`
+aliases:
+  text-embedding-3-small:
+    type: "pinned"
+    provider: "gpt4"
+    model: "gpt-4o"
+`)
+	if err == nil || !strings.Contains(err.Error(), "collides with a model declared by provider") {
+		t.Fatalf("Load: want alias/model collision error, got %v", err)
+	}
+}
+
+// A catalog row may price an embedding model: it is declared, just not in
+// models.
+func TestCatalogRowForEmbeddingModelLoads(t *testing.T) {
+	cfg := loadConfigOK(t, embeddingsConfig+`
+model_catalog:
+  - provider: "gpt4"
+    model: "text-embedding-3-small"
+    mode: "embedding"
+    input_cost_per_mtok: 0.02
+    output_cost_per_mtok: 0
+`)
+	if len(cfg.ModelCatalog) != 1 || cfg.ModelCatalog[0].Mode != ModeEmbedding {
+		t.Fatalf("ModelCatalog = %+v, want the embedding row", cfg.ModelCatalog)
+	}
+}
+
+// The check the catalog's mode exists for: a model the catalog knows is an
+// embedder, filed under models where chat requests would reach it.
+func TestCatalogEmbeddingRowForChatListedModelIsRejected(t *testing.T) {
+	err := loadConfig(t, embeddingsConfig+`
+model_catalog:
+  - provider: "gpt4"
+    model: "gpt-4o"
+    mode: "embedding"
+    input_cost_per_mtok: 1
+`)
+	if err == nil || !strings.Contains(err.Error(), "lists it under models, not embeddings") {
+		t.Fatalf("Load: want misfiled-embedding error, got %v", err)
+	}
+}
+
+// A model serving both (common on ollama) is listed in both, and passes.
+func TestCatalogEmbeddingRowForModelInBothListsLoads(t *testing.T) {
+	loadConfigOK(t, strings.Replace(embeddingsConfig,
+		`embeddings: ["text-embedding-3-small"]`, `embeddings: ["text-embedding-3-small", "gpt-4o"]`, 1)+`
+model_catalog:
+  - provider: "gpt4"
+    model: "gpt-4o"
+    mode: "embedding"
+    input_cost_per_mtok: 1
+`)
+}
+
+func TestCatalogRejectsUnknownMode(t *testing.T) {
+	err := loadConfig(t, embeddingsConfig+`
+model_catalog:
+  - provider: "gpt4"
+    model: "gpt-4o"
+    mode: "image_generation"
+`)
+	if err == nil || !strings.Contains(err.Error(), `unknown mode "image_generation"`) {
+		t.Fatalf("Load: want unknown-mode error, got %v", err)
+	}
+}
+
+// Generated catalog files get the mode check too: catching a misfiled model
+// is what the generated mode is for. (Undeclared rows are still dropped.)
+func TestCatalogFileEmbeddingRowForChatListedModelIsRejected(t *testing.T) {
+	_, err := loadConfigWithFile(t, embeddingsConfig+`
+model_catalog_file: "catalog.yaml"
+`, `
+model_catalog:
+  - provider: "gpt4"
+    model: "gpt-4o"
+    mode: "embedding"
+    input_cost_per_mtok: 1
+  - provider: "gpt4"
+    model: "text-embedding-3-small"
+    mode: "embedding"
+    input_cost_per_mtok: 0.02
+`)
+	if err == nil || !strings.Contains(err.Error(), "lists it under models, not embeddings") {
+		t.Fatalf("Load: want misfiled-embedding error from the file row, got %v", err)
+	}
+}
+
+// A file row for an embedding model is kept, not dropped as undeclared.
+func TestCatalogFileKeepsEmbeddingRow(t *testing.T) {
+	cfg, err := loadConfigWithFile(t, embeddingsConfig+`
+model_catalog_file: "catalog.yaml"
+`, `
+model_catalog:
+  - provider: "gpt4"
+    model: "text-embedding-3-small"
+    mode: "embedding"
+    input_cost_per_mtok: 0.02
+`)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if len(cfg.ModelCatalog) != 1 {
+		t.Fatalf("ModelCatalog = %+v, want the embedding row kept", cfg.ModelCatalog)
+	}
+}
+
+// A group may hold one embedding model on several providers, but never two
+// embedding models: their vectors are not comparable (#127).
+func TestEmbeddingGroupAliasRules(t *testing.T) {
+	providers := strings.Replace(embeddingsConfig,
+		`embeddings: ["text-embedding-3-small"]`,
+		`embeddings: ["text-embedding-3-small", "text-embedding-3-large"]
+  router:
+    type: "openai"
+    endpoint: "https://openrouter.ai/api/v1"
+    embeddings: ["openai/text-embedding-3-small"]`, 1)
+
+	loadConfigOK(t, providers+`
+aliases:
+  memory:
+    type: "group"
+    select: "ordered"
+    members:
+      - { provider: "gpt4", model: "text-embedding-3-small" }
+      - { provider: "router", model: "openai/text-embedding-3-small" }
+`)
+
+	err := loadConfig(t, providers+`
+aliases:
+  memory:
+    type: "group"
+    members:
+      - { provider: "gpt4", model: "text-embedding-3-small" }
+      - { provider: "gpt4", model: "text-embedding-3-large" }
+`)
+	if err == nil || !strings.Contains(err.Error(), "mixes embedding models") {
+		t.Fatalf("two embedding models: err = %v", err)
+	}
+
+	err = loadConfig(t, providers+`
+aliases:
+  memory:
+    type: "group"
+    members:
+      - { provider: "gpt4", model: "text-embedding-3-small" }
+      - { provider: "gpt4", model: "gpt-4o" }
+`)
+	if err == nil || !strings.Contains(err.Error(), "with chat members") {
+		t.Fatalf("embedding + chat: err = %v", err)
+	}
+}
+
+// A pinned alias may target an embedding model.
+func TestPinnedAliasOnEmbeddingModelLoads(t *testing.T) {
+	loadConfigOK(t, embeddingsConfig+`
+aliases:
+  memory:
+    type: "pinned"
+    provider: "gpt4"
+    model: "text-embedding-3-small"
+`)
+}
+
+// A bare /embeddings route needs its first segment reserved, like the others.
+func TestBasePathReservesEmbeddings(t *testing.T) {
+	if !basePathReserved["embeddings"] {
+		t.Fatal(`"embeddings" must be a reserved base_path first segment`)
+	}
+}

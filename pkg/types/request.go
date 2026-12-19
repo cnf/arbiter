@@ -976,3 +976,11 @@ type OpenAIFunction struct {
 	Description string                 `json:"description,omitempty"`
 	Parameters  map[string]interface{} `json:"parameters"`
 }
+
+// AttachmentURL is an attachment block's wire payload: a data: URL for inline
+// bytes, or the URL itself. Every wire format that carries attachments as a
+// URL string (OpenAI image_url/file_data, Responses input_image/input_file)
+// spells it this way.
+func (cb ContentBlock) AttachmentURL() string {
+	return joinDataURL(cb)
+}

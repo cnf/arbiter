@@ -49,11 +49,20 @@ func rebuilt(t *testing.T, h *Handler) requestJSONView {
 	if err != nil {
 		t.Fatalf("ContentForRequest: %v", err)
 	}
-	v := buildRequestJSON(row, blocks)
+	v := buildRequestJSON(row, blocks, h.blockOrigins(ctx, row, blocks))
 	if v.Note != "" {
 		t.Fatalf("rebuild failed: %s", v.Note)
 	}
 	return v
+}
+
+// text joins rendered tokens back into the JSON document they render.
+func text(toks []jsonTok) string {
+	var b strings.Builder
+	for _, tok := range toks {
+		b.WriteString(tok.Text)
+	}
+	return b.String()
 }
 
 func decode(t *testing.T, s string) map[string]interface{} {
@@ -105,10 +114,10 @@ func TestRequestJSONAnthropicRoundTrip(t *testing.T) {
 	h, want := seedFromWire(t, "anthropic", body, reply, store.Event{TraceID: "t1", Provider: "p", Model: "claude-x", StopReason: "end_turn"})
 	v := rebuilt(t, h)
 
-	assertSameConversation(t, "anthropic", withMaxTokens(t, v.Request), want)
-	m := decode(t, v.Request)
-	if strings.Contains(v.Request, "cache_control") {
-		t.Errorf("Arbiter's own cache markers leaked into the client rebuild:\n%s", v.Request)
+	assertSameConversation(t, "anthropic", withMaxTokens(t, text(v.Request)), want)
+	m := decode(t, text(v.Request))
+	if strings.Contains(text(v.Request), "cache_control") {
+		t.Errorf("Arbiter's own cache markers leaked into the client rebuild:\n%s", text(v.Request))
 	}
 	if mt, _ := m["max_tokens"].(string); !strings.HasPrefix(mt, store.NotStored) {
 		t.Errorf("max_tokens = %v, want a not-stored placeholder (the encoder default is not what the client sent)", m["max_tokens"])
@@ -117,10 +126,10 @@ func TestRequestJSONAnthropicRoundTrip(t *testing.T) {
 	if th["type"] != "enabled" || th["budget_tokens"] != float64(8000) {
 		t.Errorf("thinking = %v, want enabled with budget 8000", m["thinking"])
 	}
-	resp := decode(t, v.Response)
+	resp := decode(t, text(v.Response))
 	content, _ := resp["content"].([]interface{})
 	if len(content) != 2 || resp["stop_reason"] != "end_turn" {
-		t.Errorf("response = %s", v.Response)
+		t.Errorf("response = %s", text(v.Response))
 	}
 	if first, _ := content[0].(map[string]interface{}); first["thinking"] != "short file" || !strings.HasPrefix(first["signature"].(string), store.NotStored) {
 		t.Errorf("response thinking block = %v, want text kept and signature marked not stored", content[0])
@@ -150,21 +159,21 @@ func TestRequestJSONOpenAIRoundTrip(t *testing.T) {
 			}
 		}
 	}
-	got := decode(t, v.Request)
-	if strings.Contains(v.Request, "stream_options") {
-		t.Errorf("Arbiter's own stream_options leaked into the client rebuild:\n%s", v.Request)
+	got := decode(t, text(v.Request))
+	if strings.Contains(text(v.Request), "stream_options") {
+		t.Errorf("Arbiter's own stream_options leaked into the client rebuild:\n%s", text(v.Request))
 	}
-	if !strings.Contains(v.Request, `"image_url"`) || !strings.Contains(v.Request, store.NotStored) {
-		t.Errorf("image part should keep its shape with a not-stored payload:\n%s", v.Request)
+	if !strings.Contains(text(v.Request), `"image_url"`) || !strings.Contains(text(v.Request), store.NotStored) {
+		t.Errorf("image part should keep its shape with a not-stored payload:\n%s", text(v.Request))
 	}
 	if got["reasoning_effort"] != "low" {
 		t.Errorf("reasoning_effort = %v, want low", got["reasoning_effort"])
 	}
 	msgs, _ := got["messages"].([]interface{})
 	if len(msgs) != 4 {
-		t.Errorf("messages = %d, want 4 (system, user, assistant tool call, tool result):\n%s", len(msgs), v.Request)
+		t.Errorf("messages = %d, want 4 (system, user, assistant tool call, tool result):\n%s", len(msgs), text(v.Request))
 	}
-	resp := decode(t, v.Response)
+	resp := decode(t, text(v.Response))
 	if resp["object"] != "chat.completion" {
 		t.Errorf("response object = %v", resp["object"])
 	}
@@ -183,8 +192,8 @@ func TestRequestJSONResponsesRoundTrip(t *testing.T) {
 	h, want := seedFromWire(t, "responses", body, reply, store.Event{TraceID: "t3", Provider: "p", Model: "gpt-r", StopReason: "end_turn"})
 	v := rebuilt(t, h)
 
-	assertSameConversation(t, "responses", v.Request, want)
-	resp := decode(t, v.Response)
+	assertSameConversation(t, "responses", text(v.Request), want)
+	resp := decode(t, text(v.Response))
 	if resp["object"] != "response" {
 		t.Errorf("response object = %v", resp["object"])
 	}
@@ -239,24 +248,102 @@ func TestTranscriptInspectorLinksJSON(t *testing.T) {
 	}
 }
 
-// Colouring must not change the text: the spans' contents joined back are the
-// document, and each kind of token gets its class.
-func TestJSONTokens(t *testing.T) {
-	src := "{\n  \"a\": \"x \\\"q\\\"\",\n  \"n\": -1.5e3,\n  \"t\": [true, false, null],\n  \"g\": \"" + store.NotStored + ": payload>\"\n}"
-	var joined strings.Builder
+// Rendering must not change the document: the tokens joined back are what
+// json.MarshalIndent writes, each kind of token gets its class, and a linked
+// node wraps exactly the block it names.
+func TestRenderJSON(t *testing.T) {
+	doc := map[string]interface{}{
+		"a": "x \"q\"", "n": -1.5e3, "t": []interface{}{true, false, nil},
+		"g":        store.NotStored + ": payload>",
+		"messages": []interface{}{map[string]interface{}{"role": "user", "content": "hello <b>"}},
+	}
+	l := &linker{byText: map[string]*jsonLink{"hello <b>": {Hash: "ab", Origin: 1, Here: true}}, byCall: map[string]*jsonLink{}, byRes: map[string]*jsonLink{}, byTool: map[string]*jsonLink{}}
+	toks := renderJSON(doc, l)
+	want, _ := json.MarshalIndent(doc, "", "  ")
+	// MarshalIndent HTML-escapes; the renderer leaves that to the template.
+	wantText := strings.NewReplacer(`\u003c`, "<", `\u003e`, ">").Replace(string(want))
+	if got := text(toks); got != wantText {
+		t.Fatalf("render differs from MarshalIndent:\n got: %s\nwant: %s", got, wantText)
+	}
 	classes := map[string]string{}
-	for _, tok := range jsonTokens(src) {
-		joined.WriteString(tok.Text)
+	opened := ""
+	for i, tok := range toks {
 		if tok.Class != "" {
 			classes[tok.Text] = tok.Class
 		}
+		if tok.Open != nil {
+			opened = toks[i+1].Text
+			if !toks[i+2].Close {
+				t.Errorf("linked node should wrap one token, got %+v", toks[i+2])
+			}
+		}
 	}
-	if joined.String() != src {
-		t.Fatalf("tokens do not rejoin to the source:\n%s", joined.String())
-	}
-	for text, want := range map[string]string{`"a"`: "k", `"x \"q\""`: "s", "-1.5e3": "n", "true": "b", "null": "b", `"` + store.NotStored + `: payload>"`: "gap"} {
+	for text, want := range map[string]string{`"a"`: "k", `"x \"q\""`: "s", "-1500": "n", "true": "b", "null": "b", `"` + store.NotStored + `: payload>"`: "gap"} {
 		if classes[text] != want {
 			t.Errorf("%s classed %q, want %q", text, classes[text], want)
 		}
+	}
+	if opened != `"hello <b>"` {
+		t.Errorf("linked node wraps %q, want the message text", opened)
+	}
+}
+
+// Turn 2 resends turn 1's exchange. Its JSON links that history back to turn
+// 1, and its own newest message and reply to itself — with the same hash the
+// inspector element carries, which is what the page joins them on.
+func TestRequestJSONLinksHistoryToItsTurn(t *testing.T) {
+	now := time.Now().UTC()
+	tr := translator.NewDefaultTranslator()
+	ev := func(trace, body string, reply string, at time.Time) store.Event {
+		req, err := tr.ToNormalized([]byte(body), "openai")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return store.Event{TraceID: trace, SessionKey: "s-link", Kind: "client", Format: "openai", Provider: "p", Model: "m",
+			StatusCode: 200, Ts: at, ArrivalTs: at,
+			Content: &store.CapturedContent{
+				Request:  store.CaptureRequest(req),
+				Response: store.CaptureResponse(&types.NormalizedResponse{Content: []types.ContentBlock{types.TextBlock(reply)}}, "assistant"),
+			}}
+	}
+	h, _ := newSeededHandler(t,
+		ev("t1", `{"model":"m","messages":[{"role":"user","content":"first question"}]}`, "first answer", now),
+		ev("t2", `{"model":"m","messages":[{"role":"user","content":"first question"},{"role":"assistant","content":"first answer"},{"role":"user","content":"second question"}]}`, "second answer", now.Add(time.Second)),
+	)
+	frag := serve(t, h, "GET", "/admin/ui/requests/2/json", true).Body.String()
+
+	node := func(text string) string {
+		i := strings.Index(frag, "&#34;"+text+"&#34;")
+		if i < 0 {
+			t.Fatalf("%q not in fragment:\n%s", text, frag)
+		}
+		open := strings.LastIndex(frag[:i], `<span class="jn `)
+		if o := strings.LastIndex(frag[:i], `<span class="jn"`); o > open {
+			open = o
+		}
+		if open < 0 {
+			t.Fatalf("%q is not inside a linked node", text)
+		}
+		return frag[open:i]
+	}
+	for _, earlier := range []string{"first question", "first answer"} {
+		n := node(earlier)
+		if !strings.Contains(n, `data-origin="1"`) || !strings.Contains(n, `data-seq="1"`) || !strings.Contains(n, "jn-earlier") {
+			t.Errorf("%q should link back to turn 1: %s", earlier, n)
+		}
+	}
+	for _, own := range []string{"second question", "second answer"} {
+		if n := node(own); !strings.Contains(n, `data-origin="2"`) || strings.Contains(n, "data-seq") {
+			t.Errorf("%q should link to this request: %s", own, n)
+		}
+	}
+
+	// The inspector element for turn 2's message carries the same hash.
+	page := serve(t, h, "GET", "/admin/ui/session?key=s-link", false).Body.String()
+	n := node("second question")
+	i := strings.Index(n, `data-hash="`) + len(`data-hash="`)
+	hash := n[i : i+64]
+	if !strings.Contains(page, `<div data-hash="`+hash+`">`) {
+		t.Errorf("no inspector element carries the JSON node's hash %s", hash)
 	}
 }

@@ -33,12 +33,12 @@ trip (transcript.js moves the full text into the content modal). */}}
     {{else}}<span class="chip kind k-{{.Kind}}">{{.Kind}}</span>{{end}}
     {{if .Inspector.SystemPrompt.Present}}
     <button class="preamble-btn{{if .Inspector.SystemPrompt.Guardrailed}} touched{{end}}" type="button"
-            data-preamble-trigger
+            data-preamble-trigger{{with .Inspector.SystemPrompt.Hash}} data-hash="{{.}}"{{end}}
             title="{{if .Inspector.SystemPrompt.Guardrailed}}a pre-guardrail rewrote this before it went upstream{{else}}sent unmodified{{end}}">
       <span class="touched-dot"></span>preamble
     </button>
     {{end}}
-    {{if eq .Kind "client"}}<button class="preamble-btn" type="button" data-json-trigger hx-get="{{base}}/admin/ui/requests/{{.ID}}/json" hx-target="#json-modal-body" title="the request and reply as JSON, rebuilt from what was stored">JSON</button>{{end}}
+    {{if eq .Kind "client"}}<button class="preamble-btn" type="button" data-json-trigger hx-get="{{base}}/admin/ui/requests/{{.ID}}/json" hx-target="#json-dock" title="the request and reply as JSON, rebuilt from what was stored, docked beside this inspector">JSON</button>{{end}}
     {{if eq .Kind "client"}}<a class="tryit-link" href="{{base}}/admin/ui/config?from={{.ID}}#tryit" title="trace this request against the current config, without sending it">try in dry run</a>{{end}}
   </div>
   <div class="f-sub"><span title="{{ts .Ts}}">{{clock .Ts}} UTC</span> · {{if eq .Billing "subscription"}}{{vusd .CostUSD}}{{else}}{{usd .CostUSD}}{{end}} · {{dur .LatencyMs}}</div>
@@ -209,14 +209,14 @@ trip (transcript.js moves the full text into the content modal). */}}
   {{if .Inspector.UserMessages}}
   <div class="f-section">
     <div class="label">{{if .Inspector.IsClassifier}}text classified{{else}}user message{{end}}</div>
-    {{range .Inspector.UserMessages}}{{template "transcript-user-clamped" .Body}}{{end}}
+    {{range .Inspector.UserMessages}}<div data-hash="{{.Hash}}">{{template "transcript-user-clamped" .Body}}</div>{{end}}
   </div>
   {{end}}
 
   {{if .Inspector.Reasoning}}
   <div class="f-section">
     <div class="label">assistant reasoning</div>
-    {{range .Inspector.Reasoning}}{{template "transcript-narration-clamped" .Body}}{{end}}
+    {{range .Inspector.Reasoning}}<div data-hash="{{.Hash}}">{{template "transcript-narration-clamped" .Body}}</div>{{end}}
   </div>
   {{end}}
 
@@ -224,7 +224,7 @@ trip (transcript.js moves the full text into the content modal). */}}
   <div class="f-section">
     <div class="label">tool calls</div>
     {{range .Inspector.Calls}}
-    <div class="call-block">
+    <div class="call-block" data-hash="{{.CallHash}}"{{with .ResultHash}} data-hash-alt="{{.}}"{{end}}>
       <div class="call-head">
         <span class="name">{{if .Call.Name}}{{.Call.Name}}{{else}}tool result{{end}}</span>
         {{if and .Result .Result.IsError}}<span class="err-tag">tool error</span>
@@ -255,7 +255,7 @@ trip (transcript.js moves the full text into the content modal). */}}
     <button class="headers-toggle" type="button" data-headers-toggle>tools offered ({{len .Inspector.ToolDefs}}, {{bytes .Inspector.ToolDefsBytes}})</button>
     <div class="headers-box tooldefs-box">
       {{range .Inspector.ToolDefs}}
-      <div class="tooldef-row">
+      <div class="tooldef-row" data-hash="{{.Hash}}">
         <div class="tooldef-head"><span class="name">{{if .Name}}{{.Name}}{{else}}(unnamed tool){{end}}</span></div>
         {{if .Description}}<div class="tooldef-desc">{{.Description}}</div>{{end}}
         {{if .SchemaJSON}}{{template "transcript-snippet" .SchemaJSON}}{{end}}

@@ -60,6 +60,8 @@ type toolDefView struct {
 	Name        string
 	Description string
 	SchemaJSON  string
+	// Hash is the tool_def block's content hash (#119).
+	Hash string
 }
 
 // toolDefCanonical mirrors store.captureTools' encoding

@@ -1,7 +1,7 @@
 package ui
 
 import (
-	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -29,8 +29,11 @@ type requestJSONView struct {
 	Guardrailed bool
 	AsSent      bool
 
-	Request  string
-	Response string
+	// Request and Response are the rebuilt bodies as rendered tokens, each
+	// stored block wrapped as a node linked to the turn it entered the
+	// conversation on (renderJSON).
+	Request  []jsonTok
+	Response []jsonTok
 	// Stream is whether the client got the reply as an SSE stream; Response
 	// is then the equivalent single body.
 	Stream bool
@@ -68,13 +71,13 @@ func (h *Handler) RequestJSONHandler(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, http.StatusInternalServerError, "query failed: "+err.Error())
 		return
 	}
-	view := buildRequestJSON(row, blocks)
+	view := buildRequestJSON(row, blocks, h.blockOrigins(r.Context(), row, blocks))
 	view.Guardrailed, view.AsSent = guardrailed, asSent || !guardrailed
 	h.exec(w, r, h.fragments, "fragments", "request-json", view)
 }
 
 // buildRequestJSON rebuilds the client's request and the reply it got.
-func buildRequestJSON(row store.RequestDetail, blocks []store.ContentBlock) requestJSONView {
+func buildRequestJSON(row store.RequestDetail, blocks []store.ContentBlock, l *linker) requestJSONView {
 	view := requestJSONView{ID: row.ID, Format: row.Format, Stream: row.Stream}
 	if len(blocks) == 0 {
 		view.Note = "no content was captured for this request: storage.capture_content was off when it arrived, or its content is past storage.content_ttl"
@@ -125,9 +128,9 @@ func buildRequestJSON(row store.RequestDetail, blocks []store.ContentBlock) requ
 		view.Note = "could not rebuild this request: " + err.Error()
 		return view
 	}
-	view.Request = indentJSON(reqBody)
+	view.Request = renderJSON(reqBody, l)
 	if len(rb.Response) > 0 {
-		view.Response = indentJSON(respBody)
+		view.Response = renderJSON(respBody, l)
 	}
 	view.Missing = missingFields(row.Format, rb)
 	return view
@@ -291,17 +294,6 @@ func stripKey(v interface{}, key string) {
 	}
 }
 
-func indentJSON(v interface{}) string {
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(v); err != nil {
-		return ""
-	}
-	return strings.TrimSuffix(buf.String(), "\n")
-}
-
 func firstNonEmpty(vs ...string) string {
 	for _, v := range vs {
 		if v != "" {
@@ -309,4 +301,55 @@ func firstNonEmpty(vs ...string) string {
 		}
 	}
 	return ""
+}
+
+// blockOrigins links each block of a request to the turn it entered the
+// conversation on. This request's own parts (system prompt, tool definitions,
+// its newest message, its reply) are the ones its inspector shows, so they
+// link here; every earlier message links to the first turn of the same thread
+// that carried it. A failed lookup degrades to linking everything here.
+func (h *Handler) blockOrigins(ctx context.Context, row store.RequestDetail, blocks []store.ContentBlock) *linker {
+	newest := int64(-1)
+	for _, b := range blocks {
+		if b.Direction == "request" && b.BlockType != "tool_def" && b.MsgIndex > newest {
+			newest = b.MsgIndex
+		}
+	}
+	own := func(b store.ContentBlock) bool {
+		return b.Direction == "response" || b.BlockType == "tool_def" || b.Role == "system" || b.MsgIndex == newest
+	}
+	var earlier []string
+	for _, b := range blocks {
+		if !own(b) && b.Captured {
+			earlier = append(earlier, b.Hash)
+		}
+	}
+	origin := map[string]int64{}
+	if len(earlier) > 0 {
+		first, err := h.reader.FirstSeen(ctx, row.SessionKey, row.ThreadKey, row.ID, earlier)
+		if err != nil {
+			h.logger.LogError(ctx, "warn", err, map[string]interface{}{"phase": "admin_ui_request_json_origin"})
+		}
+		if first != nil {
+			origin = first
+		}
+	}
+	for _, b := range blocks {
+		if own(b) {
+			origin[b.Hash] = row.ID
+		}
+	}
+	var ids []int64
+	seen := map[int64]bool{}
+	for _, id := range origin {
+		if id != row.ID && !seen[id] {
+			seen[id] = true
+			ids = append(ids, id)
+		}
+	}
+	seq, err := h.reader.TurnNumbers(ctx, row.SessionKey, ids)
+	if err != nil {
+		h.logger.LogError(ctx, "warn", err, map[string]interface{}{"phase": "admin_ui_request_json_seq"})
+	}
+	return newLinker(blocks, row.ID, origin, seq)
 }

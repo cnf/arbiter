@@ -291,6 +291,9 @@ type transcriptInspector struct {
 type toolCallPairView struct {
 	Call   toolCallView
 	Result *toolResultView
+	// CallHash/ResultHash are the two blocks' content hashes, so the JSON
+	// view (#119) can point at this call from either half.
+	CallHash, ResultHash string
 }
 
 // transcriptPreamble is the session's system preamble, in both forms, for the
@@ -307,6 +310,10 @@ type transcriptPreamble struct {
 	AsSent   string
 	Original string
 	Diff     []store.DiffOp
+
+	// Hash is the system block's content hash (#119); empty when the
+	// prompt was not one captured block.
+	Hash string
 }
 
 // SessionHandler handles GET /admin/ui/session?key=…: one conversation, as a
@@ -898,7 +905,7 @@ func (h *Handler) splitBlocks(turn *transcriptTurnView, blocks []store.ContentBl
 		switch {
 		case b.BlockType == "tool_use":
 			v := parseToolCall(b.Body)
-			calls = append(calls, toolCallPairView{Call: v})
+			calls = append(calls, toolCallPairView{Call: v, CallHash: b.Hash})
 			if v.ID != "" {
 				pending[v.ID] = len(calls) - 1
 			}
@@ -906,14 +913,17 @@ func (h *Handler) splitBlocks(turn *transcriptTurnView, blocks []store.ContentBl
 			v := parseToolResult(b.Body)
 			if i, ok := pending[v.ForID]; ok {
 				calls[i].Result = &v
+				calls[i].ResultHash = b.Hash
 				continue
 			}
 			// A result whose call is not on this request (a replayed
 			// conversation re-sends results without the calls): render it on
 			// its own rather than dropping it.
-			calls = append(calls, toolCallPairView{Result: &v})
+			calls = append(calls, toolCallPairView{Result: &v, ResultHash: b.Hash})
 		case b.BlockType == "tool_def":
-			turn.Inspector.ToolDefs = append(turn.Inspector.ToolDefs, parseToolDef(b.Body))
+			def := parseToolDef(b.Body)
+			def.Hash = b.Hash
+			turn.Inspector.ToolDefs = append(turn.Inspector.ToolDefs, def)
 			turn.Inspector.ToolDefsBytes += len(b.Body)
 		case b.Direction == "request" && b.Role == "user":
 			turn.Inspector.UserMessages = append(turn.Inspector.UserMessages, bv)
@@ -1101,6 +1111,17 @@ func oneLine(s string, max int) string {
 // request) costs zero extra queries: AsSent and Original are identical, so
 // there is nothing a second read could add.
 func (h *Handler) buildPreamble(ctx context.Context, requestID int64, asSentBlocks []store.ContentBlock, hasGuardrailed bool) transcriptPreamble {
+	p := h.preambleText(ctx, requestID, asSentBlocks, hasGuardrailed)
+	for _, b := range asSentBlocks {
+		if b.Direction == "request" && b.Role == "system" && b.Captured {
+			p.Hash = b.Hash
+			break
+		}
+	}
+	return p
+}
+
+func (h *Handler) preambleText(ctx context.Context, requestID int64, asSentBlocks []store.ContentBlock, hasGuardrailed bool) transcriptPreamble {
 	asSent := systemText(asSentBlocks)
 	if !hasGuardrailed {
 		p := transcriptPreamble{AsSent: asSent, Original: asSent}

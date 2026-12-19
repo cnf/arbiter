@@ -313,22 +313,105 @@
     });
   }
 
-  /* ---- the JSON modal (#119): htmx fetches the rebuilt request into it
-   * (the turn's "JSON" button carries hx-get); this only opens and closes
-   * the shell around whatever arrived. */
-  var jsonModal = document.getElementById("json-modal");
+  /* ---- the JSON dock (#119): a turn's "JSON" button has htmx fetch the
+   * rebuilt request into #json-dock, which then takes the list column's
+   * place beside the inspector. Each .jn node in it names a stored block
+   * (data-hash); hovering one lights the inspector element with the same
+   * hash, and hovering an inspector element lights its JSON. A node from an
+   * earlier turn (data-origin, not this request) jumps there on click,
+   * keeping the dock open on the turn it came from. */
+  var jsonDock = document.getElementById("json-dock");
+  var tbody = jsonDock ? jsonDock.closest(".body") : null;
   function closeJSON() {
-    if (jsonModal) jsonModal.classList.remove("open");
+    if (!jsonDock) return;
+    jsonDock.hidden = true;
+    jsonDock.innerHTML = "";
+    if (tbody) tbody.classList.remove("json-open");
+    clearLit();
   }
-  if (jsonModal) {
+  function jsonOpen() { return jsonDock && !jsonDock.hidden; }
+
+  var lit = [];
+  function clearLit() {
+    lit.forEach(function (el) { el.classList.remove("linked-hit"); });
+    lit = [];
+  }
+  function light(els) {
+    clearLit();
+    els.forEach(function (el) { el.classList.add("linked-hit"); });
+    lit = els;
+  }
+  /* inspectorFor finds the inspector elements holding a block: an element's
+   * own data-hash, or a tool call's data-hash-alt (its result). */
+  function inspectorFor(hash) {
+    if (!hash) return [];
+    var q = '[data-hash="' + hash + '"], [data-hash-alt="' + hash + '"]';
+    return Array.prototype.slice.call(pane.querySelectorAll(q));
+  }
+  function jsonFor(hashes) {
+    if (!jsonOpen() || !hashes.length) return [];
+    var out = [];
+    hashes.forEach(function (h) {
+      Array.prototype.forEach.call(jsonDock.querySelectorAll('.jn[data-hash="' + h + '"]'), function (n) { out.push(n); });
+    });
+    return out;
+  }
+
+  if (jsonDock) {
     document.body.addEventListener("htmx:afterSwap", function (ev) {
-      if (ev.detail && ev.detail.target && ev.detail.target.id === "json-modal-body") {
-        jsonModal.classList.add("open");
+      if (!ev.detail || !ev.detail.target || ev.detail.target.id !== "json-dock") return;
+      jsonDock.hidden = false;
+      if (tbody) tbody.classList.add("json-open");
+      jsonDock.scrollTop = 0;
+    });
+    jsonDock.addEventListener("click", function (ev) {
+      if (ev.target.hasAttribute("data-json-close")) { closeJSON(); return; }
+      var node = ev.target.closest(".jn");
+      if (!node) return;
+      var view = jsonDock.querySelector("[data-json-for]");
+      var here = view ? view.getAttribute("data-json-for") : "";
+      var origin = node.getAttribute("data-origin");
+      if (origin && origin !== here) {
+        // History from an earlier turn: select it in place when loaded,
+        // else open the page centred on it. The dock keeps this request.
+        if (!select(origin)) window.location.href = urlForId(origin);
+        return;
+      }
+      var hit = inspectorFor(node.getAttribute("data-hash"));
+      if (hit.length) {
+        hit[0].scrollIntoView({ block: "center", behavior: "smooth" });
+        light(hit.concat([node]));
       }
     });
-    jsonModal.addEventListener("click", function (ev) {
-      if (ev.target === jsonModal || ev.target.hasAttribute("data-json-close")) closeJSON();
+    jsonDock.addEventListener("mouseover", function (ev) {
+      var node = ev.target.closest(".jn");
+      if (!node) { clearLit(); return; }
+      light([node].concat(inspectorFor(node.getAttribute("data-hash"))));
     });
+    jsonDock.addEventListener("mouseleave", clearLit);
+    pane.addEventListener("mouseover", function (ev) {
+      if (!jsonOpen()) return;
+      var el = ev.target.closest("[data-hash]");
+      if (!el) { clearLit(); return; }
+      var hashes = [el.getAttribute("data-hash")];
+      if (el.hasAttribute("data-hash-alt")) hashes.push(el.getAttribute("data-hash-alt"));
+      var nodes = jsonFor(hashes);
+      if (nodes.length) {
+        light([el].concat(nodes));
+        nodes[0].scrollIntoView({ block: "nearest" });
+      } else {
+        clearLit();
+      }
+    });
+  }
+
+  function urlForId(id) {
+    var u = new URL(window.location.href);
+    u.searchParams.delete("seq");
+    u.searchParams.delete("offset");
+    u.searchParams.delete("before");
+    u.searchParams.set("id", String(id));
+    return u.toString();
   }
 
   /* ---- jump: the modal, and the lookup it performs. Jumping to a turn that
@@ -401,7 +484,7 @@
    * normal page does not swallow anything. */
   document.addEventListener("keydown", function (ev) {
     if (ev.key !== "Escape") return;
-    if (jsonModal && jsonModal.classList.contains("open")) {
+    if (jsonOpen()) {
       closeJSON();
       return;
     }

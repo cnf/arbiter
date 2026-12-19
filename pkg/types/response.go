@@ -127,6 +127,9 @@ type ProviderConfig struct {
 	// Embeddings are the provider's embedding models (#127, see
 	// config.ProviderConfig.Embeddings). Chat routing never reads it.
 	Embeddings []string
+	// Rerank are the provider's rerank models (#127, see
+	// config.ProviderConfig.Rerank).
+	Rerank []string
 	// Decisions are the provider's decision models and DecisionsURL the
 	// complete URL decision calls go to (#127, see
 	// config.ProviderConfig.Decisions). Empty URL means Endpoint +

@@ -613,6 +613,10 @@
           "description": "Price of prompt-cache writes, US dollars per million tokens. Omitted means cache writes are priced at 0.",
           "type": "number"
         },
+        "cost_per_query": {
+          "description": "Price of one request, US dollars, for models billed per query (Cohere, Bedrock and Vertex rerank). Added to the token prices. A Cohere reply's billed search units multiply it.",
+          "type": "number"
+        },
         "input_cost_per_mtok": {
           "description": "Price of input tokens, US dollars per million.",
           "type": "number"
@@ -642,7 +646,7 @@
           "type": "object"
         },
         "mode": {
-          "description": "What kind of model this is: chat or embedding. Omitted means chat. A row marked embedding must be for a model listed under the provider's embeddings, or load fails.",
+          "description": "What kind of model this is: chat, embedding or rerank. Omitted means chat. A row marked embedding or rerank must be for a model listed under the provider's embeddings or rerank, or load fails.",
           "type": "string"
         },
         "model": {
@@ -871,6 +875,13 @@
         "quota": {
           "$ref": "#/definitions/QuotaConfig",
           "description": "Where to read this provider's remaining quota or credit, shown on the Overview. Omit to not track it."
+        },
+        "rerank": {
+          "description": "The rerank models this provider serves (openai and ollama types only), for /v1/rerank in the Cohere/Jina shape. Kept apart from models like embeddings; a model may be listed in several lists.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         "retry_max": {
           "description": "How many times to retry a 5xx from this provider before moving on to the fallbacks (default 0: no retries).",

@@ -101,7 +101,11 @@ func (p *Pipeline) ExecuteOneShot(ctx context.Context, e *types.Endpoint, payloa
 	}
 
 	usage := types.Usage{InputTokens: resp.InputTokens(), CostUSD: resp.Usage.Cost}
+	reported := usage.CostUSD > 0
 	usage.CostUSD = p.computeCost(served.Provider, served.Model, usage)
+	if !reported {
+		usage.CostUSD += p.queryCost(served, resp.SearchUnits)
+	}
 	actualModel := ""
 	if resp.Model != "" && resp.Model != served.Model {
 		actualModel = resp.Model
@@ -310,4 +314,23 @@ func (p *Pipeline) declaredAnywhere(model string) bool {
 		}
 	}
 	return false
+}
+
+// queryCost is the per-query part of a one-shot call's price (#127): the
+// catalog's cost_per_query times the billed search units a Cohere-shaped
+// reply reports, or times 1. Only added when the price comes from the
+// catalog: a provider-reported cost already includes it.
+func (p *Pipeline) queryCost(served types.Route, searchUnits int) float64 {
+	if p.costCatalog == nil {
+		return 0
+	}
+	mc, ok := p.costCatalog.Lookup(served.Provider, served.Model)
+	if !ok || mc.CostPerQuery == 0 {
+		return 0
+	}
+	units := searchUnits
+	if units <= 0 {
+		units = 1
+	}
+	return float64(units) * mc.CostPerQuery
 }

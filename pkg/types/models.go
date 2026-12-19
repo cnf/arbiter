@@ -18,6 +18,8 @@ type ModelCost struct {
 	InputCostPerMTok  float64
 	OutputCostPerMTok float64
 	LatencyMsP50      int
+	// CostPerQuery is a flat per-request price (#127, per-query rerank).
+	CostPerQuery float64
 
 	// CacheReadCostPerMTok / CacheWriteCostPerMTok price a cache-hit and a
 	// cache-creation token respectively, when the source states them (e.g. an

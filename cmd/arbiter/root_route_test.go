@@ -100,6 +100,7 @@ func TestChatEndpointsRegisteredBothPlainAndV1(t *testing.T) {
 		{"/v1/messages", "/messages"},
 		{"/chat/completions", "/v1/chat/completions"},
 		{"/v1/embeddings", "/embeddings"},
+		{"/v1/rerank", "/rerank"},
 	}
 	for _, pair := range pairs {
 		var codes [2]int

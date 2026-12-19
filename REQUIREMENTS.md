@@ -445,4 +445,5 @@ step 3 + the 4a query surface is currently greenlit.
   calls them. Images (priced per image), moderations and realtime (WebSocket)
   were weighed in #127 and left out for the same lack of use. Recorded here so
   a future reader does not rediscover them as missing features.
-  `/v1/embeddings` was on this list until #127 built it (memory stores use it).
+  `/v1/embeddings` was on this list until #127 built it (memory stores use
+  it); `/v1/rerank` was added with it.

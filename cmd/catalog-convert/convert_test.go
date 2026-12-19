@@ -746,3 +746,26 @@ func testKinds(m mapping) map[string]sourceKind {
 	}
 	return out
 }
+
+// Rerank entries are kept with mode rerank and their per-query price, which
+// is already USD per query and must not be scaled like token prices (#127).
+func TestBuildCatalogKeepsRerankWithQueryPrice(t *testing.T) {
+	entries := map[string]litellmEntry{
+		"rerank-v3.5":      {LitellmProvider: "cohere", Mode: "rerank", InputCostPerQuery: 0.002},
+		"jina-reranker-v3": {LitellmProvider: "cohere", Mode: "rerank", InputCostPerToken: 2e-08},
+	}
+	rows, skips := testBuild(entries, mapping{Providers: map[string]providerMap{"co": {LitellmProvider: "cohere"}}}, []string{"co"})
+	if len(skips) != 0 || len(rows) != 2 {
+		t.Fatalf("rows %+v skips %v", rows, skips)
+	}
+	byModel := map[string]config.ModelCatalogEntry{}
+	for _, r := range rows {
+		byModel[r.Model] = r
+	}
+	if r := byModel["rerank-v3.5"]; r.Mode != config.ModeRerank || r.CostPerQuery != 0.002 || r.InputCostPerMTok != 0 {
+		t.Errorf("per-query row = %+v", r)
+	}
+	if r := byModel["jina-reranker-v3"]; r.Mode != config.ModeRerank || r.InputCostPerMTok != 0.02 || r.CostPerQuery != 0 {
+		t.Errorf("per-token row = %+v", r)
+	}
+}

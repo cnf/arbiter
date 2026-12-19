@@ -2,6 +2,7 @@ package types
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -63,5 +64,58 @@ func TestWrongModeTarget(t *testing.T) {
 		if got := WrongModeTarget(cfg, c.model, c.kind) != ""; got != c.wrong {
 			t.Errorf("WrongModeTarget(%q, %q) wrong=%v, want %v", c.model, c.kind, got, c.wrong)
 		}
+	}
+}
+
+func TestParseRerankRequest(t *testing.T) {
+	for _, body := range []string{`{"model":"m","documents":["a"]}`, `{"model":"m","query":"q"}`, `{"model":"m","query":"","documents":["a"]}`, `{"model":"m","query":"q","documents":[]}`} {
+		if _, err := ParseRelayRequest(EndpointRerank, []byte(body)); err == nil {
+			t.Errorf("%s: want an error", body)
+		}
+	}
+	req, err := ParseRelayRequest(EndpointRerank, []byte(`{"model":"r","query":"q","documents":["a","b"],"top_n":1,"return_documents":true}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, _ := req.WithModel("cohere/rerank-v3.5")
+	if !strings.Contains(string(out), `"top_n":1`) || !strings.Contains(string(out), `"return_documents":true`) {
+		t.Errorf("fields not relayed: %s", out)
+	}
+}
+
+// Cohere bills search units and reports tokens under meta.billed_units;
+// Jina and vLLM report usage like embeddings. Both are read.
+func TestParseRerankResponseUsage(t *testing.T) {
+	cohere := `{"id":"x","results":[{"index":1,"relevance_score":0.9}],"meta":{"billed_units":{"search_units":2,"input_tokens":120}}}`
+	r, err := ParseRelayResponse(EndpointRerank, []byte(cohere))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.SearchUnits != 2 || r.InputTokens() != 120 {
+		t.Errorf("cohere: units %d tokens %d", r.SearchUnits, r.InputTokens())
+	}
+	jina := `{"model":"jina-reranker-v3","results":[{"index":0,"relevance_score":0.5}],"usage":{"total_tokens":42}}`
+	r, err = ParseRelayResponse(EndpointRerank, []byte(jina))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.SearchUnits != 0 || r.InputTokens() != 42 || r.Model != "jina-reranker-v3" {
+		t.Errorf("jina: %+v", r)
+	}
+	if _, err := ParseRelayResponse(EndpointRerank, []byte(`{"results":[]}`)); err == nil {
+		t.Error("empty results must be an error")
+	}
+}
+
+func TestWrongModeTargetRerank(t *testing.T) {
+	cfg := ProviderConfig{Name: "p", Models: []string{"chat"}, Embeddings: []string{"embed"}, Rerank: []string{"rr"}}
+	if WrongModeTarget(cfg, "rr", RequestKindRerank) != "" {
+		t.Error("rerank model must serve rerank")
+	}
+	if WrongModeTarget(cfg, "embed", RequestKindRerank) == "" || WrongModeTarget(cfg, "rr", RequestKindEmbedding) == "" {
+		t.Error("embedding and rerank models must not serve each other")
+	}
+	if why := WrongModeTarget(cfg, "rr", ""); !strings.Contains(why, "a rerank model") {
+		t.Errorf("chat on a rerank model: %q", why)
 	}
 }

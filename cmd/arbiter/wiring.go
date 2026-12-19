@@ -42,6 +42,7 @@ func buildPipeline(cfg *config.Config, logger logging.Logger, writer store.Write
 			APIKey:       pc.Key,
 			Models:       pc.Models,
 			Embeddings:   pc.Embeddings,
+			Rerank:       pc.Rerank,
 			Decisions:    pc.Decisions,
 			DecisionsURL: pc.DecisionsURL,
 			Headers:      pc.Headers,

@@ -23,6 +23,13 @@ const RequestKindEmbedding = "embedding"
 // FormatEmbeddings is the ingress format recorded on an embeddings row.
 const FormatEmbeddings = "embeddings"
 
+// RequestKindRerank and FormatRerank are /v1/rerank's request kind and
+// recorded format: `when: {request_kind: rerank}` picks it out.
+const (
+	RequestKindRerank = "rerank"
+	FormatRerank      = "rerank"
+)
+
 // Endpoint describes one one-shot endpoint.
 type Endpoint struct {
 	// Kind is the request kind its requests carry (and rules match on).
@@ -61,8 +68,28 @@ var EndpointEmbeddings = &Endpoint{
 	models: func(p ProviderConfig) []string { return p.Embeddings },
 }
 
+// EndpointRerank is /v1/rerank in the Cohere/Jina shape (query, documents,
+// top_n -> results[index, relevance_score]), which Jina, Cohere v2, vLLM,
+// llama.cpp and the LiteLLM proxy all speak. Voyage's top_k/data shape is not
+// translated.
+var EndpointRerank = &Endpoint{
+	Kind: RequestKindRerank, Format: FormatRerank, Path: "/rerank",
+	Route: "/v1/rerank", List: "rerank", Noun: "a rerank model",
+	validate: func(f map[string]json.RawMessage) error {
+		if emptyJSON(f["query"]) {
+			return errors.New("rerank: query is required and must not be empty")
+		}
+		if emptyJSON(f["documents"]) {
+			return errors.New("rerank: documents is required and must not be empty")
+		}
+		return nil
+	},
+	result: "results",
+	models: func(p ProviderConfig) []string { return p.Rerank },
+}
+
 // oneShotEndpoints lists every one-shot endpoint.
-var oneShotEndpoints = []*Endpoint{EndpointEmbeddings}
+var oneShotEndpoints = []*Endpoint{EndpointEmbeddings, EndpointRerank}
 
 // EndpointForKind returns the one-shot endpoint a request kind belongs to, or
 // nil for chat traffic.
@@ -157,6 +184,9 @@ func (r *RelayRequest) WithModel(model string) ([]byte, error) {
 type RelayResponse struct {
 	Model string
 	Usage EmbeddingsUsage
+	// SearchUnits is what a Cohere-shaped rerank reply bills
+	// (meta.billed_units.search_units); 0 when absent.
+	SearchUnits int
 }
 
 // EmbeddingsResponse is the parsed /v1/embeddings reply.
@@ -189,6 +219,24 @@ func ParseRelayResponse(e *Endpoint, body []byte) (*RelayResponse, error) {
 	if emptyJSON(raw[e.result]) {
 		return nil, fmt.Errorf("%s response carried no %s", e.Format, e.result)
 	}
+	// Rerank usage is spelled per vendor: Cohere reports billed search units
+	// and (v2) tokens under meta.billed_units, Jina and vLLM report usage
+	// like embeddings. Read whichever is there.
+	if m, ok := raw["meta"]; ok {
+		var meta struct {
+			BilledUnits struct {
+				SearchUnits  int `json:"search_units"`
+				InputTokens  int `json:"input_tokens"`
+				OutputTokens int `json:"output_tokens"`
+			} `json:"billed_units"`
+		}
+		if json.Unmarshal(m, &meta) == nil {
+			resp.SearchUnits = meta.BilledUnits.SearchUnits
+			if resp.Usage.PromptTokens == 0 && resp.Usage.TotalTokens == 0 {
+				resp.Usage.PromptTokens = meta.BilledUnits.InputTokens
+			}
+		}
+	}
 	return &resp, nil
 }
 
@@ -217,8 +265,8 @@ func (p ProviderConfig) ServesEmbedding(model string) bool {
 }
 
 // EmbeddingOnly reports whether model is one of the provider's one-shot
-// models (embeddings) and not also one of its chat models: a chat request
-// must never be sent to it.
+// models (embeddings, rerank) and not also one of its chat models: a chat
+// request must never be sent to it.
 func (p ProviderConfig) EmbeddingOnly(model string) bool {
 	if model == "" || ModelDeclaredIn(p.Models, model) {
 		return false

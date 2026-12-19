@@ -36,6 +36,8 @@ func newRouter(handler *arbiterhttp.Handler, admin *arbiterhttp.AdminHandler, st
 	r.HandleFunc("/v1/responses", handler.ResponsesHandler).Methods("POST")
 	r.HandleFunc("/embeddings", handler.EmbeddingsHandler).Methods("POST")
 	r.HandleFunc("/v1/embeddings", handler.EmbeddingsHandler).Methods("POST")
+	r.HandleFunc("/rerank", handler.RerankHandler).Methods("POST")
+	r.HandleFunc("/v1/rerank", handler.RerankHandler).Methods("POST")
 	r.HandleFunc("/models", handler.ModelsHandler).Methods("GET")
 	r.HandleFunc("/v1/models", handler.ModelsHandler).Methods("GET")
 	r.HandleFunc("/health", func(w stdhttp.ResponseWriter, req *stdhttp.Request) {

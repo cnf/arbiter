@@ -280,3 +280,154 @@ func TestEmbeddingsWithoutClientIsRefused(t *testing.T) {
 		t.Fatal("want an error")
 	}
 }
+
+// rerankProviders: Cohere bills per query, a router serves the same model
+// under a prefixed name, Jina serves a different model.
+func rerankProviders() map[string]types.ProviderConfig {
+	return map[string]types.ProviderConfig{
+		"a-cohere":  {Name: "a-cohere", Type: "openai", Rerank: []string{"rerank-v3.5"}},
+		"b-router":  {Name: "b-router", Type: "openai", Rerank: []string{"cohere/rerank-v3.5"}},
+		"c-jina":    {Name: "c-jina", Type: "openai", Rerank: []string{"jina-reranker-v3"}, Embeddings: []string{"jina-embeddings-v3"}},
+		"d-chatter": {Name: "d-chatter", Type: "openai", Models: []string{"gpt-y"}},
+	}
+}
+
+type fakeReranker struct {
+	calls []string
+	errs  map[string]error
+	units int
+	usage types.EmbeddingsUsage
+}
+
+func (f *fakeReranker) Relay(_ context.Context, e *types.Endpoint, route types.Route, _ *types.RelayRequest) (*types.RelayResponse, []byte, error) {
+	f.calls = append(f.calls, e.Format+":"+route.Provider+"/"+route.Model)
+	if err, ok := f.errs[route.Provider]; ok {
+		return nil, nil, err
+	}
+	return &types.RelayResponse{Model: route.Model, Usage: f.usage, SearchUnits: f.units}, []byte(`{"results":[{"index":0,"relevance_score":0.7}]}`), nil
+}
+
+func newRerankPipeline(t *testing.T, r router.Router) (*Pipeline, *fakeReranker, *capturingWriter) {
+	t.Helper()
+	providers := rerankProviders()
+	if r == nil {
+		r = &fakeRouter{}
+	}
+	catalog := router.NewStaticCatalog([]types.ModelCost{
+		{Provider: "a-cohere", Model: "rerank-v3.5", CostPerQuery: 0.002},
+		{Provider: "c-jina", Model: "jina-reranker-v3", InputCostPerMTok: 0.02},
+	})
+	w := &capturingWriter{}
+	p := NewPipeline(nil, nil, nil, nil, r, &fakeUpstream{}, providers, []string{"c-jina"}, nil, nil, fakeLogger{}, 0, nil, w, catalog, nil, nil)
+	fr := &fakeReranker{}
+	p.SetEmbeddingsClient(fr)
+	return p, fr, w
+}
+
+func rerankBody(model string) []byte {
+	return []byte(`{"model":"` + model + `","query":"which is relevant","documents":["a","b","c"]}`)
+}
+
+// A per-query model is priced cost_per_query x billed search units, the row
+// is a rerank row, and the reply goes back unchanged.
+func TestRerankPricedPerQuery(t *testing.T) {
+	p, fr, w := newRerankPipeline(t, nil)
+	fr.units = 3
+	out, err := p.ExecuteOneShot(context.Background(), types.EndpointRerank, rerankBody("rerank-v3.5"), "t1")
+	if err != nil {
+		t.Fatalf("ExecuteOneShot: %v", err)
+	}
+	if !strings.Contains(string(out), "relevance_score") {
+		t.Errorf("reply = %s", out)
+	}
+	ev, _ := w.last()
+	if ev.Format != types.FormatRerank || ev.RequestKind != types.RequestKindRerank || ev.Provider != "a-cohere" {
+		t.Errorf("row = %+v", ev)
+	}
+	if ev.Usage.CostUSD < 0.00599 || ev.Usage.CostUSD > 0.00601 {
+		t.Errorf("CostUSD = %v, want 3 x 0.002", ev.Usage.CostUSD)
+	}
+
+	// No search units reported: one query.
+	fr.units = 0
+	if _, err := p.ExecuteOneShot(context.Background(), types.EndpointRerank, rerankBody("rerank-v3.5"), "t2"); err != nil {
+		t.Fatal(err)
+	}
+	if ev, _ := w.last(); ev.Usage.CostUSD < 0.00199 || ev.Usage.CostUSD > 0.00201 {
+		t.Errorf("CostUSD = %v, want 0.002", ev.Usage.CostUSD)
+	}
+}
+
+// A per-token model is priced on tokens only, and a provider-reported cost
+// is kept as is.
+func TestRerankPricedPerToken(t *testing.T) {
+	p, fr, w := newRerankPipeline(t, nil)
+	fr.usage = types.EmbeddingsUsage{TotalTokens: 1000}
+	if _, err := p.ExecuteOneShot(context.Background(), types.EndpointRerank, rerankBody("jina-reranker-v3"), "t1"); err != nil {
+		t.Fatal(err)
+	}
+	if ev, _ := w.last(); ev.Usage.InputTokens != 1000 || ev.Usage.CostUSD < 0.0000199 || ev.Usage.CostUSD > 0.0000201 {
+		t.Errorf("usage = %+v", ev.Usage)
+	}
+	fr.usage = types.EmbeddingsUsage{TotalTokens: 1000, Cost: 0.5}
+	fr.units = 2
+	if _, err := p.ExecuteOneShot(context.Background(), types.EndpointRerank, rerankBody("rerank-v3.5"), "t2"); err != nil {
+		t.Fatal(err)
+	}
+	if ev, _ := w.last(); ev.Usage.CostUSD != 0.5 {
+		t.Errorf("reported cost not kept: %v", ev.Usage.CostUSD)
+	}
+}
+
+// Same model only on fallback (scores on another model's scale would change
+// what a client threshold means); fallback_providers is not used.
+func TestRerankFallbackKeepsTheModel(t *testing.T) {
+	p, fr, _ := newRerankPipeline(t, nil)
+	fr.errs = map[string]error{"a-cohere": arbitererrors.NewUpstreamError("a-cohere", 503, "down", nil)}
+	if _, err := p.ExecuteOneShot(context.Background(), types.EndpointRerank, rerankBody("rerank-v3.5"), "t1"); err != nil {
+		t.Fatal(err)
+	}
+	want := "rerank:a-cohere/rerank-v3.5,rerank:b-router/cohere/rerank-v3.5"
+	if strings.Join(fr.calls, ",") != want {
+		t.Fatalf("calls = %v, want %s", fr.calls, want)
+	}
+}
+
+// Each endpoint takes only its own models.
+func TestRerankRefusesOtherModels(t *testing.T) {
+	p, fr, _ := newRerankPipeline(t, nil)
+	for model, want := range map[string]string{
+		"gpt-y":              "is a chat model",
+		"jina-embeddings-v3": "is not a rerank model",
+		"nope":               "not a configured rerank model or alias",
+	} {
+		_, err := p.ExecuteOneShot(context.Background(), types.EndpointRerank, rerankBody(model), "t")
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: err = %v, want %q", model, err, want)
+		}
+	}
+	_, err := p.ExecuteEmbeddings(context.Background(), []byte(`{"model":"jina-reranker-v3","input":"x"}`), "t")
+	if err == nil || !strings.Contains(err.Error(), "is not an embedding model") {
+		t.Errorf("rerank model on embeddings: err = %v", err)
+	}
+	if len(fr.calls) != 0 {
+		t.Errorf("calls = %v", fr.calls)
+	}
+}
+
+// With no model, rules pick rerank traffic by request_kind and skip targets
+// of the wrong kind.
+func TestRerankRouterRule(t *testing.T) {
+	rules := []router.PolicyRule{
+		{When: router.PolicyCondition{}, Provider: "d-chatter"},
+		{When: router.PolicyCondition{RequestKind: types.RequestKindEmbedding}, Provider: "c-jina"},
+		{When: router.PolicyCondition{RequestKind: types.RequestKindRerank}, Provider: "c-jina"},
+	}
+	p, fr, _ := newRerankPipeline(t, router.NewPolicyRouter("p", rules, rerankProviders(), nil, nil))
+	if _, err := p.ExecuteOneShot(context.Background(), types.EndpointRerank, []byte(`{"query":"q","documents":["a"]}`), "t"); err != nil {
+		t.Fatal(err)
+	}
+	if len(fr.calls) != 1 || fr.calls[0] != "rerank:c-jina/jina-reranker-v3" {
+		t.Fatalf("calls = %v", fr.calls)
+	}
+}

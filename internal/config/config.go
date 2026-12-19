@@ -134,13 +134,19 @@ type ModelCatalogEntry struct {
 	InputCostPerMTok float64 `yaml:"input_cost_per_mtok"`
 	// Price of output tokens, US dollars per million.
 	OutputCostPerMTok float64 `yaml:"output_cost_per_mtok"`
+	// Price of one request, US dollars, for models billed per query
+	// (Cohere, Bedrock and Vertex rerank). Added to the token prices. A
+	// Cohere reply's billed search units multiply it.
+	//
+	// #127. Omitted means 0.
+	CostPerQuery float64 `yaml:"cost_per_query,omitempty"`
 	// Typical (median) latency in milliseconds; used by group select:
 	// fastest.
 	LatencyMsP50 int `yaml:"latency_ms_p50,omitempty"`
 
-	// What kind of model this is: chat or embedding. Omitted means chat. A
-	// row marked embedding must be for a model listed under the provider's
-	// embeddings, or load fails.
+	// What kind of model this is: chat, embedding or rerank. Omitted means
+	// chat. A row marked embedding or rerank must be for a model listed
+	// under the provider's embeddings or rerank, or load fails.
 	//
 	// #127. The provider's lists decide what a model is used for; this only
 	// lets a generated catalog catch an embedder filed under models.
@@ -269,6 +275,7 @@ var basePathSegment = regexp.MustCompile(`^[A-Za-z0-9._~-]+$`)
 var basePathReserved = map[string]bool{
 	"admin": true, "v1": true, "messages": true, "chat": true,
 	"responses": true, "models": true, "health": true, "embeddings": true,
+	"rerank": true,
 }
 
 // validateBasePath enforces AdminConfig.BasePath's shape — see its doc comment.
@@ -330,6 +337,12 @@ type ProviderConfig struct {
 	// default", fallbacks, /models) reads Models alone, so a separate list is
 	// what keeps them chat-only without each one learning about modes.
 	Embeddings []string `yaml:"embeddings,omitempty"`
+	// The rerank models this provider serves (openai and ollama types
+	// only), for /v1/rerank in the Cohere/Jina shape. Kept apart from models
+	// like embeddings; a model may be listed in several lists.
+	//
+	// #127. Every chat path reads models alone.
+	Rerank []string `yaml:"rerank,omitempty"`
 	// The decision models this provider serves (TypeSafe's System One, Jev),
 	// for decisions classifiers (openai type only). Kept apart from models
 	// like embeddings: a decision call is not a chat completion.
@@ -570,12 +583,14 @@ func (c *Config) Validate() error {
 		if p.Endpoint == "" {
 			return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: missing endpoint", name), nil)
 		}
-		if len(p.Embeddings) > 0 && p.Type != "openai" && p.Type != "ollama" {
-			return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: embeddings need type \"openai\" or \"ollama\" (type %q has no embeddings endpoint)", name, p.Type), nil)
-		}
-		for _, m := range p.Embeddings {
-			if m == "" {
-				return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: embeddings: empty model name", name), nil)
+		for list, models := range map[string][]string{"embeddings": p.Embeddings, "rerank": p.Rerank} {
+			if len(models) > 0 && p.Type != "openai" && p.Type != "ollama" {
+				return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: %s need type \"openai\" or \"ollama\" (type %q has no %s endpoint)", name, list, p.Type, list), nil)
+			}
+			for _, m := range models {
+				if m == "" {
+					return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: %s: empty model name", name, list), nil)
+				}
 			}
 		}
 		if len(p.Decisions) > 0 && p.Type != "openai" {
@@ -585,8 +600,8 @@ func (c *Config) Validate() error {
 			if m == "" {
 				return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: decisions: empty model name", name), nil)
 			}
-			if modelDeclaredIn(p.Models, m) || modelDeclaredIn(p.Embeddings, m) {
-				return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: %q is listed under decisions and under models or embeddings; a decision model only answers decision calls", name, m), nil)
+			if modelDeclaredIn(p.Models, m) || modelDeclaredIn(p.Embeddings, m) || modelDeclaredIn(p.Rerank, m) {
+				return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: %q is listed under decisions and under models, embeddings or rerank; a decision model only answers decision calls", name, m), nil)
 			}
 		}
 		if p.DecisionsURL != "" {
@@ -848,13 +863,14 @@ func modelDeclaredIn(models []string, model string) bool {
 const (
 	ModeChat      = "chat"
 	ModeEmbedding = "embedding"
+	ModeRerank    = "rerank"
 )
 
 // declaresAny reports whether the provider declares model in any of its
 // lists (chat models or embeddings). A catalog row prices a model whatever it
 // is used for, so this, not Models alone, is what a row must match.
 func (p ProviderConfig) declaresAny(model string) bool {
-	return modelDeclaredIn(p.Models, model) || modelDeclaredIn(p.Embeddings, model) || modelDeclaredIn(p.Decisions, model)
+	return modelDeclaredIn(p.Models, model) || modelDeclaredIn(p.Embeddings, model) || modelDeclaredIn(p.Rerank, model) || modelDeclaredIn(p.Decisions, model)
 }
 
 // declaresDecision reports whether the provider lists model under decisions.

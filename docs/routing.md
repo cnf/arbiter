@@ -291,7 +291,8 @@ policy rules can route on:
 | `input_modalities` | What the model accepts: `text`, `image`, `file` |
 | `max_input_tokens` | Input context window |
 | `max_output_tokens` | Output limit |
-| `mode` | `embedding` for an embedding model; omitted for chat. Load fails if an `embedding` row's model is listed under the provider's `models:` but not its `embeddings:` |
+| `mode` | `embedding` or `rerank`; omitted for chat. Load fails if such a row's model is not listed under the provider's `embeddings:` / `rerank:` |
+| `cost_per_query` | Flat price per request, US dollars (per-query rerank: Cohere, Bedrock, Vertex). Added to the token prices; a Cohere reply's billed search units multiply it |
 | `metadata` | Free-form; forwarded to `/v1/models` verbatim |
 
 **Absence means unknown, not false.** If a row omits `input_modalities`, or has

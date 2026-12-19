@@ -145,7 +145,7 @@ The full endpoint surface, the streaming contract, attachments, session
 affinity and prompt caching are documented in
 **[docs/clients.md](docs/clients.md)**.
 
-The short version: `POST /v1/messages` (Anthropic) and `POST /chat/completions` (OpenAI), `POST /v1/responses`, `POST /v1/embeddings`, `GET /v1/models`, `GET /health`. Both chat
+The short version: `POST /v1/messages` (Anthropic) and `POST /chat/completions` (OpenAI), `POST /v1/responses`, `POST /v1/embeddings`, `POST /v1/rerank`, `GET /v1/models`, `GET /health`. Both chat
 endpoints stream in the wire format of the request.
 
 ## Project Structure

@@ -54,19 +54,27 @@ func configuredModels(cfg *config.Config) []arbiterhttp.Model {
 			}
 			models = append(models, m)
 		}
-		// Embedding models (#127) are listed too, marked so a client picking
-		// a chat model can filter them out. A model in both lists appears
-		// once, as chat: /v1/models has one row per id and provider.
-		for _, model := range providerConfig.Embeddings {
-			if slices.Contains(providerConfig.Models, model) {
-				continue
+		// Embedding and rerank models (#127) are listed too, marked so a
+		// client picking a chat model can filter them out. A model in several
+		// lists appears once (chat first, then embedding): /v1/models has one
+		// row per id and provider.
+		listed := map[string]bool{}
+		for _, list := range []struct {
+			mode   string
+			models []string
+		}{{config.ModeEmbedding, providerConfig.Embeddings}, {config.ModeRerank, providerConfig.Rerank}} {
+			for _, model := range list.models {
+				if slices.Contains(providerConfig.Models, model) || listed[model] {
+					continue
+				}
+				listed[model] = true
+				m := arbiterhttp.Model{ID: model, Provider: provider, Mode: list.mode}
+				if c, ok := byModel[provider+"\x00"+model]; ok {
+					m.MaxInputTokens = c.maxIn
+					m.Metadata = c.metadata
+				}
+				models = append(models, m)
 			}
-			m := arbiterhttp.Model{ID: model, Provider: provider, Mode: config.ModeEmbedding}
-			if c, ok := byModel[provider+"\x00"+model]; ok {
-				m.MaxInputTokens = c.maxIn
-				m.Metadata = c.metadata
-			}
-			models = append(models, m)
 		}
 	}
 	// Aliases carry no capability data of their own: an alias resolves to a
@@ -448,6 +456,7 @@ func modelCostEntries(entries []config.ModelCatalogEntry) []types.ModelCost {
 			Model:                 e.Model,
 			InputCostPerMTok:      e.InputCostPerMTok,
 			OutputCostPerMTok:     e.OutputCostPerMTok,
+			CostPerQuery:          e.CostPerQuery,
 			LatencyMsP50:          e.LatencyMsP50,
 			CacheReadCostPerMTok:  e.CacheReadCostPerMTok,
 			CacheWriteCostPerMTok: e.CacheWriteCostPerMTok,

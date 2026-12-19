@@ -57,8 +57,8 @@ type coverageTotals struct {
 	Unexpected int `json:"unexpected"`
 }
 
-// declaredModels reads each provider's `models:`, `embeddings:` and
-// `decisions:` lists out of arbiter.yaml. All need a catalog row to be priced
+// declaredModels reads each provider's `models:`, `embeddings:`, `rerank:`
+// and `decisions:` lists out of arbiter.yaml. All need a catalog row to be priced
 // (#127); a model listed in two is counted once.
 //
 // Deliberately a partial parse, like providerNamesFromConfig: a full config.Load
@@ -74,6 +74,7 @@ func declaredModels(configPath string) (map[string][]string, error) {
 		Providers map[string]struct {
 			Models     []string `yaml:"models"`
 			Embeddings []string `yaml:"embeddings"`
+			Rerank     []string `yaml:"rerank"`
 			Decisions  []string `yaml:"decisions"`
 		} `yaml:"providers"`
 	}
@@ -83,7 +84,7 @@ func declaredModels(configPath string) (map[string][]string, error) {
 	out := make(map[string][]string, len(doc.Providers))
 	for name, p := range doc.Providers {
 		models := p.Models
-		for _, m := range append(append([]string{}, p.Embeddings...), p.Decisions...) {
+		for _, m := range append(append(append([]string{}, p.Embeddings...), p.Rerank...), p.Decisions...) {
 			if !slices.Contains(models, m) {
 				models = append(models, m)
 			}

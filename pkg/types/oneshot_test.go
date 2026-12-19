@@ -119,3 +119,31 @@ func TestWrongModeTargetRerank(t *testing.T) {
 		t.Errorf("chat on a rerank model: %q", why)
 	}
 }
+
+// Item counts: one per input or document. A flat list of numbers is ONE
+// pre-tokenised input, not one per token; an unknown shape is 0 (unknown).
+func TestRelayRequestItemCount(t *testing.T) {
+	for body, want := range map[string]int{
+		`{"input":"one text"}`:                  1,
+		`{"input":["a","b","c"]}`:               3,
+		`{"input":[101,2023,2003,102]}`:         1,
+		`{"input":[-5,7]}`:                      1,
+		`{"input":[[101,102],[103,104],[105]]}`: 3,
+		`{"input":{"weird":true}}`:              0,
+	} {
+		req, err := ParseRelayRequest(EndpointEmbeddings, []byte(body))
+		if err != nil {
+			t.Fatalf("%s: %v", body, err)
+		}
+		if req.ItemCount != want {
+			t.Errorf("%s: ItemCount = %d, want %d", body, req.ItemCount, want)
+		}
+	}
+	req, err := ParseRelayRequest(EndpointRerank, []byte(`{"query":"q","documents":["a","b",{"text":"c"},"d"]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if req.ItemCount != 4 {
+		t.Errorf("rerank ItemCount = %d, want 4", req.ItemCount)
+	}
+}

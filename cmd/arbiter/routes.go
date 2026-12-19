@@ -123,6 +123,9 @@ func newRouter(handler *arbiterhttp.Handler, admin *arbiterhttp.AdminHandler, st
 	// recorded usage. Config-backed like /admin/ui/config, so it renders with
 	// storage.path unset (without the usage columns).
 	r.HandleFunc("/admin/ui/models", arbiterhttp.Gate(forwardAuthHeader, adminUI.ModelsHandler)).Methods("GET")
+	// Endpoints (#127): stats and the newest calls for /v1/embeddings and
+	// /v1/rerank, which carry no session and so have no lane.
+	r.HandleFunc("/admin/ui/endpoints", arbiterhttp.Gate(forwardAuthHeader, adminUI.EndpointsHandler)).Methods("GET")
 
 	// Discovery: the blocks that recur across requests, and the drill-down from
 	// one block to the requests containing it. The block page takes ?hash= rather

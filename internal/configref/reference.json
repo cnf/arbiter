@@ -1079,8 +1079,15 @@
           }
         },
         {
+          "name": "decisions_type",
+          "doc": "Which decisions protocol the provider speaks: systemone (TypeSafe's System One, also served by OpenRouter; the default) or openai (OpenAI's Decisions API, POST /v1/decisions).",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
           "name": "decisions_url",
-          "doc": "The complete URL decision calls are posted to. Omit for endpoint + /systemone (TypeSafe's own path); set it where the vendor uses another, for example https://openrouter.ai/api/alpha/decisions.",
+          "doc": "The complete URL decision calls are posted to. Omit for endpoint + /systemone (systemone) or endpoint + /decisions (openai); set it where the vendor uses another, for example https://openrouter.ai/api/alpha/decisions.",
           "value": {
             "kind": "string"
           }

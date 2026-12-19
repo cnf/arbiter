@@ -224,3 +224,81 @@ func TestDecideDefaultsToSystemOnePath(t *testing.T) {
 		t.Fatalf("path = %q, want /v1/systemone", srv.lastPath)
 	}
 }
+
+// decisions_type openai: the System One request is re-shaped for OpenAI's
+// /v1/decisions (input, a questions array, predicate, choices, levels) and
+// the array-shaped reply is read back into the map form the classifier uses.
+func TestDecideOpenAIWire(t *testing.T) {
+	const reply = `{"model":"gpt-6-luna-2026","answers":[
+		{"type":"choice","name":"domain","choice":"code_generation","confidence":0.9,
+		 "probabilities":[{"value":"code_generation","probability":0.93},{"value":"other","probability":0.07}]},
+		{"type":"predicate","name":"agentic","probability":0.81},
+		{"type":"score","name":"difficulty","score":1.6,"confidence":0.5,
+		 "probabilities":[{"value":0,"label":"easy","probability":0.1},{"value":1,"label":"medium","probability":0.2},{"value":2,"label":"hard","probability":0.7}]}
+	],"usage":{"input_tokens":300,"output_tokens":0}}`
+	srv := newDecisionServer(t, 200, reply)
+	route := decisionRoute("")
+	route.Model = "gpt-6-luna"
+	route.Config.Endpoint = srv.URL + "/v1"
+	route.Config.DecisionsType = types.DecisionsOpenAI
+
+	req := &types.DecisionRequest{
+		State: "write me a parser",
+		Questions: map[string]types.DecisionQuestion{
+			"domain":     {Type: types.DecisionChoice, Instructions: "what kind of task", Criteria: map[string]string{"code_generation": "writes code", "other": "none of the above apply"}},
+			"agentic":    {Type: types.DecisionNoul, Instructions: "is this an agent loop"},
+			"difficulty": {Type: types.DecisionScore, Criteria: []string{"easy", "medium", "hard"}},
+		},
+	}
+	resp, err := NewHTTPClient(nil).Decide(context.Background(), route, req)
+	if err != nil {
+		t.Fatalf("Decide: %v", err)
+	}
+	if srv.lastPath != "/v1/decisions" {
+		t.Errorf("path = %q, want /v1/decisions", srv.lastPath)
+	}
+
+	var sent struct {
+		Model     string `json:"model"`
+		Input     string `json:"input"`
+		State     string `json:"state"`
+		Questions []struct {
+			Type    string `json:"type"`
+			Name    string `json:"name"`
+			Choices []struct{ Value, Description string }
+			Levels  []struct{ Label string }
+		} `json:"questions"`
+	}
+	if err := json.Unmarshal(srv.lastBody, &sent); err != nil {
+		t.Fatalf("sent body: %v\n%s", err, srv.lastBody)
+	}
+	if sent.Model != "gpt-6-luna" || sent.Input != "write me a parser" || sent.State != "" {
+		t.Errorf("header = %+v", sent)
+	}
+	var shape []string
+	for _, q := range sent.Questions {
+		shape = append(shape, q.Name+":"+q.Type)
+	}
+	if strings.Join(shape, " ") != "agentic:predicate difficulty:score domain:choice" {
+		t.Errorf("questions = %v", shape)
+	}
+	if lv := sent.Questions[1].Levels; len(lv) != 3 || lv[0].Label != "easy" || lv[2].Label != "hard" {
+		t.Errorf("levels lost their order: %+v", lv)
+	}
+	if ch := sent.Questions[2].Choices; len(ch) != 2 || ch[0].Value != "code_generation" || ch[0].Description != "writes code" {
+		t.Errorf("choices = %+v", ch)
+	}
+
+	if a := resp.Answers["agentic"]; a.Type != types.DecisionNoul || a.Noul != 0.81 {
+		t.Errorf("predicate answer = %+v", a)
+	}
+	if a := resp.Answers["domain"]; a.Choice != "code_generation" || a.Confidence != 0.9 || a.Probabilities["other"] != 0.07 {
+		t.Errorf("choice answer = %+v", a)
+	}
+	if a := resp.Answers["difficulty"]; a.Score != 1.6 || a.Probabilities["2"] != 0.7 {
+		t.Errorf("score answer = %+v", a)
+	}
+	if resp.Model != "gpt-6-luna-2026" || resp.Usage.InputTokens != 300 {
+		t.Errorf("model/usage = %q %+v", resp.Model, resp.Usage)
+	}
+}

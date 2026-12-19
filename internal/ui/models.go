@@ -223,7 +223,7 @@ func buildModelsView(cfg *config.Config, usage []store.ModelUsage) ([]modelsProv
 			seen[m] = true
 			key := n + "\x00" + m
 			mp.Models = append(mp.Models, modelsRow{Model: m, Catalog: catalog[key], Usage: byModel[key],
-				Embedding: containsString(p.Embeddings, m), Rerank: containsString(p.Rerank, m)})
+				Embedding: containsString(p.Embeddings, m), Rerank: containsString(p.Rerank, m), Decision: containsString(p.Decisions, m)})
 		}
 		// Embedding-only models (#127). A model in both lists already has its
 		// row above, tagged; usage is per provider/model, so it is one row.
@@ -234,10 +234,11 @@ func buildModelsView(cfg *config.Config, usage []store.ModelUsage) ([]modelsProv
 			seen[m] = true
 			key := n + "\x00" + m
 			mp.Models = append(mp.Models, modelsRow{Model: m, Catalog: catalog[key], Usage: byModel[key],
-				Embedding: containsString(p.Embeddings, m), Rerank: containsString(p.Rerank, m)})
+				Embedding: containsString(p.Embeddings, m), Rerank: containsString(p.Rerank, m), Decision: containsString(p.Decisions, m)})
 		}
-		// Decision models (#127) answer decisions classifiers only; a model
-		// listed there is in no other list (load enforces it).
+		// Decision models (#127) not listed anywhere above. A model in
+		// several lists (OpenAI's gpt-6-luna is chat and decisions) has one
+		// row, carrying every tag: usage is per provider/model.
 		for _, m := range p.Decisions {
 			if seen[m] {
 				continue
@@ -303,7 +304,11 @@ func configuredModelCount(cfg *config.Config) int {
 			}
 		}
 		n += len(extra)
-		n += len(p.Decisions)
+		for _, m := range p.Decisions {
+			if !containsString(p.Models, m) && !extra[m] {
+				n++
+			}
+		}
 	}
 	return n
 }

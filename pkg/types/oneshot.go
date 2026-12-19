@@ -309,15 +309,18 @@ func WrongModeTarget(cfg ProviderConfig, model, requestKind string) string {
 	return ""
 }
 
-// decisionsPath is TypeSafe's System One path, the default for a provider's
-// decision calls (also used by DigitalOcean and GoModel).
-const decisionsPath = "/systemone"
+// DecisionsOpenAI is the decisions_type for OpenAI's Decisions API (#127).
+const DecisionsOpenAI = "openai"
 
 // DecisionsEndpoint is the complete URL a provider's decision calls go to:
-// DecisionsURL when set, else Endpoint + /systemone.
+// DecisionsURL when set, else Endpoint + /systemone (TypeSafe's System One,
+// also DigitalOcean and GoModel) or Endpoint + /decisions (OpenAI).
 func (p ProviderConfig) DecisionsEndpoint() string {
 	if p.DecisionsURL != "" {
 		return p.DecisionsURL
 	}
-	return p.Endpoint + decisionsPath
+	if p.DecisionsType == DecisionsOpenAI {
+		return p.Endpoint + "/decisions"
+	}
+	return p.Endpoint + "/systemone"
 }

@@ -204,3 +204,21 @@ func TestModelsPageListsDecisionModels(t *testing.T) {
 		t.Errorf("decision row not tagged:\n%s", row)
 	}
 }
+
+// A model that is both a chat and a decision model (OpenAI's gpt-6-luna) has
+// one row with the decisions tag.
+func TestModelsPageTagsChatAndDecisionModel(t *testing.T) {
+	h, _ := newSeededHandler(t)
+	cfg := modelsTestConfig()
+	p := cfg.Providers["openrouter"]
+	p.Decisions = []string{"vendor/model"}
+	cfg.Providers["openrouter"] = p
+	h.SetConfig(cfg)
+	body := serve(t, h, "GET", "/admin/ui/models", false).Body.String()
+	if n := strings.Count(body, `<td class="mono">vendor/model`); n != 1 {
+		t.Fatalf("rows for vendor/model = %d, want 1", n)
+	}
+	if !strings.Contains(rowFor(t, body, "vendor/model"), ">decisions</span>") {
+		t.Error("chat row lost its decisions tag")
+	}
+}

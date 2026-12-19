@@ -430,6 +430,7 @@ func buildCatalog(sources map[string][]modelRow, sourceOrder []string, kinds map
 			out = append(out, config.ModelCatalogEntry{
 				Provider:              p,
 				Model:                 model,
+				Mode:                  row.Mode,
 				InputCostPerMTok:      row.InputCostPerMTok,
 				OutputCostPerMTok:     row.OutputCostPerMTok,
 				CacheReadCostPerMTok:  row.CacheReadCostPerMTok,

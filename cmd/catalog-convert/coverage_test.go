@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -209,6 +210,28 @@ providers:
 	}
 	if len(got["openrouter"]) != 1 || got["openrouter"][0] != "openrouter/free" {
 		t.Errorf("openrouter models = %v, want [openrouter/free]", got["openrouter"])
+	}
+}
+
+// Embedding models need a priced catalog row too (#127), so they count as
+// declared; one listed in both lists counts once.
+func TestDeclaredModelsIncludesEmbeddings(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "arbiter.yaml")
+	if err := os.WriteFile(path, []byte(`
+providers:
+  local:
+    models: ["qwen3", "nomic-embed"]
+    embeddings: ["nomic-embed", "bge-m3"]
+`), 0o644); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+	got, err := declaredModels(path)
+	if err != nil {
+		t.Fatalf("declaredModels: %v", err)
+	}
+	want := []string{"qwen3", "nomic-embed", "bge-m3"}
+	if !reflect.DeepEqual(got["local"], want) {
+		t.Errorf("local = %v, want %v", got["local"], want)
 	}
 }
 

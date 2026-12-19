@@ -37,9 +37,13 @@ func (c *Config) validateAliases() error {
 
 	// Since a declared model name takes routing precedence over an alias, an
 	// alias sharing a model's name would be silently unreachable — reject it.
+	// Embedding models count too (#127): /v1/embeddings resolves them by name.
 	declaredModels := make(map[string]string)
 	for provider, pc := range c.Providers {
 		for _, m := range pc.Models {
+			declaredModels[m] = provider
+		}
+		for _, m := range pc.Embeddings {
 			declaredModels[m] = provider
 		}
 	}
@@ -166,8 +170,11 @@ func (c *Config) validateModelCatalog() error {
 		if !ok {
 			return arbitererrors.NewConfigError(fmt.Sprintf("model_catalog[%d]: provider %q is not configured", i, e.Provider), nil)
 		}
-		if !modelDeclaredIn(p.Models, e.Model) {
+		if !p.declaresAny(e.Model) {
 			return arbitererrors.NewConfigError(fmt.Sprintf("model_catalog[%d]: model %q is not declared by provider %q", i, e.Model, e.Provider), nil)
+		}
+		if err := checkCatalogMode(i, e, p); err != nil {
+			return err
 		}
 		key := e.Provider + "\x00" + e.Model
 		if prev, dup := seen[key]; dup {
@@ -176,6 +183,30 @@ func (c *Config) validateModelCatalog() error {
 		seen[key] = i
 	}
 	return nil
+}
+
+// checkCatalogMode rejects a catalog row that says "embedding" for a model the
+// provider lists under models but not under embeddings (#127) — the model was
+// filed in the wrong list, and chat requests would be sent to it. Only that
+// direction is checked: a model serving both (common on ollama) is listed in
+// both and passes, and a "chat" row for a model listed only under embeddings
+// is the operator using a chat model as an embedder, which is allowed.
+// It applies to file rows too: a generated catalog is where the mode comes
+// from, and catching a misfiled model is its whole use. An inline row
+// replaces a file row wholesale, so a wrong upstream mode is fixed by
+// restating the row inline.
+func checkCatalogMode(i int, e ModelCatalogEntry, p ProviderConfig) error {
+	switch e.Mode {
+	case "", ModeChat:
+		return nil
+	case ModeEmbedding:
+		if modelDeclaredIn(p.Embeddings, e.Model) {
+			return nil
+		}
+		return arbitererrors.NewConfigError(fmt.Sprintf("model_catalog[%d]: %s/%s is an embedding model per the catalog, but provider %q lists it under models, not embeddings (move it, or restate the row inline without mode if it really serves chat)", i, e.Provider, e.Model, e.Provider), nil)
+	default:
+		return arbitererrors.NewConfigError(fmt.Sprintf("model_catalog[%d]: %s/%s: unknown mode %q (want %q or %q)", i, e.Provider, e.Model, e.Mode, ModeChat, ModeEmbedding), nil)
+	}
 }
 
 // validateAliasMember checks one pinned/group member: its Provider must be

@@ -721,6 +721,13 @@
           }
         },
         {
+          "name": "mode",
+          "doc": "What kind of model this is: chat or embedding. Omitted means chat. A row marked embedding must be for a model listed under the provider's embeddings, or load fails.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
           "name": "cache_read_cost_per_mtok",
           "doc": "Price of prompt-cache reads, US dollars per million tokens. Omitted means cache reads are priced at 0.",
           "value": {
@@ -1027,6 +1034,16 @@
         {
           "name": "models",
           "doc": "The models this provider serves, by their upstream names. Only these can be routed to.",
+          "value": {
+            "kind": "list",
+            "elem": {
+              "kind": "string"
+            }
+          }
+        },
+        {
+          "name": "embeddings",
+          "doc": "The embedding models this provider serves, by their upstream names (openai and ollama types only). Kept apart from models so a chat request can never be routed to one; a model that does both is listed in both.",
           "value": {
             "kind": "list",
             "elem": {

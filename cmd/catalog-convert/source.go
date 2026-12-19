@@ -11,6 +11,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/cnf/arbiter/internal/config"
 )
 
 // A source is one upstream file of model data, read into a common intermediate
@@ -55,6 +57,10 @@ type modelRow struct {
 	// distinction today — 0 is a meaningful cost — but the coverage report and
 	// any future cost handling need it.
 	HasCost bool
+
+	// Mode is config.ModeChat or config.ModeEmbedding when the source says
+	// which (litellm's mode), else "" (models.dev states none).
+	Mode string
 }
 
 // sourceKind identifies how a file is parsed. Named rather than inferred from the
@@ -178,12 +184,24 @@ func readLitellm(r io.Reader) ([]modelRow, []string, error) {
 
 	rows := make([]modelRow, 0, len(entries))
 	for key, e := range entries {
-		if e.Mode != "" && e.Mode != "chat" {
+		// Chat and embedding entries are the ones Arbiter can serve and price
+		// per token (#127). Everything else (image_generation, audio_*,
+		// realtime, rerank, moderation, ...) has no endpoint in Arbiter, and
+		// is often priced per image or per second, which the catalog cannot
+		// hold. Only embedding rows carry a mode: chat is the default, and
+		// stating it on every row would rewrite every existing catalog file.
+		var mode string
+		switch e.Mode {
+		case "", "chat":
+		case "embedding":
+			mode = config.ModeEmbedding
+		default:
 			continue
 		}
 		rows = append(rows, modelRow{
 			Key:                   key,
 			Provider:              e.LitellmProvider,
+			Mode:                  mode,
 			InputCostPerMTok:      perMTok(e.InputCostPerToken),
 			OutputCostPerMTok:     perMTok(e.OutputCostPerToken),
 			CacheReadCostPerMTok:  perMTok(e.CacheReadInputTokenCost),

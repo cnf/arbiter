@@ -87,6 +87,7 @@ func newRouter(handler *arbiterhttp.Handler, admin *arbiterhttp.AdminHandler, st
 		stdhttp.Redirect(w, req, basePath+"/admin/ui/overview", stdhttp.StatusFound)
 	})).Methods("GET")
 	r.HandleFunc("/admin/ui/requests/{id}/guardrail-diff", arbiterhttp.Gate(forwardAuthHeader, adminUI.GuardrailDiffHandler)).Methods("GET")
+	r.HandleFunc("/admin/ui/requests/{id}/json", arbiterhttp.Gate(forwardAuthHeader, adminUI.RequestJSONHandler)).Methods("GET")
 
 	// Conversations. The key is a query parameter, not a path segment: session
 	// keys are opaque and may be arbitrary client-supplied header values, so a

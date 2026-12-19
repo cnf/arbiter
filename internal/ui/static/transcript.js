@@ -313,6 +313,24 @@
     });
   }
 
+  /* ---- the JSON modal (#119): htmx fetches the rebuilt request into it
+   * (the turn's "JSON" button carries hx-get); this only opens and closes
+   * the shell around whatever arrived. */
+  var jsonModal = document.getElementById("json-modal");
+  function closeJSON() {
+    if (jsonModal) jsonModal.classList.remove("open");
+  }
+  if (jsonModal) {
+    document.body.addEventListener("htmx:afterSwap", function (ev) {
+      if (ev.detail && ev.detail.target && ev.detail.target.id === "json-modal-body") {
+        jsonModal.classList.add("open");
+      }
+    });
+    jsonModal.addEventListener("click", function (ev) {
+      if (ev.target === jsonModal || ev.target.hasAttribute("data-json-close")) closeJSON();
+    });
+  }
+
   /* ---- jump: the modal, and the lookup it performs. Jumping to a turn that
    * is not loaded is a server question — "what is turn N of this session?" —
    * not something to answer by paging the list client-side, so it goes to the
@@ -383,6 +401,10 @@
    * normal page does not swallow anything. */
   document.addEventListener("keydown", function (ev) {
     if (ev.key !== "Escape") return;
+    if (jsonModal && jsonModal.classList.contains("open")) {
+      closeJSON();
+      return;
+    }
     if (preambleModal && preambleModal.classList.contains("open")) {
       closePreamble();
       return;

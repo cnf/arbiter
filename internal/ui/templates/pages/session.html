@@ -131,6 +131,12 @@ zero extra DB queries beyond what buildTurn already reads. */}}
   <div class="box" id="preamble-modal-body"></div>
 </div>
 
+{{/* The JSON modal (#119): filled by htmx from a turn's "JSON" button, since
+the rebuild needs the request's whole history, which the page never loads. */}}
+<div class="content-modal json-modal" id="json-modal">
+  <div class="box" id="json-modal-body"></div>
+</div>
+
 <div class="jump-modal" id="jump-modal">
   <div class="box">
     <input type="text" id="jump-input" placeholder="jump to request #…" autocomplete="off">

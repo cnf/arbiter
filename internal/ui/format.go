@@ -41,6 +41,7 @@ var funcs = stdhtml.FuncMap{
 	"chars":       fmtChars,
 	"bytes":       fmtBytes,
 	"trace8":      fmtTrace,
+	"jsonTokens":  jsonTokens,
 	// Overview (#54). cacheClass/pctWidth exist so the drawer's gauge can be
 	// coloured and sized without the template doing arithmetic or holding the
 	// thresholds; nodeURL keeps query-string assembly out of the template,

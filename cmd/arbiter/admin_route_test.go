@@ -63,6 +63,7 @@ func TestAdminUIRoutesAreGated(t *testing.T) {
 		"/admin/ui/",
 		"/admin/ui/sessions/tail",
 		"/admin/ui/requests/1/guardrail-diff",
+		"/admin/ui/requests/1/json",
 		"/admin/ui/sessions",
 		"/admin/ui/session?key=abc",
 		"/admin/ui/overview",

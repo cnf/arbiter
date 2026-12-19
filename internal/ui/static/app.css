@@ -1233,6 +1233,22 @@ tr.more-row > td { padding: 12px 1rem; text-align: center; }
  * of letting .box-body's own overflow-y:auto scroll. */
 .preamble-src:not([hidden]) { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
 .content-modal .box { width: min(880px, 92vw); max-height: 84vh; }
+/* #119: the rebuilt request JSON. Wider than the content modal, since JSON
+ * nests deep; the fragment's own .json-view fills the box as a column so the
+ * body scrolls under a fixed head, like .preamble-src. */
+.json-modal .box { width: min(1100px, 94vw); max-height: 88vh; }
+.json-view { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.json-body { white-space: normal; }
+.json-body .label { margin: 14px 0 6px; }
+.json-block { margin: 0; white-space: pre; overflow-x: auto; font-family: var(--mono); font-size: 12.5px; color: var(--text); }
+.json-missing { margin: 4px 0 0; padding-left: 20px; font-size: 13px; color: var(--text-faint); }
+/* JSON syntax colours: theme tokens only, so light mode follows. A not-stored
+ * placeholder gets the warn colour so gaps stand out from real values. */
+.json-block .j-k { color: var(--accent); }
+.json-block .j-s { color: var(--ok); }
+.json-block .j-n { color: var(--tool); }
+.json-block .j-b { color: var(--purple); }
+.json-block .j-gap { color: var(--warn); font-style: italic; background: color-mix(in srgb, var(--warn) 12%, transparent); border-radius: 3px; }
 .preamble-modal .box { width: min(900px, 92vw); max-height: 86vh; }
 .jump-modal { align-items: flex-start; padding-top: 14vh; }
 .jump-modal .box { width: min(420px, 90vw); border-color: var(--primary); }

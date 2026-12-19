@@ -66,6 +66,7 @@ func serve(t *testing.T, h *Handler, method, target string, hx bool) *httptest.R
 	t.Helper()
 	r := mux.NewRouter()
 	r.HandleFunc("/admin/ui/requests/{id}/guardrail-diff", h.GuardrailDiffHandler).Methods("GET")
+	r.HandleFunc("/admin/ui/requests/{id}/json", h.RequestJSONHandler).Methods("GET")
 	r.HandleFunc("/admin/ui/sessions", h.SessionsHandler).Methods("GET")
 	r.HandleFunc("/admin/ui/sessions/tail", h.SessionsTailHandler).Methods("GET")
 	r.HandleFunc("/admin/ui/shell", h.ShellStateHandler).Methods("GET")

@@ -38,6 +38,7 @@ trip (transcript.js moves the full text into the content modal). */}}
       <span class="touched-dot"></span>preamble
     </button>
     {{end}}
+    {{if eq .Kind "client"}}<button class="preamble-btn" type="button" data-json-trigger hx-get="{{base}}/admin/ui/requests/{{.ID}}/json" hx-target="#json-modal-body" title="the request and reply as JSON, rebuilt from what was stored">JSON</button>{{end}}
     {{if eq .Kind "client"}}<a class="tryit-link" href="{{base}}/admin/ui/config?from={{.ID}}#tryit" title="trace this request against the current config, without sending it">try in dry run</a>{{end}}
   </div>
   <div class="f-sub"><span title="{{ts .Ts}}">{{clock .Ts}} UTC</span> · {{if eq .Billing "subscription"}}{{vusd .CostUSD}}{{else}}{{usd .CostUSD}}{{end}} · {{dur .LatencyMs}}</div>

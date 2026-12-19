@@ -36,15 +36,16 @@ func buildPipeline(cfg *config.Config, logger logging.Logger, writer store.Write
 			}
 		}
 		providers[name] = types.ProviderConfig{
-			Name:     name,
-			Type:     pc.Type,
-			Endpoint: pc.Endpoint,
-			APIKey:   pc.Key,
-			Models:   pc.Models,
-			Headers:  pc.Headers,
-			Timeout:  timeout,
-			RetryMax: pc.RetryMax,
-			CacheTTL: cacheTTL,
+			Name:       name,
+			Type:       pc.Type,
+			Endpoint:   pc.Endpoint,
+			APIKey:     pc.Key,
+			Models:     pc.Models,
+			Embeddings: pc.Embeddings,
+			Headers:    pc.Headers,
+			Timeout:    timeout,
+			RetryMax:   pc.RetryMax,
+			CacheTTL:   cacheTTL,
 
 			SendSessionID: pc.SendSessionID,
 			Billing:       pc.Billing,
@@ -141,6 +142,9 @@ func buildPipeline(cfg *config.Config, logger logging.Logger, writer store.Write
 	// Body capture is wiring-time policy, so it rides the same path as the
 	// epoch rather than joining the constructor's positional arguments.
 	p.SetCaptureContent(cfg.Storage.CaptureContent)
+	// /v1/embeddings (#127) goes through the same HTTP client, on its own
+	// method: its body and reply are not a chat completion.
+	p.SetEmbeddingsClient(u)
 	// Same reasoning: no_pin is config policy decided at wiring time, not a
 	// per-request computation, so it is set once here rather than threaded
 	// through the constructor.

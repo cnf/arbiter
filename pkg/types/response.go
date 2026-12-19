@@ -124,10 +124,13 @@ type ProviderConfig struct {
 	Endpoint string
 	APIKey   string
 	Models   []string
-	Headers  map[string]string
-	Timeout  time.Duration
-	RetryMax int
-	CacheTTL time.Duration // 0 means "use the pipeline's default session affinity TTL"
+	// Embeddings are the provider's embedding models (#127, see
+	// config.ProviderConfig.Embeddings). Chat routing never reads it.
+	Embeddings []string
+	Headers    map[string]string
+	Timeout    time.Duration
+	RetryMax   int
+	CacheTTL   time.Duration // 0 means "use the pipeline's default session affinity TTL"
 	// SendSessionID sets X-Session-Id on outbound requests to the request's
 	// SessionKey (see config.ProviderConfig.SendSessionID).
 	SendSessionID bool

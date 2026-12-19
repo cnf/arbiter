@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	arbitererrors "github.com/cnf/arbiter/pkg/errors"
+	"github.com/cnf/arbiter/pkg/types"
 )
 
 // validateAliases checks the aliases block: names unique and disjoint from
@@ -120,6 +121,9 @@ func (c *Config) validateAliases() error {
 					return err
 				}
 			}
+			if err := c.validateEmbeddingGroup(name, a.Members); err != nil {
+				return err
+			}
 
 		default:
 			return arbitererrors.NewConfigError(fmt.Sprintf("alias %q: must set force, or type \"pinned\"/\"group\"", name), nil)
@@ -209,6 +213,41 @@ func checkCatalogMode(i int, e ModelCatalogEntry, p ProviderConfig) error {
 	}
 }
 
+// validateEmbeddingGroup keeps a group alias over embedding models to one
+// model (#127): vectors from two models are not comparable, so a group that
+// picks between them (random, cheapest) would let one memory store hold
+// vectors from both, and searches would quietly stop matching. Members may
+// still be the same model on several providers (same last path segment, see
+// types.EmbeddingModelKey). A group mixing embedding-only and chat members is
+// refused too: it would send either kind of request to the wrong endpoint
+// depending on which member is picked.
+func (c *Config) validateEmbeddingGroup(aliasName string, members []AliasMemberConfig) error {
+	var embedKey, embedFirst string
+	chat := false
+	for _, m := range members {
+		pc, ok := c.Providers[m.Provider]
+		if !ok || m.Model == "" {
+			continue // nested alias, or the provider's default model: chat
+		}
+		if !modelDeclaredIn(pc.Embeddings, m.Model) || modelDeclaredIn(pc.Models, m.Model) {
+			chat = true
+			continue
+		}
+		key := types.EmbeddingModelKey(m.Model)
+		if embedKey == "" {
+			embedKey, embedFirst = key, m.Provider+"/"+m.Model
+			continue
+		}
+		if key != embedKey {
+			return arbitererrors.NewConfigError(fmt.Sprintf("alias %q: group mixes embedding models %s and %s/%s; their vectors are not comparable, so a group may only hold one embedding model (on several providers)", aliasName, embedFirst, m.Provider, m.Model), nil)
+		}
+	}
+	if embedKey != "" && chat {
+		return arbitererrors.NewConfigError(fmt.Sprintf("alias %q: group mixes the embedding model %s with chat members; use separate aliases", aliasName, embedFirst), nil)
+	}
+	return nil
+}
+
 // validateAliasMember checks one pinned/group member: its Provider must be
 // a configured provider, and Model must be one of that provider's declared
 // Models (the Member row may set Model to override the first declared model,
@@ -230,7 +269,7 @@ func (c *Config) validateAliasMember(aliasName string, m AliasMemberConfig) erro
 	if !ok {
 		return arbitererrors.NewConfigError(fmt.Sprintf("alias %q: member provider %q is not configured", aliasName, m.Provider), nil)
 	}
-	if m.Model != "" && len(pc.Models) > 0 && !modelDeclaredIn(pc.Models, m.Model) {
+	if m.Model != "" && len(pc.Models)+len(pc.Embeddings) > 0 && !pc.declaresAny(m.Model) {
 		return arbitererrors.NewConfigError(fmt.Sprintf("alias %q: member model %q is not declared for provider %q", aliasName, m.Model, m.Provider), nil)
 	}
 	return nil

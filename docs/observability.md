@@ -259,7 +259,7 @@ Notes:
   UI renders, so a value that could change how a browser resolves one (`//host`,
   `..`, `?`, `#`, `%`) is rejected when the config loads. Its first segment may
   not be one of Arbiter's own top-level paths (`admin`, `v1`, `messages`,
-  `chat`, `responses`, `models`, `health`).
+  `chat`, `responses`, `embeddings`, `models`, `health`).
 - It is read at startup only, so a reload does not change it.
 - `X-Forwarded-Prefix` is not used to build URLs. Arbiter only logs it, in the
   `path` field of a failed request's log line.

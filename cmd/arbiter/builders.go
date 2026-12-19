@@ -54,6 +54,20 @@ func configuredModels(cfg *config.Config) []arbiterhttp.Model {
 			}
 			models = append(models, m)
 		}
+		// Embedding models (#127) are listed too, marked so a client picking
+		// a chat model can filter them out. A model in both lists appears
+		// once, as chat: /v1/models has one row per id and provider.
+		for _, model := range providerConfig.Embeddings {
+			if slices.Contains(providerConfig.Models, model) {
+				continue
+			}
+			m := arbiterhttp.Model{ID: model, Provider: provider, Mode: config.ModeEmbedding}
+			if c, ok := byModel[provider+"\x00"+model]; ok {
+				m.MaxInputTokens = c.maxIn
+				m.Metadata = c.metadata
+			}
+			models = append(models, m)
+		}
 	}
 	// Aliases carry no capability data of their own: an alias resolves to a
 	// target at request time, so what it can accept depends on where it lands.

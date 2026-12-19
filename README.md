@@ -63,10 +63,10 @@ something already settled.
   services reached over HTTP. Arbiter proxies and observes; it does not become
   the thing being observed.
 - **Currently out of scope:** `/v1/audio/*` (multipart file uploads — a
-  different ingress shape from this pipeline's JSON-in → JSON/SSE-out) and
-  `/v1/embeddings`. Neither is called by the clients in use today. These are
-  "not now" rather than "never" — they would each be a new ingress shape, not a
-  variation on an existing one.
+  different ingress shape from this pipeline's JSON-in → JSON/SSE-out),
+  `/v1/images/*` (priced per image, which the catalog cannot hold),
+  `/v1/moderations`, and the realtime WebSocket API. None is called by the
+  clients in use today. These are "not now" rather than "never".
 
 ## Not built yet
 
@@ -77,9 +77,6 @@ reader does not discover them as surprises.
   this pipeline's JSON-in → JSON/SSE-out). Not called by the clients in use
   today; not now rather than never — it would be a new ingress shape, not a
   variation on an existing one.
-- **`/v1/embeddings`.** Not called by the clients in use today. Not now rather
-  than never — it would be a new ingress shape, not a variation on an existing
-  one.
 
 ## Where to start
 
@@ -148,7 +145,7 @@ The full endpoint surface, the streaming contract, attachments, session
 affinity and prompt caching are documented in
 **[docs/clients.md](docs/clients.md)**.
 
-The short version: `POST /v1/messages` (Anthropic) and `POST /chat/completions` (OpenAI), `GET /v1/models`, `GET /v1/responses`, `GET /health`. Both chat
+The short version: `POST /v1/messages` (Anthropic) and `POST /chat/completions` (OpenAI), `POST /v1/responses`, `POST /v1/embeddings`, `GET /v1/models`, `GET /health`. Both chat
 endpoints stream in the wire format of the request.
 
 ## Project Structure

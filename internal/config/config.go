@@ -268,7 +268,7 @@ var basePathSegment = regexp.MustCompile(`^[A-Za-z0-9._~-]+$`)
 // route table, so a new top-level route cannot be missed here.
 var basePathReserved = map[string]bool{
 	"admin": true, "v1": true, "messages": true, "chat": true,
-	"responses": true, "models": true, "health": true,
+	"responses": true, "models": true, "health": true, "embeddings": true,
 }
 
 // validateBasePath enforces AdminConfig.BasePath's shape — see its doc comment.

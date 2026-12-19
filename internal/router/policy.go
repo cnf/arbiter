@@ -277,6 +277,13 @@ func (pr *PolicyRouter) Route(ctx context.Context, req *types.NormalizedRequest,
 		if unmet := pr.unmetModalities(rule.When, route); len(unmet) > 0 {
 			continue
 		}
+		// Same for what the target IS (#127): an embeddings request skips a
+		// rule naming a chat model, and a chat request one naming a model
+		// that only embeds — a rule matching on tags alone could otherwise
+		// send either to the wrong endpoint.
+		if types.WrongModeTarget(route.Config, route.Model, signals.RequestKind) != "" {
+			continue
+		}
 		// Same for size (#91): a target whose context window cannot take this
 		// request, or cannot back the window the client's alias promises, is
 		// skipped so the next rule can name a bigger model.
@@ -378,6 +385,9 @@ func (pr *PolicyRouter) routeFor(rule PolicyRule, req *types.NormalizedRequest, 
 		return types.Route{}, fmt.Errorf("rule matched but provider %q is not configured", rule.Provider)
 	}
 
+	// An embeddings request defaults to the provider's first embedding
+	// model; everything else to its first chat model (#127).
+	models := cfg.ModelsFor(signals.RequestKind)
 	model := rule.Model
 	if model == "" {
 		model = req.Model
@@ -387,12 +397,12 @@ func (pr *PolicyRouter) routeFor(rule PolicyRule, req *types.NormalizedRequest, 
 		// provider declares. Forwarding it verbatim would send an undeclared
 		// model upstream, so drop it and fall through to the provider default
 		// below, same as an empty model.
-		if model != "" && len(cfg.Models) > 0 && !containsModel(cfg.Models, model) {
+		if model != "" && len(models) > 0 && !containsModel(models, model) {
 			model = ""
 		}
 	}
-	if model == "" && len(cfg.Models) > 0 {
-		model = cfg.Models[0]
+	if model == "" && len(models) > 0 {
+		model = models[0]
 	}
 
 	return types.Route{
@@ -423,8 +433,10 @@ func (pr *PolicyRouter) routeViaAlias(rule PolicyRule, req *types.NormalizedRequ
 	if !ok {
 		return types.Route{}, fmt.Errorf("alias %q resolved to provider %q, which is not configured", rule.Target, provider)
 	}
-	if model == "" && len(cfg.Models) > 0 {
-		model = cfg.Models[0]
+	if model == "" {
+		if models := cfg.ModelsFor(signals.RequestKind); len(models) > 0 {
+			model = models[0]
+		}
 	}
 
 	route := types.Route{

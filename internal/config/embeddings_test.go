@@ -167,3 +167,67 @@ model_catalog:
 		t.Fatalf("ModelCatalog = %+v, want the embedding row kept", cfg.ModelCatalog)
 	}
 }
+
+// A group may hold one embedding model on several providers, but never two
+// embedding models: their vectors are not comparable (#127).
+func TestEmbeddingGroupAliasRules(t *testing.T) {
+	providers := strings.Replace(embeddingsConfig,
+		`embeddings: ["text-embedding-3-small"]`,
+		`embeddings: ["text-embedding-3-small", "text-embedding-3-large"]
+  router:
+    type: "openai"
+    endpoint: "https://openrouter.ai/api/v1"
+    embeddings: ["openai/text-embedding-3-small"]`, 1)
+
+	loadConfigOK(t, providers+`
+aliases:
+  memory:
+    type: "group"
+    select: "ordered"
+    members:
+      - { provider: "gpt4", model: "text-embedding-3-small" }
+      - { provider: "router", model: "openai/text-embedding-3-small" }
+`)
+
+	err := loadConfig(t, providers+`
+aliases:
+  memory:
+    type: "group"
+    members:
+      - { provider: "gpt4", model: "text-embedding-3-small" }
+      - { provider: "gpt4", model: "text-embedding-3-large" }
+`)
+	if err == nil || !strings.Contains(err.Error(), "mixes embedding models") {
+		t.Fatalf("two embedding models: err = %v", err)
+	}
+
+	err = loadConfig(t, providers+`
+aliases:
+  memory:
+    type: "group"
+    members:
+      - { provider: "gpt4", model: "text-embedding-3-small" }
+      - { provider: "gpt4", model: "gpt-4o" }
+`)
+	if err == nil || !strings.Contains(err.Error(), "with chat members") {
+		t.Fatalf("embedding + chat: err = %v", err)
+	}
+}
+
+// A pinned alias may target an embedding model.
+func TestPinnedAliasOnEmbeddingModelLoads(t *testing.T) {
+	loadConfigOK(t, embeddingsConfig+`
+aliases:
+  memory:
+    type: "pinned"
+    provider: "gpt4"
+    model: "text-embedding-3-small"
+`)
+}
+
+// A bare /embeddings route needs its first segment reserved, like the others.
+func TestBasePathReservesEmbeddings(t *testing.T) {
+	if !basePathReserved["embeddings"] {
+		t.Fatal(`"embeddings" must be a reserved base_path first segment`)
+	}
+}

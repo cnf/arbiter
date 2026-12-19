@@ -55,6 +55,9 @@ type modelsRow struct {
 	// Usage is nil when the model recorded nothing in the window (or the
 	// store is disabled).
 	Usage *store.ModelUsage
+	// Embedding marks a model listed under the provider's embeddings (#127),
+	// alone or as well as under models.
+	Embedding bool
 }
 
 // P50 is the catalog's configured latency_ms_p50, "—" when unset.
@@ -176,7 +179,7 @@ func buildModelsView(cfg *config.Config, usage []store.ModelUsage) ([]modelsProv
 			continue
 		}
 		base, _, ok := types.ResolveModelVariant(u.Model, func(m string) bool {
-			return containsString(p.Models, m)
+			return containsString(p.Models, m) || containsString(p.Embeddings, m)
 		})
 		if !ok {
 			unmatched++
@@ -215,7 +218,18 @@ func buildModelsView(cfg *config.Config, usage []store.ModelUsage) ([]modelsProv
 			}
 			seen[m] = true
 			key := n + "\x00" + m
-			mp.Models = append(mp.Models, modelsRow{Model: m, Catalog: catalog[key], Usage: byModel[key]})
+			mp.Models = append(mp.Models, modelsRow{Model: m, Catalog: catalog[key], Usage: byModel[key],
+				Embedding: containsString(p.Embeddings, m)})
+		}
+		// Embedding-only models (#127). A model in both lists already has its
+		// row above, tagged; usage is per provider/model, so it is one row.
+		for _, m := range p.Embeddings {
+			if seen[m] {
+				continue
+			}
+			seen[m] = true
+			key := n + "\x00" + m
+			mp.Models = append(mp.Models, modelsRow{Model: m, Catalog: catalog[key], Usage: byModel[key], Embedding: true})
 		}
 		out = append(out, mp)
 	}
@@ -267,6 +281,11 @@ func configuredModelCount(cfg *config.Config) int {
 	n := 0
 	for _, p := range cfg.Providers {
 		n += len(p.Models)
+		for _, m := range p.Embeddings {
+			if !containsString(p.Models, m) {
+				n++
+			}
+		}
 	}
 	return n
 }

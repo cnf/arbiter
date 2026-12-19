@@ -21,7 +21,7 @@ type fakeEmbedder struct {
 	model string // reply's model; "" echoes the routed one
 }
 
-func (f *fakeEmbedder) Embed(_ context.Context, route types.Route, _ *types.EmbeddingsRequest) (*types.EmbeddingsResponse, []byte, error) {
+func (f *fakeEmbedder) Relay(_ context.Context, _ *types.Endpoint, route types.Route, _ *types.RelayRequest) (*types.RelayResponse, []byte, error) {
 	f.calls = append(f.calls, route.Provider+"/"+route.Model)
 	if err, ok := f.errs[route.Provider]; ok {
 		return nil, nil, err
@@ -30,8 +30,8 @@ func (f *fakeEmbedder) Embed(_ context.Context, route types.Route, _ *types.Embe
 	if model == "" {
 		model = route.Model
 	}
-	resp := &types.EmbeddingsResponse{Object: "list", Data: json.RawMessage(`[{"embedding":[0.5]}]`), Model: model, Usage: f.usage}
-	raw, _ := json.Marshal(resp)
+	resp := &types.RelayResponse{Model: model, Usage: f.usage}
+	raw, _ := json.Marshal(map[string]interface{}{"object": "list", "data": []interface{}{map[string]interface{}{"embedding": []float64{0.5}}}, "model": model, "usage": f.usage})
 	return resp, raw, nil
 }
 

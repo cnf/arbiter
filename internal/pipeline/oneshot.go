@@ -15,25 +15,29 @@ import (
 	"github.com/cnf/arbiter/pkg/types"
 )
 
-// SetEmbeddingsClient wires the client /v1/embeddings calls go through
-// (#127). Without one, an embeddings request is refused with a 500 rather
-// than sent through the chat client, which would POST it to
-// /chat/completions. Set by the wiring code after construction, like
-// SetCaptureContent.
-func (p *Pipeline) SetEmbeddingsClient(c upstream.EmbeddingsClient) {
+// SetEmbeddingsClient wires the client one-shot calls (#127: /v1/embeddings)
+// go through. Without one, such a request is refused with a 500 rather than
+// sent through the chat client, which would POST it to /chat/completions. Set
+// by the wiring code after construction, like SetCaptureContent.
+func (p *Pipeline) SetEmbeddingsClient(c upstream.RelayClient) {
 	p.embeddings = c
 }
 
-// ExecuteEmbeddings runs one /v1/embeddings request (#127): resolve the
+// ExecuteEmbeddings runs one /v1/embeddings request; see ExecuteOneShot.
+func (p *Pipeline) ExecuteEmbeddings(ctx context.Context, payload []byte, traceID string) ([]byte, error) {
+	return p.ExecuteOneShot(ctx, types.EndpointEmbeddings, payload, traceID)
+}
+
+// ExecuteOneShot runs one request to a one-shot endpoint (#127): resolve the
 // model, send it, record it, and return the upstream's reply body.
 //
 // Most of the chat pipeline does not apply and is skipped: there is no
 // conversation, so no session key, affinity pin or user turn; classifiers and
-// guardrails read messages, which an embeddings body has none of; and nothing
-// is captured, since the input is often a whole document and the reply is
-// vectors. What does apply: a literal model, a pinned/group alias, or the
-// router's rules (matched on request_kind "embedding", the only signal set),
-// then retries and cost from the catalog.
+// guardrails read messages, which these bodies have none of; and nothing is
+// captured, since the input is often whole documents and the reply is vectors
+// or scores. What does apply: a literal model, a pinned/group alias, or the
+// router's rules (matched on the endpoint's request_kind, the only signal
+// set), then retries and cost from the catalog.
 //
 // Fallback never changes the model. Vectors from two models live in different
 // spaces, so a memory store whose request silently fell back to another model
@@ -42,17 +46,17 @@ func (p *Pipeline) SetEmbeddingsClient(c upstream.EmbeddingsClient) {
 // one (same last path segment, see types.EmbeddingModelKey) on some provider.
 // routing.fallback_providers is not used: its fallback takes the provider's
 // first model, which is a model change.
-func (p *Pipeline) ExecuteEmbeddings(ctx context.Context, payload []byte, traceID string) ([]byte, error) {
+func (p *Pipeline) ExecuteOneShot(ctx context.Context, e *types.Endpoint, payload []byte, traceID string) ([]byte, error) {
 	ctx = p.logger.WithTraceID(ctx, traceID)
 	start := time.Now().UTC()
 	headers := headersFromContext(ctx)
 	ctx, _ = upstream.WithReplyHeaders(ctx)
 
-	req, err := types.ParseEmbeddingsRequest(payload)
+	req, err := types.ParseRelayRequest(e, payload)
 	if err != nil {
 		return nil, arbitererrors.NewTranslationError("pre_routing", err.Error(), err)
 	}
-	sig := types.Signals{RequestKind: types.RequestKindEmbedding}
+	sig := types.Signals{RequestKind: e.Kind}
 	failed := func(model string, route types.Route, err error) {
 		provider := upstreamFailureProvider(err)
 		if provider == "" {
@@ -60,7 +64,7 @@ func (p *Pipeline) ExecuteEmbeddings(ctx context.Context, payload []byte, traceI
 		}
 		p.record(store.Event{
 			TraceID:          traceID,
-			Format:           types.FormatEmbeddings,
+			Format:           e.Format,
 			Provider:         provider,
 			Model:            model,
 			AliasUsed:        p.aliasName(req.Model),
@@ -78,28 +82,25 @@ func (p *Pipeline) ExecuteEmbeddings(ctx context.Context, payload []byte, traceI
 	}
 
 	if p.embeddings == nil {
-		err := arbitererrors.NewRoutingError("embeddings: no embeddings client configured", nil)
+		err := arbitererrors.NewRoutingError(e.Format+": no relay client configured", nil)
 		failed(req.Model, types.Route{}, err)
 		return nil, err
 	}
 
-	route, err := p.resolveEmbeddingsRoute(ctx, req.Model, sig)
+	route, err := p.resolveOneShotRoute(ctx, e, req.Model, sig)
 	if err != nil {
 		failed(req.Model, types.Route{}, err)
 		return nil, err
 	}
 
-	resp, raw, served, err := p.tryEmbeddings(ctx, route, req)
+	resp, raw, served, err := p.tryOneShot(ctx, e, route, req)
 	if err != nil {
 		p.logger.LogError(ctx, "error", err, map[string]interface{}{"provider": route.Provider})
 		failed(route.Model, route, err)
 		return nil, err
 	}
 
-	usage := types.Usage{InputTokens: resp.Usage.PromptTokens, CostUSD: resp.Usage.Cost}
-	if usage.InputTokens == 0 {
-		usage.InputTokens = resp.Usage.TotalTokens
-	}
+	usage := types.Usage{InputTokens: resp.InputTokens(), CostUSD: resp.Usage.Cost}
 	usage.CostUSD = p.computeCost(served.Provider, served.Model, usage)
 	actualModel := ""
 	if resp.Model != "" && resp.Model != served.Model {
@@ -107,7 +108,7 @@ func (p *Pipeline) ExecuteEmbeddings(ctx context.Context, payload []byte, traceI
 	}
 	p.record(store.Event{
 		TraceID:          traceID,
-		Format:           types.FormatEmbeddings,
+		Format:           e.Format,
 		Provider:         served.Provider,
 		Model:            served.Model,
 		ActualModel:      actualModel,
@@ -126,36 +127,39 @@ func (p *Pipeline) ExecuteEmbeddings(ctx context.Context, payload []byte, traceI
 	return raw, nil
 }
 
-// resolveEmbeddingsRoute picks the target for an embeddings request: a
-// provider's declared embedding model named literally, else a pinned/group
-// alias whose target is one, else the router's rules. Whatever it lands on
-// must be an embedding model; a chat model is refused rather than sent an
-// embeddings body.
-func (p *Pipeline) resolveEmbeddingsRoute(ctx context.Context, model string, sig types.Signals) (types.Route, error) {
-	if route, ok := p.literalEmbeddingRoute(model); ok {
+// resolveOneShotRoute picks the target for a one-shot request: a model listed
+// for the endpoint named literally, else a pinned/group alias whose target is
+// one, else the router's rules. Whatever it lands on must be listed for the
+// endpoint; any other model is refused rather than sent the wrong body.
+func (p *Pipeline) resolveOneShotRoute(ctx context.Context, e *types.Endpoint, model string, sig types.Signals) (types.Route, error) {
+	if route, ok := p.literalOneShotRoute(e, model); ok {
 		p.logger.LogRouting(ctx, route, sig, 0)
 		return route, nil
 	}
 	if route, ok := p.aliasRoute(model); ok {
 		if why := types.WrongModeTarget(route.Config, route.Model, sig.RequestKind); why != "" {
-			return types.Route{}, arbitererrors.NewUnknownModelError(fmt.Sprintf("model %q: alias resolves to %s, which cannot serve /v1/embeddings", model, why))
+			return types.Route{}, arbitererrors.NewUnknownModelError(fmt.Sprintf("model %q: alias resolves to %s, which cannot serve %s", model, why, e.Route))
 		}
-		route.Fallbacks = p.sameModelFallbacks(route)
+		route.Fallbacks = p.sameModelFallbacks(e, route)
 		p.logger.LogRouting(ctx, route, sig, 0)
 		return route, nil
 	}
-	// A declared chat model, or an unknown name, is a client mistake: say
-	// which, so the client is not left guessing why its model "vanished".
+	// A model declared for something else, or an unknown name, is a client
+	// mistake: say which, so the client is not left guessing why its model
+	// "vanished".
 	if _, chat := p.literalModelRoute(model); chat {
-		return types.Route{}, arbitererrors.NewUnknownModelError(fmt.Sprintf("model %q is a chat model; list it under a provider's embeddings to use it here", model))
+		return types.Route{}, arbitererrors.NewUnknownModelError(fmt.Sprintf("model %q is a chat model; list it under a provider's %s to use it here", model, e.List))
+	}
+	if p.declaredAnywhere(model) {
+		return types.Route{}, arbitererrors.NewUnknownModelError(fmt.Sprintf("model %q is not %s; list it under a provider's %s to use it here", model, e.Noun, e.List))
 	}
 	if model != "" && (p.aliasResolver == nil || !p.aliasResolver.Has(model)) {
-		return types.Route{}, arbitererrors.NewUnknownModelError(fmt.Sprintf("model %q is not a configured embedding model or alias", model))
+		return types.Route{}, arbitererrors.NewUnknownModelError(fmt.Sprintf("model %q is not a configured %s or alias", model, strings.TrimPrefix(strings.TrimPrefix(e.Noun, "an "), "a ")))
 	}
 
 	// No model, or a force alias: the router decides. Its rules see only
-	// request_kind (no classifier runs), and skip any target that is not an
-	// embedding model.
+	// request_kind (no classifier runs), and skip any target not listed for
+	// this endpoint.
 	routeStart := time.Now()
 	route, err := p.router.Route(ctx, &types.NormalizedRequest{Model: model}, sig)
 	if err != nil {
@@ -163,28 +167,28 @@ func (p *Pipeline) resolveEmbeddingsRoute(ctx context.Context, model string, sig
 		if errors.As(err, &stopErr) {
 			return types.Route{}, err
 		}
-		return types.Route{}, arbitererrors.NewRoutingError("route embeddings request", err)
+		return types.Route{}, arbitererrors.NewRoutingError("route "+e.Format+" request", err)
 	}
 	if why := types.WrongModeTarget(route.Config, route.Model, sig.RequestKind); why != "" {
 		// A simple router has no rules to skip; it lands on its default.
-		return types.Route{}, arbitererrors.NewRoutingError(fmt.Sprintf("route embeddings request: the router chose %s; add a rule matching request_kind %q", why, types.RequestKindEmbedding), nil)
+		return types.Route{}, arbitererrors.NewRoutingError(fmt.Sprintf("route %s request: the router chose %s; add a rule matching request_kind %q", e.Format, why, e.Kind), nil)
 	}
-	route.Fallbacks = p.sameModelFallbacks(route)
+	route.Fallbacks = p.sameModelFallbacks(e, route)
 	p.logger.LogRouting(ctx, route, sig, time.Since(routeStart))
 	return route, nil
 }
 
-// literalEmbeddingRoute is literalModelRoute for embedding models: a name
-// some provider lists under embeddings (variant suffixes allowed), on the
+// literalOneShotRoute is literalModelRoute for an endpoint's models: a name
+// some provider lists for it (variant suffixes allowed), on the
 // alphabetically first such provider. Other providers listing the same model
 // become its fallbacks.
-func (p *Pipeline) literalEmbeddingRoute(model string) (types.Route, bool) {
+func (p *Pipeline) literalOneShotRoute(e *types.Endpoint, model string) (types.Route, bool) {
 	if model == "" || (p.aliasResolver != nil && p.aliasResolver.Has(model)) {
 		return types.Route{}, false
 	}
 	for _, name := range p.sortedProviders() {
 		cfg := p.providers[name]
-		if !cfg.ServesEmbedding(model) {
+		if !e.Serves(cfg, model) {
 			continue
 		}
 		route := types.Route{
@@ -195,19 +199,19 @@ func (p *Pipeline) literalEmbeddingRoute(model string) (types.Route, bool) {
 			Source:        "explicit",
 			ExplicitModel: true,
 		}
-		route.Fallbacks = p.sameModelFallbacks(route)
+		route.Fallbacks = p.sameModelFallbacks(e, route)
 		return route, true
 	}
 	return types.Route{}, false
 }
 
-// sameModelFallbacks lists every other provider serving route's embedding
-// model (by types.EmbeddingModelKey), in provider-name order, each sending
-// its own declared name. This replaces the route's own fallbacks: a group
-// alias's other members are different models (load rejects a group mixing
-// embedding models), and routing.fallback_providers would pick a provider's
-// first model.
-func (p *Pipeline) sameModelFallbacks(route types.Route) []types.Route {
+// sameModelFallbacks lists every other provider serving route's model for
+// the endpoint (by types.EmbeddingModelKey), in provider-name order, each
+// sending its own declared name. This replaces the route's own fallbacks: a
+// group alias's other members are different models (load rejects a group
+// mixing them), and routing.fallback_providers would pick a provider's first
+// model.
+func (p *Pipeline) sameModelFallbacks(e *types.Endpoint, route types.Route) []types.Route {
 	want := types.EmbeddingModelKey(route.Model)
 	var out []types.Route
 	for _, name := range p.sortedProviders() {
@@ -215,7 +219,7 @@ func (p *Pipeline) sameModelFallbacks(route types.Route) []types.Route {
 			continue
 		}
 		cfg := p.providers[name]
-		for _, m := range cfg.Embeddings {
+		for _, m := range e.Models(cfg) {
 			if types.EmbeddingModelKey(m) != want {
 				continue
 			}
@@ -223,7 +227,7 @@ func (p *Pipeline) sameModelFallbacks(route types.Route) []types.Route {
 				Provider:  name,
 				Model:     m,
 				Config:    cfg,
-				Rationale: fmt.Sprintf("same embedding model on provider %q, after %q failed", name, route.Provider),
+				Rationale: fmt.Sprintf("same model on provider %q, after %q failed", name, route.Provider),
 				Source:    "fallback",
 			})
 			break
@@ -241,12 +245,12 @@ func (p *Pipeline) sortedProviders() []string {
 	return names
 }
 
-// tryEmbeddings sends to route, then its same-model fallbacks, with the
+// tryOneShot sends to route, then its same-model fallbacks, with the
 // provider's retries and the shared cooldowns. It reuses
-// classifyUpstreamError so a 429 cools a provider for chat and embeddings
+// classifyUpstreamError so a 429 cools a provider for chat and one-shot calls
 // alike. An explicit model's 429 does not fall through to another provider
 // for chat; here the next candidate is the same model, so it does.
-func (p *Pipeline) tryEmbeddings(ctx context.Context, route types.Route, req *types.EmbeddingsRequest) (*types.EmbeddingsResponse, []byte, types.Route, error) {
+func (p *Pipeline) tryOneShot(ctx context.Context, e *types.Endpoint, route types.Route, req *types.RelayRequest) (*types.RelayResponse, []byte, types.Route, error) {
 	candidates := append([]types.Route{route}, route.Fallbacks...)
 	replyHeaders := upstream.ReplyHeadersFrom(ctx)
 	replyHeaders.Reset()
@@ -267,9 +271,9 @@ candidates:
 		for attempt := 1; attempt <= attempts; attempt++ {
 			sent := time.Now()
 			replyHeaders.Reset()
-			resp, raw, err := p.embeddings.Embed(ctx, cand, req)
+			resp, raw, err := p.embeddings.Relay(ctx, e, cand, req)
 			if err == nil {
-				p.logger.LogUpstream(ctx, cand.Provider, http.StatusOK, time.Since(sent), types.Usage{InputTokens: resp.Usage.PromptTokens})
+				p.logger.LogUpstream(ctx, cand.Provider, http.StatusOK, time.Since(sent), types.Usage{InputTokens: resp.InputTokens()})
 				return resp, raw, cand, nil
 			}
 			lastErr = err
@@ -292,4 +296,18 @@ candidates:
 			fmt.Sprintf("every provider serving %s is in cooldown (%s)", route.Model, strings.Join(cooling, ", ")), nil)
 	}
 	return nil, nil, types.Route{}, lastErr
+}
+
+// declaredAnywhere reports whether some provider lists model for chat or for
+// any one-shot endpoint.
+func (p *Pipeline) declaredAnywhere(model string) bool {
+	if model == "" {
+		return false
+	}
+	for _, cfg := range p.providers {
+		if types.ModelDeclaredIn(cfg.Models, model) || types.WrongModeTarget(cfg, model, "") != "" {
+			return true
+		}
+	}
+	return false
 }

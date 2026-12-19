@@ -307,7 +307,7 @@ func versionOf(fsys fs.FS) string {
 // "requests"/"request" have no template and no longer have handlers either —
 // the merged Sessions page (#52) replaced that split, and #54's rip-out removed
 // the dead handlers rather than leaving them to 500.
-var pageFiles = []string{"sessions", "session", "discovery", "block", "overview", "config", "models"}
+var pageFiles = []string{"sessions", "session", "discovery", "block", "overview", "config", "models", "endpoints"}
 
 // parseTemplates builds one template set per page, each from the layout, every
 // partial, and that one page. Go's html/template cannot redefine a block name
@@ -523,6 +523,10 @@ func (h *Handler) base(ctx context.Context, active string) viewBase {
 	if cost, ok := h.overviewCostFor24h(ctx); ok {
 		overviewStat, overviewUnit = cost, "/24h"
 	}
+	endpointsStat := "—"
+	if n, ok := h.endpointsCallsFor24h(ctx); ok {
+		endpointsStat = n
+	}
 	discoveryStat, discoveryErrVal := "—", false
 	if n, ok := h.discoveryCount(ctx); ok {
 		discoveryStat = strconv.FormatInt(n, 10)
@@ -537,6 +541,9 @@ func (h *Handler) base(ctx context.Context, active string) viewBase {
 			// Models reads the config, not the store, so its stat is always
 			// available: how many models the providers declare.
 			{Name: "Models", Key: "models", Href: "/admin/ui/models", Stat: strconv.Itoa(configuredModelCount(h.cfg.Load())), Unit: "declared"},
+			// Endpoints (#127): the one-shot calls (embeddings, rerank), which
+			// have no session lane. Its stat is their count over the last day.
+			{Name: "Endpoints", Key: "endpoints", Href: "/admin/ui/endpoints", Stat: endpointsStat, Unit: "/24h"},
 		},
 		Active:        active,
 		Rejected:      h.rejected.Load(),

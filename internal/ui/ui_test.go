@@ -77,6 +77,7 @@ func serve(t *testing.T, h *Handler, method, target string, hx bool) *httptest.R
 	r.HandleFunc("/admin/ui/overview/node/close", h.OverviewNodeCloseHandler).Methods("GET")
 	r.HandleFunc("/admin/ui/config", h.ConfigHandler).Methods("GET")
 	r.HandleFunc("/admin/ui/models", h.ModelsHandler).Methods("GET")
+	r.HandleFunc("/admin/ui/endpoints", h.EndpointsHandler).Methods("GET")
 	r.HandleFunc("/admin/ui/content/repeated", h.DiscoveryHandler).Methods("GET")
 	r.HandleFunc("/admin/ui/content/repeated/state", h.DiscoverySetStateHandler).Methods("POST")
 	r.HandleFunc("/admin/ui/content/block", h.BlockRequestsHandler).Methods("GET")
@@ -185,6 +186,9 @@ var pageViews = map[string]viewEntry{
 	"models": {view: func(h *Handler, n string) interface{} {
 		return modelsView{viewBase: h.base(context.Background(), n)}
 	}},
+	"endpoints": {view: func(h *Handler, n string) interface{} {
+		return endpointsView{viewBase: h.base(context.Background(), n)}
+	}},
 
 	// error.html is parsed but rendered by nothing: Handler.fail builds its HTML
 	// inline, on purpose — a renderer failure must not be reported by the
@@ -213,6 +217,7 @@ var fragmentViews = map[string]viewEntry{
 	"block-requests": {view: func(h *Handler, n string) interface{} { return blockRequestsView{} }},
 	"config-body":    {view: func(h *Handler, n string) interface{} { return configView{NoConfig: true} }},
 	"models-body":    {view: func(h *Handler, n string) interface{} { return modelsView{} }},
+	"endpoints-body": {view: func(h *Handler, n string) interface{} { return endpointsView{} }},
 	"empty":          {view: func(h *Handler, n string) interface{} { return struct{ Message string }{} }},
 }
 

@@ -91,6 +91,13 @@ var EndpointRerank = &Endpoint{
 // oneShotEndpoints lists every one-shot endpoint.
 var oneShotEndpoints = []*Endpoint{EndpointEmbeddings, EndpointRerank}
 
+// OneShotEndpoints returns every one-shot endpoint, in a fresh slice, for
+// readers that report on them (the store's endpoint stats, the Endpoints
+// page).
+func OneShotEndpoints() []*Endpoint {
+	return append([]*Endpoint(nil), oneShotEndpoints...)
+}
+
 // EndpointForKind returns the one-shot endpoint a request kind belongs to, or
 // nil for chat traffic.
 func EndpointForKind(kind string) *Endpoint {

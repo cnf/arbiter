@@ -1817,6 +1817,12 @@ footer.appfoot .viewconfig:hover { color: var(--text-dim); text-decoration: unde
   border: 1px solid var(--border-soft); border-radius: var(--radius-md); padding: 0 5px; margin-left: 6px;
 }
 
+/* ---- endpoints page: reuses the models cards and table ---- */
+.main.endpoints { display: block; overflow-y: auto; min-height: 0; }
+/* No catalog/usage split here: drop the models table's column rule. */
+.endpoints-body .models-table th:nth-child(8), .endpoints-body .models-table td:nth-child(8) { padding-left: 0; border-left: 0; }
+.endpoints-err { max-width: 32ch; overflow: hidden; text-overflow: ellipsis; color: var(--err); }
+
 /* #120: headings/labels were all-caps; sentence case instead (first letter only).
  * ::first-letter needs a block-level box; inline labels are made inline-block. */
 header.top nav a .lbl::first-letter,

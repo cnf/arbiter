@@ -49,6 +49,7 @@ var funcs = stdhtml.FuncMap{
 	"pctWidth":      pctWidth,
 	"nodeURL":       nodeURL,
 	"sinceChoices":  sinceChoices,
+	"endpointRoute": endpointRoute,
 	"activeSince":   activeSince,
 	"sinceLabelFor": sinceLabelFor,
 	// requestsForBlock builds the drill-down link from a repeated block to the

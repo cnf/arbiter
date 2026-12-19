@@ -166,6 +166,16 @@ input tokens only, and a cost from the catalog's `input_cost_per_mtok`.
 `/v1/models` lists embedding models with `"mode": "embedding"` (chat models
 carry no `mode`), and the Models page tags them `embedding`.
 
+These calls have no session, so they appear in no session lane. The admin
+UI's **Endpoints** page (`/admin/ui/endpoints`) shows them instead. It opens
+with one line per client endpoint, chat ones included (calls, errors,
+fallbacks, tokens, cost, p50/p95, last seen), so which endpoints are in use
+reads at a glance; `/v1/models` and `/health` are not recorded and so not
+listed. Then, per one-shot endpoint, one row per provider/model with calls, errors, fallbacks, input
+tokens, cost, p50/p95 latency over successful calls and last seen, then the
+newest 100 calls with their status, route and error. Rerank calls appear
+there too.
+
 ## Rerank
 
 `POST /v1/rerank` (and `/rerank`) takes the Cohere/Jina rerank body —

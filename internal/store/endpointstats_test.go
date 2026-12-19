@@ -23,8 +23,11 @@ func TestEndpointUsageGroupsOneShotTraffic(t *testing.T) {
 		return ev
 	}
 	for _, ms := range []int64{100, 200, 300, 400} {
-		insertRow(t, db, emb(Event{LatencyMs: ms, Usage: types.Usage{InputTokens: 10, CostUSD: 0.01}}))
+		insertRow(t, db, emb(Event{LatencyMs: ms, ItemCount: 5, Usage: types.Usage{InputTokens: 10, CostUSD: 0.01}}))
 	}
+	// Recorded before item_count existed: it has a cost but no item count, so
+	// it must stay out of the per-1k-items price. Latency 250 keeps the p50.
+	insertRow(t, db, emb(Event{LatencyMs: 250, Usage: types.Usage{CostUSD: 1.0}}))
 	// A failure: counted as an error, kept out of the percentiles.
 	insertRow(t, db, emb(Event{LatencyMs: 9000, StatusCode: 502}))
 	// Served by the second provider after the first failed.
@@ -51,11 +54,22 @@ func TestEndpointUsageGroupsOneShotTraffic(t *testing.T) {
 	if jina.Provider != "jina" || jina.RequestKind != "embedding" || fb.Provider != "openrouter" || rr.RequestKind != "rerank" {
 		t.Fatalf("order wrong: %+v", rows)
 	}
-	if jina.Requests != 5 || jina.Errors != 1 || jina.InputTokens != 40 || jina.Fallbacks != 0 {
-		t.Errorf("jina calls/errors/tokens/fallbacks = %d/%d/%d/%d, want 5/1/40/0", jina.Requests, jina.Errors, jina.InputTokens, jina.Fallbacks)
+	if jina.Requests != 6 || jina.Errors != 1 || jina.InputTokens != 40 || jina.Fallbacks != 0 {
+		t.Errorf("jina calls/errors/tokens/fallbacks = %d/%d/%d/%d, want 6/1/40/0", jina.Requests, jina.Errors, jina.InputTokens, jina.Fallbacks)
 	}
 	if jina.P50LatencyMs != 250 || jina.P95LatencyMs != 400 {
 		t.Errorf("jina p50/p95 = %d/%d, want 250/400 (the failed 9s call excluded)", jina.P50LatencyMs, jina.P95LatencyMs)
+	}
+	// Items: 4 rows x 5. The old row and the failed one recorded no count, so
+	// per-1k divides only the counted rows' cost (4 x 0.01) by their 20 items.
+	if jina.Items != 20 {
+		t.Errorf("jina items = %d, want 20", jina.Items)
+	}
+	if v, ok := jina.CostPer1kItems(); !ok || v < 1.999 || v > 2.001 {
+		t.Errorf("CostPer1kItems = %v, %v; want 2.0 (0.04 / 20 items * 1000)", v, ok)
+	}
+	if _, ok := rr.CostPer1kItems(); ok {
+		t.Error("CostPer1kItems on a group with no counted rows must say unknown")
 	}
 	if fb.Fallbacks != 1 {
 		t.Errorf("fallback count = %d, want 1", fb.Fallbacks)
@@ -65,8 +79,8 @@ func TestEndpointUsageGroupsOneShotTraffic(t *testing.T) {
 	}
 
 	n, err := r.OneShotCallCount(context.Background(), WindowFrom(24*time.Hour))
-	if err != nil || n != 7 {
-		t.Errorf("OneShotCallCount = %d, %v; want 7", n, err)
+	if err != nil || n != 8 {
+		t.Errorf("OneShotCallCount = %d, %v; want 8", n, err)
 	}
 
 	recent, err := r.RecentOneShotRequests(context.Background(), WindowFrom(24*time.Hour), 3)
@@ -75,6 +89,14 @@ func TestEndpointUsageGroupsOneShotTraffic(t *testing.T) {
 	}
 	if len(recent) != 3 || recent[0].RequestKind != "rerank" {
 		t.Errorf("recent = %+v, want 3 rows, newest (the rerank call) first", recent)
+	}
+	// item_count reads back through the shared projection.
+	all, err := r.RecentOneShotRequests(context.Background(), WindowFrom(24*time.Hour), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := all[len(all)-1]; got.ItemCount != 5 {
+		t.Errorf("oldest row ItemCount = %d, want 5", got.ItemCount)
 	}
 }
 

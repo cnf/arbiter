@@ -172,9 +172,16 @@ with one line per client endpoint, chat ones included (calls, errors,
 fallbacks, tokens, cost, p50/p95, last seen), so which endpoints are in use
 reads at a glance; `/v1/models` and `/health` are not recorded and so not
 listed. Then, per one-shot endpoint, one row per provider/model with calls, errors, fallbacks, input
-tokens, cost, p50/p95 latency over successful calls and last seen, then the
-newest 100 calls with their status, route and error. Rerank calls appear
-there too.
+tokens, items, cost, cost per 1000 items, p50/p95 latency over successful
+calls and last seen, then the newest 100 calls with their status, items,
+route and error. Rerank calls appear there too.
+
+**Items** are what a call asked the upstream to process, counted from the
+client's body and stored as `requests.item_count`: for embeddings one per
+input (a string, each string of a list, or each token-id list of a list of
+lists; a flat list of numbers is one pre-tokenised input), for rerank one per
+document. Cost per 1000 items divides only the cost of calls that recorded a
+count, so rows from before the column existed do not skew it.
 
 ## Rerank
 

@@ -174,6 +174,25 @@ func groupEndpointUsage(usage []store.EndpointUsage) []endpointsGroup {
 	return out
 }
 
+// fmtPer1kItems is the per-1k-items list cost cell: "—" when no counted row
+// carries an item count (chat, or rows recorded before item_count).
+func fmtPer1kItems(u store.EndpointUsage) string {
+	v, ok := u.CostPer1kItems()
+	if !ok {
+		return "—"
+	}
+	return fmtUSD(v)
+}
+
+// fmtItems is an item-count cell: "—" for 0, which means unknown here (a
+// one-shot call always carries at least one item), never zero.
+func fmtItems(n int64) string {
+	if n <= 0 {
+		return "—"
+	}
+	return fmtTokens(n)
+}
+
 // endpointRoute is the client-facing path for a recorded request kind, the
 // kind itself when no endpoint claims it.
 func endpointRoute(kind string) string {

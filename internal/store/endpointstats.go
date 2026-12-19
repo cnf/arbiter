@@ -25,12 +25,27 @@ type EndpointUsage struct {
 	InputTokens int64
 	CostUSD     float64 // list price of everything counted
 	RealCostUSD float64 // the part actually paid (subscription rows are 0)
+	// Items sums item_count (inputs embedded, documents reranked) over the
+	// rows that recorded one. ItemsCostUSD is the list cost of those same
+	// rows, so a per-item price never divides one set's cost by another
+	// set's count (rows from before item_count existed have none).
+	Items        int64
+	ItemsCostUSD float64
 	// P50LatencyMs / P95LatencyMs are over successful calls only: a failed
 	// call's latency is the time to fail, not the time to serve. 0 when the
 	// group had no success.
 	P50LatencyMs int64
 	P95LatencyMs int64
 	LastSeen     string
+}
+
+// CostPer1kItems is the list cost per thousand items, over the rows that
+// recorded an item count; ok is false when none did.
+func (u EndpointUsage) CostPer1kItems() (float64, bool) {
+	if u.Items <= 0 {
+		return 0, false
+	}
+	return u.ItemsCostUSD / float64(u.Items) * 1000, true
 }
 
 // oneShotKindsSQL is the IN list of every one-shot endpoint's request kind,
@@ -62,6 +77,8 @@ SELECT
     CAST(COALESCE(SUM(input_tokens), 0) AS INTEGER),
     COALESCE(SUM(cost_usd), 0),
     COALESCE(SUM(` + realCostSQL + `), 0),
+    CAST(COALESCE(SUM(item_count), 0) AS INTEGER),
+    COALESCE(SUM(CASE WHEN item_count > 0 THEN cost_usd ELSE 0 END), 0),
     MAX(ts)
 FROM requests
 WHERE ` + where + ` AND kind = 'client' AND ` + kinds + `
@@ -81,7 +98,7 @@ ORDER BY request_kind, COUNT(*) DESC, provider, model`
 			last interface{}
 		)
 		if err := rows.Scan(&u.RequestKind, &u.Provider, &u.Model, &u.Requests, &u.Errors,
-			&u.Fallbacks, &u.InputTokens, &u.CostUSD, &u.RealCostUSD, &last); err != nil {
+			&u.Fallbacks, &u.InputTokens, &u.CostUSD, &u.RealCostUSD, &u.Items, &u.ItemsCostUSD, &last); err != nil {
 			return nil, fmt.Errorf("scan endpoint usage: %w", err)
 		}
 		u.LastSeen = formatTime(last)

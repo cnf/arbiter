@@ -96,6 +96,9 @@ func TestEmbeddingsLiteralModelRoutesAndRecords(t *testing.T) {
 	if ev.StatusCode != 200 || ev.Usage.InputTokens != 1000 || ev.Usage.OutputTokens != 0 {
 		t.Errorf("status/usage = %d %+v", ev.StatusCode, ev.Usage)
 	}
+	if ev.ItemCount != 1 {
+		t.Errorf("ItemCount = %d, want 1 (one input)", ev.ItemCount)
+	}
 	// 1000 tokens * $0.02/MTok
 	if ev.Usage.CostUSD < 0.0000199 || ev.Usage.CostUSD > 0.0000201 {
 		t.Errorf("CostUSD = %v, want 0.00002", ev.Usage.CostUSD)
@@ -162,6 +165,8 @@ func TestEmbeddingsRejectsChatAndUnknownModels(t *testing.T) {
 	}
 	if ev, ok := w.last(); !ok || ev.StatusCode != 400 || ev.RequestKind != types.RequestKindEmbedding {
 		t.Errorf("refusal not recorded as a 400 embeddings row: %+v", ev)
+	} else if ev.ItemCount != 1 {
+		t.Errorf("refusal row ItemCount = %d, want 1: a failed call still says what it carried", ev.ItemCount)
 	}
 }
 
@@ -343,6 +348,9 @@ func TestRerankPricedPerQuery(t *testing.T) {
 	ev, _ := w.last()
 	if ev.Format != types.FormatRerank || ev.RequestKind != types.RequestKindRerank || ev.Provider != "a-cohere" {
 		t.Errorf("row = %+v", ev)
+	}
+	if ev.ItemCount != 3 {
+		t.Errorf("ItemCount = %d, want 3 (documents)", ev.ItemCount)
 	}
 	if ev.Usage.CostUSD < 0.00599 || ev.Usage.CostUSD > 0.00601 {
 		t.Errorf("CostUSD = %v, want 3 x 0.002", ev.Usage.CostUSD)

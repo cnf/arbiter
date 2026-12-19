@@ -14,7 +14,7 @@ func TestEndpointsPageShowsOneShotTraffic(t *testing.T) {
 	h, _ := newSeededHandler(t,
 		store.Event{TraceID: "e1", Ts: now, Format: types.FormatEmbeddings, RequestKind: types.RequestKindEmbedding,
 			Provider: "jina", Model: "jina-embeddings-v3", RoutingRationale: "r", StatusCode: 200, LatencyMs: 120,
-			Usage: types.Usage{InputTokens: 12345}},
+			ItemCount: 40, Usage: types.Usage{InputTokens: 12345, CostUSD: 0.002}},
 		store.Event{TraceID: "e2", Ts: now, Format: types.FormatEmbeddings, RequestKind: types.RequestKindEmbedding,
 			Provider: "jina", Model: "jina-embeddings-v3", RoutingRationale: "r", StatusCode: 502, LatencyMs: 30,
 			Error: "upstream exploded"},
@@ -32,6 +32,8 @@ func TestEndpointsPageShowsOneShotTraffic(t *testing.T) {
 		"/v1/embeddings", "/v1/rerank", // every endpoint has a card
 		"jina-embeddings-v3", "12.3k", "120ms", // stats row: model, tokens, p50
 		"upstream exploded",       // recent calls carry the error
+		">40<",                    // items, in the stats row and the recent call
+		"$0.0500",                 // $ per 1k items: 0.002 / 40 * 1000
 		"no calls in this window", // the idle rerank card
 		`href="/admin/ui/endpoints" class="on"`,
 		`>2<span class="u">/24h</span>`, // nav stat: two one-shot calls

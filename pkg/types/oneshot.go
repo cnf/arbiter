@@ -52,6 +52,9 @@ type Endpoint struct {
 	result string
 	// models returns the provider's list for this endpoint.
 	models func(ProviderConfig) []string
+	// items counts what one request asks the upstream to process (inputs to
+	// embed, documents to rank); 0 when the body does not say.
+	items func(fields map[string]json.RawMessage) int
 }
 
 // EndpointEmbeddings is /v1/embeddings.
@@ -66,6 +69,7 @@ var EndpointEmbeddings = &Endpoint{
 	},
 	result: "data",
 	models: func(p ProviderConfig) []string { return p.Embeddings },
+	items:  func(f map[string]json.RawMessage) int { return embeddingInputCount(f["input"]) },
 }
 
 // EndpointRerank is /v1/rerank in the Cohere/Jina shape (query, documents,
@@ -86,6 +90,7 @@ var EndpointRerank = &Endpoint{
 	},
 	result: "results",
 	models: func(p ProviderConfig) []string { return p.Rerank },
+	items:  func(f map[string]json.RawMessage) int { return jsonArrayLen(f["documents"]) },
 }
 
 // oneShotEndpoints lists every one-shot endpoint.
@@ -130,6 +135,11 @@ type RelayRequest struct {
 	Model string
 
 	fields map[string]json.RawMessage
+
+	// ItemCount is how many items the request asks the upstream to process:
+	// inputs for embeddings, documents for rerank (#127). 0 when the body's
+	// shape does not say; recorded as NULL then.
+	ItemCount int
 }
 
 // EmbeddingsRequest is the relayed /v1/embeddings body.
@@ -154,7 +164,45 @@ func ParseRelayRequest(e *Endpoint, payload []byte) (*RelayRequest, error) {
 	if err := e.validate(fields); err != nil {
 		return nil, err
 	}
+	if e.items != nil {
+		req.ItemCount = e.items(fields)
+	}
 	return req, nil
+}
+
+// embeddingInputCount counts the inputs of an embeddings `input`: a string is
+// one, a list of strings one per string, a list of token-id lists one per
+// inner list. A flat list of numbers is ONE pre-tokenised input, not one
+// input per token. 0 for anything else.
+func embeddingInputCount(raw json.RawMessage) int {
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 {
+		return 0
+	}
+	switch raw[0] {
+	case '"':
+		return 1
+	case '[':
+	default:
+		return 0
+	}
+	var elems []json.RawMessage
+	if err := json.Unmarshal(raw, &elems); err != nil || len(elems) == 0 {
+		return 0
+	}
+	if first := bytes.TrimSpace(elems[0]); len(first) > 0 && (first[0] == '-' || (first[0] >= '0' && first[0] <= '9')) {
+		return 1
+	}
+	return len(elems)
+}
+
+// jsonArrayLen is the length of a JSON array, 0 for anything else.
+func jsonArrayLen(raw json.RawMessage) int {
+	var elems []json.RawMessage
+	if err := json.Unmarshal(raw, &elems); err != nil {
+		return 0
+	}
+	return len(elems)
 }
 
 // ParseEmbeddingsRequest decodes an embeddings body and checks it has input.

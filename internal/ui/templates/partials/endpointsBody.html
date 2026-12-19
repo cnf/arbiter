@@ -86,7 +86,9 @@ second provider served with the same model after the first one failed. */}}
           <th class="num" title="status ≥ 400">err</th>
           <th class="num" title="served by another provider with the same model after the first choice failed">fallback</th>
           <th class="num">tokens in</th>
+          <th class="num" title="inputs embedded / documents reranked, as the client sent them">items</th>
           <th class="num">cost</th>
+          <th class="num" title="list cost per 1000 items, over the calls that recorded an item count">$ / 1k items</th>
           <th class="num" title="median latency, successful calls">p50</th>
           <th class="num" title="95th-percentile latency, successful calls">p95</th>
           <th class="num">last seen</th>
@@ -101,7 +103,9 @@ second provider served with the same model after the first one failed. */}}
           <td class="num{{if .Errors}} bad{{end}}">{{.Errors}}</td>
           <td class="num">{{.Fallbacks}}</td>
           <td class="num">{{tokens .InputTokens}}</td>
+          <td class="num">{{items .Items}}</td>
           <td class="num" title="{{cost .CostUSD .RealCostUSD}}">{{cost2 .CostUSD .RealCostUSD}}</td>
+          <td class="num">{{per1kItems .}}</td>
           <td class="num">{{dur .P50LatencyMs}}</td>
           <td class="num">{{dur .P95LatencyMs}}</td>
           <td class="num" title="{{ts .LastSeen}}">{{ago .LastSeen}}</td>
@@ -131,6 +135,7 @@ second provider served with the same model after the first one failed. */}}
           <th class="num">status</th>
           <th class="num">latency</th>
           <th class="num">tokens in</th>
+          <th class="num" title="inputs embedded / documents reranked">items</th>
           <th class="num">cost</th>
           <th class="grp-l">route</th>
           <th class="grp-l">error</th>
@@ -146,6 +151,7 @@ second provider served with the same model after the first one failed. */}}
           <td class="num {{statusClass .StatusCode}}">{{.StatusCode}}</td>
           <td class="num">{{dur .LatencyMs}}</td>
           <td class="num">{{tokens .InputTokens}}</td>
+          <td class="num">{{items .ItemCount}}</td>
           <td class="num">{{cost2 .CostUSD .RealCostUSD}}</td>
           <td title="{{.RoutingRationale}}">{{.RouteSource}}</td>
           <td class="endpoints-err" title="{{.Error}}">{{.Error}}</td>

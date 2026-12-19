@@ -50,6 +50,8 @@ var funcs = stdhtml.FuncMap{
 	"nodeURL":       nodeURL,
 	"sinceChoices":  sinceChoices,
 	"endpointRoute": endpointRoute,
+	"per1kItems":    fmtPer1kItems,
+	"items":         fmtItems,
 	"activeSince":   activeSince,
 	"sinceLabelFor": sinceLabelFor,
 	// requestsForBlock builds the drill-down link from a repeated block to the

@@ -311,8 +311,9 @@ func TestMigrationAddsRequestKindToAnExistingTable(t *testing.T) {
 	if workloadColumns != 1 {
 		t.Fatal("workload column missing after migrating an existing requests table")
 	}
-	// #112's two columns and #123's user_turn ride the same pass.
-	for _, col := range []string{"route_source", "pin_origin_json", "user_turn"} {
+	// #112's two columns, #123's user_turn and #127's item_count ride the
+	// same pass.
+	for _, col := range []string{"route_source", "pin_origin_json", "user_turn", "item_count"} {
 		var n int
 		if err := r.db.QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info('requests') WHERE name = ?`, col).Scan(&n); err != nil {
 			t.Fatalf("check %s migration: %v", col, err)

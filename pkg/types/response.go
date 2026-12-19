@@ -127,10 +127,19 @@ type ProviderConfig struct {
 	// Embeddings are the provider's embedding models (#127, see
 	// config.ProviderConfig.Embeddings). Chat routing never reads it.
 	Embeddings []string
-	Headers    map[string]string
-	Timeout    time.Duration
-	RetryMax   int
-	CacheTTL   time.Duration // 0 means "use the pipeline's default session affinity TTL"
+	// Rerank are the provider's rerank models (#127, see
+	// config.ProviderConfig.Rerank).
+	Rerank []string
+	// Decisions are the provider's decision models and DecisionsURL the
+	// complete URL decision calls go to (#127, see
+	// config.ProviderConfig.Decisions). Empty URL means Endpoint +
+	// /systemone.
+	Decisions    []string
+	DecisionsURL string
+	Headers      map[string]string
+	Timeout      time.Duration
+	RetryMax     int
+	CacheTTL     time.Duration // 0 means "use the pipeline's default session affinity TTL"
 	// SendSessionID sets X-Session-Id on outbound requests to the request's
 	// SessionKey (see config.ProviderConfig.SendSessionID).
 	SendSessionID bool

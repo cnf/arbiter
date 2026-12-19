@@ -13,6 +13,7 @@ recorded.
 | `POST /chat/completions`, `POST /v1/chat/completions` | OpenAI Chat Completions |
 | `POST /responses`, `POST /v1/responses` | OpenAI Responses API, stateless (see [Codex](#codex-and-the-responses-api)) |
 | `POST /embeddings`, `POST /v1/embeddings` | OpenAI embeddings (see [Embeddings](#embeddings)) |
+| `POST /rerank`, `POST /v1/rerank` | rerank, Cohere/Jina shape (see [Rerank](#rerank)) |
 | `GET /models`, `GET /v1/models` | model list (OpenAI shape): provider models, aliases, and advertised capabilities |
 | `GET /health` | liveness |
 | `GET /` | 302 to `/admin/ui/` |
@@ -164,6 +165,39 @@ input tokens only, and a cost from the catalog's `input_cost_per_mtok`.
 
 `/v1/models` lists embedding models with `"mode": "embedding"` (chat models
 carry no `mode`), and the Models page tags them `embedding`.
+
+## Rerank
+
+`POST /v1/rerank` (and `/rerank`) takes the Cohere/Jina rerank body —
+`query`, `documents`, optional `top_n` — and returns the upstream's
+`results` (`index`, `relevance_score`) unchanged. Jina, Cohere's v2 API,
+vLLM, llama.cpp and the LiteLLM proxy all speak this shape; Voyage's
+(`top_k`, `data`) is not translated. As with embeddings, only `model` is
+replaced and every other field is passed through.
+
+Rerank models are listed under a provider's `rerank:` (`openai` and `ollama`
+types), and everything in the Embeddings section applies the same way: the
+request kind is `"rerank"` (`when: { request_kind: "rerank" }`), a rule whose
+target is not a rerank model is skipped, and **the model never changes on a
+fallback** — scores from two rerankers are on different scales, so a
+client's `relevance_score > 0.5` threshold would silently mean something
+else. A group alias may hold one rerank model, and may not mix rerank with
+embedding or chat members.
+
+```yaml
+providers:
+  jina:
+    type: "openai"
+    endpoint: "https://api.jina.ai/v1"
+    key: "${JINA_API_KEY}"
+    embeddings: ["jina-embeddings-v3"]
+    rerank: ["jina-reranker-v3"]
+```
+
+**Pricing** is per token like embeddings (Jina, Voyage, Fireworks), or per
+query (Cohere, Bedrock, Vertex): a catalog row's `cost_per_query` is added
+once per request, or times the `meta.billed_units.search_units` a Cohere
+reply reports. `catalog-convert` fills both from LiteLLM's price list.
 
 ## Attachments (images, PDFs, documents)
 

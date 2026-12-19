@@ -7,7 +7,7 @@ This is a decision procedure for setting up Arbiter (the LLM proxy/gateway) for 
 Arbiter has no authentication inside the app. Access is external (tailnet + reverse proxy doing `forward_auth`). Before touching anything, confirm with the operator:
 
 1. **Deployment shape**: release binary or container image (`ghcr.io/cnf/arbiter`)? Do not mix them in one walkthrough. `devenv` is the development environment for working *on* Arbiter, not a way to deploy it — never use it for an install.
-2. **Providers**: which upstream(s) — OpenAI, Anthropic, Ollama/OpenAI-compatible, decisions (jeV)? Real endpoints and model names only; no placeholders.
+2. **Providers**: which upstream(s) — OpenAI, Anthropic, Ollama/OpenAI-compatible? Any decision models (jeV, listed under a provider's `decisions:`) or embedding models (`embeddings:`)? Real endpoints and model names only; no placeholders.
 3. **Clients**: which clients will point at Arbiter (Hermes, opencode, Claude Code, hand-rolled)? The operator hands you their client base URL; you do not edit their client config without being asked.
 4. **Persistence**: do they want the event store (`storage.path`) on? Off by default.
 
@@ -101,7 +101,7 @@ classifiers:
     type: "decisions"
     only_if_unset: true   # skip unless its axes are still empty
     config:
-      alias: "jev"        # provider of type "decisions" — required
+      alias: "jev"        # must land on a model under a provider's decisions: — required
       questions:
         domain:
           axis: "domain"

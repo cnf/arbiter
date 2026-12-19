@@ -613,6 +613,10 @@
           "description": "Price of prompt-cache writes, US dollars per million tokens. Omitted means cache writes are priced at 0.",
           "type": "number"
         },
+        "cost_per_query": {
+          "description": "Price of one request, US dollars, for models billed per query (Cohere, Bedrock and Vertex rerank). Added to the token prices. A Cohere reply's billed search units multiply it.",
+          "type": "number"
+        },
         "input_cost_per_mtok": {
           "description": "Price of input tokens, US dollars per million.",
           "type": "number"
@@ -642,7 +646,7 @@
           "type": "object"
         },
         "mode": {
-          "description": "What kind of model this is: chat or embedding. Omitted means chat. A row marked embedding must be for a model listed under the provider's embeddings, or load fails.",
+          "description": "What kind of model this is: chat, embedding or rerank. Omitted means chat. A row marked embedding or rerank must be for a model listed under the provider's embeddings or rerank, or load fails.",
           "type": "string"
         },
         "model": {
@@ -828,6 +832,17 @@
           "description": "How long a conversation pin to this provider lasts, overriding session_affinity.default_ttl (for example to match its prompt-cache lifetime).",
           "type": "string"
         },
+        "decisions": {
+          "description": "The decision models this provider serves (TypeSafe's System One, Jev), for decisions classifiers (openai type only). Kept apart from models like embeddings: a decision call is not a chat completion.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "decisions_url": {
+          "description": "The complete URL decision calls are posted to. Omit for endpoint + /systemone (TypeSafe's own path); set it where the vendor uses another, for example https://openrouter.ai/api/alpha/decisions.",
+          "type": "string"
+        },
         "embeddings": {
           "description": "The embedding models this provider serves, by their upstream names (openai and ollama types only). Kept apart from models so a chat request can never be routed to one; a model that does both is listed in both.",
           "items": {
@@ -861,6 +876,13 @@
           "$ref": "#/definitions/QuotaConfig",
           "description": "Where to read this provider's remaining quota or credit, shown on the Overview. Omit to not track it."
         },
+        "rerank": {
+          "description": "The rerank models this provider serves (openai and ollama types only), for /v1/rerank in the Cohere/Jina shape. Kept apart from models like embeddings; a model may be listed in several lists.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "retry_max": {
           "description": "How many times to retry a 5xx from this provider before moving on to the fallbacks (default 0: no retries).",
           "type": "integer"
@@ -874,7 +896,7 @@
           "type": "string"
         },
         "type": {
-          "description": "The upstream's API: anthropic, openai (any OpenAI-compatible server), ollama, or decisions (a decisions classifier backend).",
+          "description": "The upstream's API: anthropic, openai (any OpenAI-compatible server) or ollama.",
           "type": "string"
         }
       },

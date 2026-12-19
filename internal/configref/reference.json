@@ -714,6 +714,13 @@
           }
         },
         {
+          "name": "cost_per_query",
+          "doc": "Price of one request, US dollars, for models billed per query (Cohere, Bedrock and Vertex rerank). Added to the token prices. A Cohere reply's billed search units multiply it.",
+          "value": {
+            "kind": "float"
+          }
+        },
+        {
           "name": "latency_ms_p50",
           "doc": "Typical (median) latency in milliseconds; used by group select: fastest.",
           "value": {
@@ -722,7 +729,7 @@
         },
         {
           "name": "mode",
-          "doc": "What kind of model this is: chat or embedding. Omitted means chat. A row marked embedding must be for a model listed under the provider's embeddings, or load fails.",
+          "doc": "What kind of model this is: chat, embedding or rerank. Omitted means chat. A row marked embedding or rerank must be for a model listed under the provider's embeddings or rerank, or load fails.",
           "value": {
             "kind": "string"
           }
@@ -1012,7 +1019,7 @@
       "fields": [
         {
           "name": "type",
-          "doc": "The upstream's API: anthropic, openai (any OpenAI-compatible server), ollama, or decisions (a decisions classifier backend).",
+          "doc": "The upstream's API: anthropic, openai (any OpenAI-compatible server) or ollama.",
           "value": {
             "kind": "string"
           }
@@ -1049,6 +1056,33 @@
             "elem": {
               "kind": "string"
             }
+          }
+        },
+        {
+          "name": "rerank",
+          "doc": "The rerank models this provider serves (openai and ollama types only), for /v1/rerank in the Cohere/Jina shape. Kept apart from models like embeddings; a model may be listed in several lists.",
+          "value": {
+            "kind": "list",
+            "elem": {
+              "kind": "string"
+            }
+          }
+        },
+        {
+          "name": "decisions",
+          "doc": "The decision models this provider serves (TypeSafe's System One, Jev), for decisions classifiers (openai type only). Kept apart from models like embeddings: a decision call is not a chat completion.",
+          "value": {
+            "kind": "list",
+            "elem": {
+              "kind": "string"
+            }
+          }
+        },
+        {
+          "name": "decisions_url",
+          "doc": "The complete URL decision calls are posted to. Omit for endpoint + /systemone (TypeSafe's own path); set it where the vendor uses another, for example https://openrouter.ai/api/alpha/decisions.",
+          "value": {
+            "kind": "string"
           }
         },
         {

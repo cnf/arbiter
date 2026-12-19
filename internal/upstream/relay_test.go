@@ -93,3 +93,34 @@ func TestEmbedEmptyDataIsAnUpstreamError(t *testing.T) {
 		t.Fatalf("err = %v, want a 502 UpstreamError", err)
 	}
 }
+
+// Rerank goes to endpoint + /rerank with the routed model and every client
+// field, and the reply comes back byte for byte.
+func TestRelayRerankWireShape(t *testing.T) {
+	const reply = `{"id":"r1","results":[{"index":1,"relevance_score":0.91},{"index":0,"relevance_score":0.12}],"meta":{"billed_units":{"search_units":1}}}`
+	var seen http.Header
+	var path string
+	var body []byte
+	srv := wireCaptureServer(t, &seen, &path, &body, reply)
+	defer srv.Close()
+
+	req, err := types.ParseRelayRequest(types.EndpointRerank, []byte(`{"model":"rr","query":"q","documents":["a","b"],"top_n":2}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, raw, err := NewHTTPClient(translator.NewDefaultTranslator()).Relay(context.Background(), types.EndpointRerank, testWireRoute("openai", srv.URL), req)
+	if err != nil {
+		t.Fatalf("Relay: %v", err)
+	}
+	if path != "/rerank" {
+		t.Errorf("path = %q, want /rerank", path)
+	}
+	var sent map[string]interface{}
+	_ = json.Unmarshal(body, &sent)
+	if sent["model"] != "prov/model-x" || sent["top_n"] != float64(2) || sent["query"] != "q" {
+		t.Errorf("sent = %v", sent)
+	}
+	if string(raw) != reply || resp.SearchUnits != 1 {
+		t.Errorf("reply = %s, units %d", raw, resp.SearchUnits)
+	}
+}

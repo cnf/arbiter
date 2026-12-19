@@ -291,7 +291,8 @@ policy rules can route on:
 | `input_modalities` | What the model accepts: `text`, `image`, `file` |
 | `max_input_tokens` | Input context window |
 | `max_output_tokens` | Output limit |
-| `mode` | `embedding` for an embedding model; omitted for chat. Load fails if an `embedding` row's model is listed under the provider's `models:` but not its `embeddings:` |
+| `mode` | `embedding` or `rerank`; omitted for chat. Load fails if such a row's model is not listed under the provider's `embeddings:` / `rerank:` |
+| `cost_per_query` | Flat price per request, US dollars (per-query rerank: Cohere, Bedrock, Vertex). Added to the token prices; a Cohere reply's billed search units multiply it |
 | `metadata` | Free-form; forwarded to `/v1/models` verbatim |
 
 **Absence means unknown, not false.** If a row omits `input_modalities`, or has
@@ -864,23 +865,39 @@ when the axis is genuinely a scale rather than a set of categories — effort or
 cost class, for instance, is arguably better asked as a score than a choice.
 
 A complete, loadable config showing all three question types (`choice`,
-`score`, `noul`), the `decisions` provider type, and an `only_if_unset`
+`score`, `noul`), a provider's `decisions:` list, and an `only_if_unset`
 guard is in
 **[docs/examples/classifier-decisions.yaml](examples/classifier-decisions.yaml)**.
 
-**A `type: "decisions"` provider's `endpoint` is the complete URL**, and nothing
-is appended to it. Every other provider type treats `endpoint` as an API root
-and the transport adds its own suffix (`/v1/messages`, `/chat/completions`).
-This one is deliberately different because the decisions path is known to be
-unstable — OpenRouter serves it at an unversioned `/api/alpha/decisions`, and
-TypeSafe's own API is `/v1/systemone` — so keeping the whole URL in config makes
-a vendor path change a config edit rather than a code change. Auth is the
-bearer-token convention, with the provider's own `headers` applied last like
-every other type.
+**Decision models are listed under a provider's `decisions:`**, apart from its
+chat `models:` (an `openai`-type provider; a model may not be in both). A
+decision call is not a chat completion: it goes to `endpoint` + `/systemone`
+(TypeSafe's own path), or to `decisions_url` when set — a **complete URL**,
+nothing appended. OpenRouter serves decisions at an unversioned
+`/api/alpha/decisions`, so it needs one:
 
-The target — an `alias` or a `model:` — must resolve to a provider of type
-`decisions`; a pinned alias naming an ordinary chat provider is a
-**config-load error**, because the alternative is sending a
+```yaml
+providers:
+  openrouter:
+    type: "openai"
+    endpoint: "https://openrouter.ai/api/v1"
+    models: ["anthropic/claude-haiku-5.5"]
+    decisions: ["~typesafe/jev-latest"]
+    decisions_url: "https://openrouter.ai/api/alpha/decisions"
+```
+
+The whole URL, rather than a path, is in config because the decisions path is
+known to be unstable, so a vendor move is a config edit rather than a code
+change. Auth is the bearer token, with the provider's own `headers` applied
+last.
+
+The former `type: "decisions"` provider is gone: such a config fails to load
+with a message saying what to write instead (`type: "openai"`, the models
+moved to `decisions:`, the old `endpoint` as `decisions_url:`).
+
+The target — an `alias` or a `model:` — must be a model listed under some
+provider's `decisions:`, every member of a group alias included; anything else
+is a **config-load error**, because the alternative is sending a
 `state`/`questions` body to `/chat/completions` and failing at request
 time.
 

@@ -99,7 +99,7 @@ model_catalog:
     mode: "embedding"
     input_cost_per_mtok: 1
 `)
-	if err == nil || !strings.Contains(err.Error(), "lists it under models, not embeddings") {
+	if err == nil || !strings.Contains(err.Error(), "does not list it under embeddings") {
 		t.Fatalf("Load: want misfiled-embedding error, got %v", err)
 	}
 }
@@ -144,7 +144,7 @@ model_catalog:
     mode: "embedding"
     input_cost_per_mtok: 0.02
 `)
-	if err == nil || !strings.Contains(err.Error(), "lists it under models, not embeddings") {
+	if err == nil || !strings.Contains(err.Error(), "does not list it under embeddings") {
 		t.Fatalf("Load: want misfiled-embedding error from the file row, got %v", err)
 	}
 }
@@ -197,7 +197,7 @@ aliases:
       - { provider: "gpt4", model: "text-embedding-3-small" }
       - { provider: "gpt4", model: "text-embedding-3-large" }
 `)
-	if err == nil || !strings.Contains(err.Error(), "mixes embedding models") {
+	if err == nil || !strings.Contains(err.Error(), "mixes embeddings models") {
 		t.Fatalf("two embedding models: err = %v", err)
 	}
 
@@ -227,7 +227,64 @@ aliases:
 
 // A bare /embeddings route needs its first segment reserved, like the others.
 func TestBasePathReservesEmbeddings(t *testing.T) {
-	if !basePathReserved["embeddings"] {
-		t.Fatal(`"embeddings" must be a reserved base_path first segment`)
+	for _, seg := range []string{"embeddings", "rerank"} {
+		if !basePathReserved[seg] {
+			t.Errorf("%q must be a reserved base_path first segment", seg)
+		}
+	}
+}
+
+// rerank: is a list like embeddings: (#127): openai/ollama only, may be
+// priced with a rerank-mode catalog row carrying cost_per_query, and a group
+// may not mix it with embeddings or with another rerank model.
+func TestRerankList(t *testing.T) {
+	cfg := strings.Replace(embeddingsConfig,
+		`embeddings: ["text-embedding-3-small"]`,
+		`embeddings: ["text-embedding-3-small"]
+    rerank: ["rerank-v3.5", "jina-reranker-v3"]`, 1)
+	got := loadConfigOK(t, cfg+`
+model_catalog:
+  - provider: "gpt4"
+    model: "rerank-v3.5"
+    mode: "rerank"
+    input_cost_per_mtok: 0
+    output_cost_per_mtok: 0
+    cost_per_query: 0.002
+`)
+	if got.ModelCatalog[0].CostPerQuery != 0.002 {
+		t.Errorf("cost_per_query = %v", got.ModelCatalog[0].CostPerQuery)
+	}
+
+	if err := loadConfig(t, strings.Replace(embeddingsConfig, `models: ["claude-3-haiku"]`, `models: ["claude-3-haiku"]
+    rerank: ["r"]`, 1)); err == nil || !strings.Contains(err.Error(), `rerank need type "openai" or "ollama"`) {
+		t.Errorf("rerank on anthropic: err = %v", err)
+	}
+
+	if err := loadConfig(t, cfg+`
+model_catalog:
+  - provider: "gpt4"
+    model: "gpt-4o"
+    mode: "rerank"
+`); err == nil || !strings.Contains(err.Error(), "does not list it under rerank") {
+		t.Errorf("rerank row on a chat model: err = %v", err)
+	}
+
+	for name, members := range map[string]string{
+		"two rerank models": `
+      - { provider: "gpt4", model: "rerank-v3.5" }
+      - { provider: "gpt4", model: "jina-reranker-v3" }`,
+		"rerank and embedding": `
+      - { provider: "gpt4", model: "rerank-v3.5" }
+      - { provider: "gpt4", model: "text-embedding-3-small" }`,
+	} {
+		err := loadConfig(t, cfg+`
+aliases:
+  rr:
+    type: "group"
+    members:`+members+`
+`)
+		if err == nil || !strings.Contains(err.Error(), "group mixes") {
+			t.Errorf("%s: err = %v", name, err)
+		}
 	}
 }

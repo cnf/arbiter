@@ -28,19 +28,15 @@ type DecisionClient interface {
 
 // Decide POSTs a decision request and decodes the typed answers.
 //
-// The URL is route.Config.Endpoint verbatim: for a provider of type
-// "decisions", `endpoint` is the COMPLETE decisions URL, not an API root.
-// Every other provider type treats Endpoint as a root and this package
-// appends its own suffix ("/v1/messages", "/chat/completions") — decisions
-// deliberately does not, because the endpoint path is known to be unstable
-// (OpenRouter's /api/alpha/decisions is alpha, TypeSafe's own is
-// /v1/systemone). Keeping the whole URL in config makes a vendor path change
-// a config edit rather than a code change, which is the whole point.
+// The URL is the provider's decisions_url when set, else endpoint +
+// /systemone (TypeSafe's own path, see ProviderConfig.DecisionsEndpoint).
+// decisions_url is a complete URL, not a path, because the decisions path is
+// known to be unstable (OpenRouter's /api/alpha/decisions is unversioned
+// alpha): a vendor path change is a config edit rather than a code change.
 //
-// Auth is the OpenAI convention (bearer token), because that is what the
-// endpoint that serves this today expects; a vendor needing something else is
-// covered by the provider's own `headers` map, applied last like every other
-// provider type.
+// Auth is the OpenAI convention (bearer token), because that is what every
+// endpoint serving this expects; a vendor needing something else is covered
+// by the provider's own `headers` map, applied last like every other call.
 func (c *HTTPClient) Decide(ctx context.Context, route types.Route, req *types.DecisionRequest) (*types.DecisionResponse, error) {
 	if route.Config.Timeout > 0 {
 		var cancel context.CancelFunc
@@ -59,7 +55,7 @@ func (c *HTTPClient) Decide(ctx context.Context, route types.Route, req *types.D
 		return nil, arbitererrors.NewTranslationError("post_routing", "marshal decision request", err)
 	}
 
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, route.Config.Endpoint, bytes.NewReader(body))
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, route.Config.DecisionsEndpoint(), bytes.NewReader(body))
 	if err != nil {
 		return nil, arbitererrors.NewUpstreamError(route.Provider, 0, "build decision request", err)
 	}

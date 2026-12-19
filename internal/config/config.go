@@ -134,13 +134,19 @@ type ModelCatalogEntry struct {
 	InputCostPerMTok float64 `yaml:"input_cost_per_mtok"`
 	// Price of output tokens, US dollars per million.
 	OutputCostPerMTok float64 `yaml:"output_cost_per_mtok"`
+	// Price of one request, US dollars, for models billed per query
+	// (Cohere, Bedrock and Vertex rerank). Added to the token prices. A
+	// Cohere reply's billed search units multiply it.
+	//
+	// #127. Omitted means 0.
+	CostPerQuery float64 `yaml:"cost_per_query,omitempty"`
 	// Typical (median) latency in milliseconds; used by group select:
 	// fastest.
 	LatencyMsP50 int `yaml:"latency_ms_p50,omitempty"`
 
-	// What kind of model this is: chat or embedding. Omitted means chat. A
-	// row marked embedding must be for a model listed under the provider's
-	// embeddings, or load fails.
+	// What kind of model this is: chat, embedding or rerank. Omitted means
+	// chat. A row marked embedding or rerank must be for a model listed
+	// under the provider's embeddings or rerank, or load fails.
 	//
 	// #127. The provider's lists decide what a model is used for; this only
 	// lets a generated catalog catch an embedder filed under models.
@@ -269,6 +275,7 @@ var basePathSegment = regexp.MustCompile(`^[A-Za-z0-9._~-]+$`)
 var basePathReserved = map[string]bool{
 	"admin": true, "v1": true, "messages": true, "chat": true,
 	"responses": true, "models": true, "health": true, "embeddings": true,
+	"rerank": true,
 }
 
 // validateBasePath enforces AdminConfig.BasePath's shape — see its doc comment.
@@ -309,8 +316,8 @@ type RoutingConfig struct {
 
 // ProviderConfig defines an upstream provider.
 type ProviderConfig struct {
-	// The upstream's API: anthropic, openai (any OpenAI-compatible server),
-	// ollama, or decisions (a decisions classifier backend).
+	// The upstream's API: anthropic, openai (any OpenAI-compatible server)
+	// or ollama.
 	Type string `yaml:"type"`
 	// Base URL of the upstream API, for example https://api.anthropic.com
 	// or http://localhost:4000/v1. A trailing slash is removed.
@@ -330,6 +337,25 @@ type ProviderConfig struct {
 	// default", fallbacks, /models) reads Models alone, so a separate list is
 	// what keeps them chat-only without each one learning about modes.
 	Embeddings []string `yaml:"embeddings,omitempty"`
+	// The rerank models this provider serves (openai and ollama types
+	// only), for /v1/rerank in the Cohere/Jina shape. Kept apart from models
+	// like embeddings; a model may be listed in several lists.
+	//
+	// #127. Every chat path reads models alone.
+	Rerank []string `yaml:"rerank,omitempty"`
+	// The decision models this provider serves (TypeSafe's System One, Jev),
+	// for decisions classifiers (openai type only). Kept apart from models
+	// like embeddings: a decision call is not a chat completion.
+	//
+	// #127. Replaces the removed `type: decisions` provider.
+	Decisions []string `yaml:"decisions,omitempty"`
+	// The complete URL decision calls are posted to. Omit for endpoint +
+	// /systemone (TypeSafe's own path); set it where the vendor uses
+	// another, for example https://openrouter.ai/api/alpha/decisions.
+	//
+	// A full URL rather than a path because the decisions path is unstable
+	// (OpenRouter's is unversioned alpha): a vendor move is a config edit.
+	DecisionsURL string `yaml:"decisions_url,omitempty"`
 	// Extra HTTP headers sent with every request to this provider. They
 	// override Arbiter's own, but never a client's anthropic-beta.
 	Headers map[string]string `yaml:"headers,omitempty"`
@@ -548,18 +574,42 @@ func (c *Config) Validate() error {
 		return arbitererrors.NewConfigError("no providers configured", nil)
 	}
 	for name, p := range c.Providers {
-		if p.Type != "anthropic" && p.Type != "openai" && p.Type != "ollama" && p.Type != "decisions" {
-			return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: unknown type %q (want \"anthropic\", \"openai\", \"ollama\", or \"decisions\")", name, p.Type), nil)
+		if p.Type == "decisions" {
+			return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: type \"decisions\" was removed; use type \"openai\", list the models under decisions:, and set decisions_url: to this endpoint (the complete decisions URL)", name), nil)
+		}
+		if p.Type != "anthropic" && p.Type != "openai" && p.Type != "ollama" {
+			return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: unknown type %q (want \"anthropic\", \"openai\" or \"ollama\")", name, p.Type), nil)
 		}
 		if p.Endpoint == "" {
 			return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: missing endpoint", name), nil)
 		}
-		if len(p.Embeddings) > 0 && p.Type != "openai" && p.Type != "ollama" {
-			return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: embeddings need type \"openai\" or \"ollama\" (type %q has no embeddings endpoint)", name, p.Type), nil)
+		for list, models := range map[string][]string{"embeddings": p.Embeddings, "rerank": p.Rerank} {
+			if len(models) > 0 && p.Type != "openai" && p.Type != "ollama" {
+				return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: %s need type \"openai\" or \"ollama\" (type %q has no %s endpoint)", name, list, p.Type, list), nil)
+			}
+			for _, m := range models {
+				if m == "" {
+					return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: %s: empty model name", name, list), nil)
+				}
+			}
 		}
-		for _, m := range p.Embeddings {
+		if len(p.Decisions) > 0 && p.Type != "openai" {
+			return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: decisions need type \"openai\" (bearer auth; type %q is not supported for decision calls)", name, p.Type), nil)
+		}
+		for _, m := range p.Decisions {
 			if m == "" {
-				return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: embeddings: empty model name", name), nil)
+				return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: decisions: empty model name", name), nil)
+			}
+			if modelDeclaredIn(p.Models, m) || modelDeclaredIn(p.Embeddings, m) || modelDeclaredIn(p.Rerank, m) {
+				return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: %q is listed under decisions and under models, embeddings or rerank; a decision model only answers decision calls", name, m), nil)
+			}
+		}
+		if p.DecisionsURL != "" {
+			if len(p.Decisions) == 0 {
+				return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: decisions_url is set but no decisions: models are listed", name), nil)
+			}
+			if !strings.HasPrefix(p.DecisionsURL, "http://") && !strings.HasPrefix(p.DecisionsURL, "https://") {
+				return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: decisions_url %q must be a complete http(s) URL", name, p.DecisionsURL), nil)
 			}
 		}
 		if p.Timeout != "" {
@@ -813,13 +863,19 @@ func modelDeclaredIn(models []string, model string) bool {
 const (
 	ModeChat      = "chat"
 	ModeEmbedding = "embedding"
+	ModeRerank    = "rerank"
 )
 
 // declaresAny reports whether the provider declares model in any of its
 // lists (chat models or embeddings). A catalog row prices a model whatever it
 // is used for, so this, not Models alone, is what a row must match.
 func (p ProviderConfig) declaresAny(model string) bool {
-	return modelDeclaredIn(p.Models, model) || modelDeclaredIn(p.Embeddings, model)
+	return modelDeclaredIn(p.Models, model) || modelDeclaredIn(p.Embeddings, model) || modelDeclaredIn(p.Rerank, model) || modelDeclaredIn(p.Decisions, model)
+}
+
+// declaresDecision reports whether the provider lists model under decisions.
+func (p ProviderConfig) declaresDecision(model string) bool {
+	return model != "" && modelDeclaredIn(p.Decisions, model)
 }
 
 func classifierNames(cs []ClassifierConfig) []string {

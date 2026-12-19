@@ -150,14 +150,14 @@ func (c *Config) validateDecisionsClassifiers() error {
 			return arbitererrors.NewConfigError(fmt.Sprintf("classifier %q: type \"decisions\" requires exactly one of \"alias\" or \"model\"", cc.Name), nil)
 		}
 		if model != "" {
-			if !c.modelDeclared(model) {
-				return arbitererrors.NewConfigError(fmt.Sprintf("classifier %q: model %q is not a declared model of any configured provider", cc.Name, model), nil)
-			}
-			// A decisions classifier's call must go to a decisions-type
-			// provider, whatever the target is — the endpoint is called
-			// directly, not as a chat completion.
+			// A decisions classifier's call goes to the decisions endpoint,
+			// not /chat/completions, so its model must be listed under some
+			// provider's decisions:.
 			if !c.modelOnDecisionsProvider(model) {
-				return arbitererrors.NewConfigError(fmt.Sprintf("classifier %q: model %q is not declared by a provider of type \"decisions\" — a decisions classifier needs a decisions provider (its endpoint is called directly, not as a chat completion)", cc.Name, model), nil)
+				if c.modelDeclared(model) {
+					return arbitererrors.NewConfigError(fmt.Sprintf("classifier %q: model %q is a chat model — a decisions classifier needs a model listed under a provider's decisions: (its endpoint is called directly, not as a chat completion)", cc.Name, model), nil)
+				}
+				return arbitererrors.NewConfigError(fmt.Sprintf("classifier %q: model %q is not listed under any provider's decisions:", cc.Name, model), nil)
 			}
 		}
 		if alias != "" {
@@ -404,15 +404,12 @@ func (c *Config) modelDeclared(model string) bool {
 	return false
 }
 
-// modelOnDecisionsProvider reports whether model is declared by a provider of
-// type "decisions". A decisions classifier's call goes to the decision
-// endpoint directly, not as a chat completion, so its target must be one.
+// modelOnDecisionsProvider reports whether some provider lists model under
+// decisions:. A decisions classifier's call goes to the decisions endpoint
+// directly, not as a chat completion, so its target must be one.
 func (c *Config) modelOnDecisionsProvider(model string) bool {
 	for _, pc := range c.Providers {
-		if pc.Type != "decisions" {
-			continue
-		}
-		if modelDeclaredIn(pc.Models, model) {
+		if pc.declaresDecision(model) {
 			return true
 		}
 	}
@@ -420,10 +417,20 @@ func (c *Config) modelOnDecisionsProvider(model string) bool {
 }
 
 // validateDecisionsAlias resolves a decisions classifier's alias and requires
-// every target it can reach to be a provider of type "decisions" — including a
-// group alias's members and any alias they resolve through.
+// every target it can reach to be a model listed under its provider's
+// decisions: — a pinned alias's target, every group member, and any alias
+// they resolve through.
 func (c *Config) validateDecisionsAlias(classifier, alias string) error {
 	seen := make(map[string]bool)
+	check := func(name, provider, model string) error {
+		pc, ok := c.Providers[provider]
+		if !ok || pc.declaresDecision(model) {
+			return nil // an unconfigured provider is reported by validateAliases
+		}
+		return arbitererrors.NewConfigError(fmt.Sprintf(
+			"classifier %q: alias %q resolves to %s/%s, which is not listed under that provider's decisions: — a decisions classifier's call goes to the decisions endpoint, not a chat completion",
+			classifier, name, provider, model), nil)
+	}
 	var walk func(name string) error
 	walk = func(name string) error {
 		if seen[name] {
@@ -442,14 +449,18 @@ func (c *Config) validateDecisionsAlias(classifier, alias string) error {
 			if _, isAlias := c.Aliases[a.Provider]; isAlias {
 				return walk(a.Provider)
 			}
-			if pc, ok := c.Providers[a.Provider]; ok && pc.Type != "decisions" {
-				return arbitererrors.NewConfigError(fmt.Sprintf(
-					"classifier %q: alias %q resolves to provider %q of type %q — a decisions classifier needs a provider of type \"decisions\" (its endpoint is called directly, not as a chat completion)",
-					classifier, name, a.Provider, pc.Type), nil)
+			if err := check(name, a.Provider, a.Model); err != nil {
+				return err
 			}
 		}
 		for _, m := range a.Members {
-			if err := walk(m.Provider); err != nil {
+			if _, isAlias := c.Aliases[m.Provider]; isAlias {
+				if err := walk(m.Provider); err != nil {
+					return err
+				}
+				continue
+			}
+			if err := check(name, m.Provider, m.Model); err != nil {
 				return err
 			}
 		}

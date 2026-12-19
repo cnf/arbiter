@@ -50,3 +50,16 @@ func TestModelsListEmbeddingModels(t *testing.T) {
 		t.Errorf("qwen3 mode = %q", got["qwen3"][0])
 	}
 }
+
+func TestModelsListRerankModels(t *testing.T) {
+	cfg := &config.Config{Providers: map[string]config.ProviderConfig{
+		"jina": {Type: "openai", Embeddings: []string{"jina-embeddings-v3"}, Rerank: []string{"jina-reranker-v3"}},
+	}}
+	got := map[string]string{}
+	for _, m := range configuredModels(cfg) {
+		got[m.ID] = m.Mode
+	}
+	if got["jina-reranker-v3"] != config.ModeRerank || got["jina-embeddings-v3"] != config.ModeEmbedding {
+		t.Errorf("modes = %v", got)
+	}
+}

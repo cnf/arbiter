@@ -58,8 +58,9 @@ type Model struct {
 	// Nothing interprets it.
 	Metadata map[string]interface{}
 
-	// Mode is "embedding" for a model served by /v1/embeddings (#127), and
-	// empty for a chat model, so existing clients see no new field.
+	// Mode is "embedding" or "rerank" for a model served by /v1/embeddings
+	// or /v1/rerank (#127), and empty for a chat model, so existing clients
+	// see no new field.
 	Mode string
 }
 
@@ -126,10 +127,20 @@ func (h *Handler) ResponsesHandler(w http.ResponseWriter, r *http.Request) {
 	h.handle(w, r, "responses")
 }
 
-// EmbeddingsHandler handles OpenAI-style /v1/embeddings requests (#127). It
-// does not go through handle: there is no stream and no chat response to
-// render, and the upstream's reply is returned as it came, vectors untouched.
+// EmbeddingsHandler handles OpenAI-style /v1/embeddings requests (#127).
 func (h *Handler) EmbeddingsHandler(w http.ResponseWriter, r *http.Request) {
+	h.oneShot(w, r, types.EndpointEmbeddings)
+}
+
+// RerankHandler handles Cohere/Jina-style /v1/rerank requests (#127).
+func (h *Handler) RerankHandler(w http.ResponseWriter, r *http.Request) {
+	h.oneShot(w, r, types.EndpointRerank)
+}
+
+// oneShot serves a one-shot endpoint. It does not go through handle: there
+// is no stream and no chat response to render, and the upstream's reply is
+// returned as it came, payload untouched.
+func (h *Handler) oneShot(w http.ResponseWriter, r *http.Request, e *types.Endpoint) {
 	ctx := pipeline.WithHeaders(r.Context(), captureHeaders(r.Header))
 	traceID := traceIDFor(r)
 	rt := h.current()
@@ -145,16 +156,16 @@ func (h *Handler) EmbeddingsHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
-	out, err := rt.pipeline.ExecuteEmbeddings(ctx, body, traceID)
+	out, err := rt.pipeline.ExecuteOneShot(ctx, e, body, traceID)
 	if err != nil {
-		h.logger.LogError(h.logger.WithTraceID(ctx, traceID), "error", err, errorLogFields(r, types.FormatEmbeddings, err))
+		h.logger.LogError(h.logger.WithTraceID(ctx, traceID), "error", err, errorLogFields(r, e.Format, err))
 		writeArbiterError(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("X-Arbiter-Trace-Id", traceID)
 	if _, err := w.Write(out); err != nil {
-		h.logger.LogError(ctx, "error", err, map[string]interface{}{"phase": "write_embeddings_response"})
+		h.logger.LogError(ctx, "error", err, map[string]interface{}{"phase": "write_" + e.Format + "_response"})
 	}
 }
 

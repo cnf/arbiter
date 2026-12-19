@@ -93,9 +93,10 @@ providers:
     endpoint: https://api.anthropic.com
     models: ["opus", "haiku"]
   dec:
-    type: decisions
+    type: openai
     endpoint: http://localhost:9000
-    models: ["judge"]
+    decisions_url: http://localhost:9000
+    decisions: ["judge"]
 aliases:
   cls: { type: pinned, provider: claude, model: haiku }
 classifiers:

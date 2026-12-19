@@ -190,3 +190,17 @@ func TestModelsPageListsEmbeddingModels(t *testing.T) {
 		t.Error("chat model tagged as embedding")
 	}
 }
+
+// Decision models (#127) are listed, tagged "decisions".
+func TestModelsPageListsDecisionModels(t *testing.T) {
+	h, _ := newSeededHandler(t)
+	cfg := modelsTestConfig()
+	p := cfg.Providers["openrouter"]
+	p.Decisions = []string{"~typesafe/jev-latest"}
+	cfg.Providers["openrouter"] = p
+	h.SetConfig(cfg)
+	row := rowFor(t, serve(t, h, "GET", "/admin/ui/models", false).Body.String(), "~typesafe/jev-latest")
+	if !strings.Contains(row, ">decisions</span>") {
+		t.Errorf("decision row not tagged:\n%s", row)
+	}
+}

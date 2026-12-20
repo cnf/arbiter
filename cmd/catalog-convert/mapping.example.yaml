@@ -81,9 +81,18 @@ sources:
 # rows are emitted but never read — silently.
 #
 # OpenRouter's "~vendor/model-latest" forwarding names need no field of their
-# own: models.dev api.json lists them as rows under openrouter, with their own
-# cost and limits. A name whose source does not carry it is an ordinary
-# coverage miss (put it under manual: if it is permanently unmatchable).
+# own when models.dev api.json lists them (it does, with own cost and limits).
+# A name the source does NOT carry — or carries under another key or another
+# provider's section — is what `match:` is for on a provider entry:
+#
+#   match:
+#     "mongodb/voyage-4-lite": "voyage/voyage-4-lite"    # OpenRouter's name, Voyage's row
+#     "~google/gemini-hydrogen-latest": "google/gemini-4-hydrogen"  # what it points at today
+#
+# The target key is looked up in the provider's own source section first, then
+# anywhere in the source; an exact row wins over a match; a target with no row
+# is a skip naming both. A name with no row anywhere is a coverage miss (put it
+# under manual: if it is permanently unmatchable).
 #
 # Rows for models you haven't declared in arbiter.yaml are simply unused — see
 # README.md's "Group selection strategies" section for why that's fine.
@@ -138,6 +147,9 @@ providers:
     # OpenRouter's ~vendor/model-latest forwarding names are their own rows in
     # models.dev api.json, so nothing needs stripping to find them.
     latency_ms_p50: 2500
+    match:
+      "mongodb/voyage-4-lite": "voyage/voyage-4-lite"   # its name for Voyage's model
+      "~google/gemini-hydrogen-latest": "google/gemini-4-hydrogen"
 
   opencode_zen:
     source: md

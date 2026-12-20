@@ -430,9 +430,38 @@ reports a problem. Two mapping fields fix opposite mismatches:
 
 OpenRouter's `~vendor/model-latest` forwarding names need no field of their own:
 models.dev's `api.json` lists them as rows under `openrouter` (with their own
-cost and limits), so they match like any other key. Adding one to a config
-whose source does not carry it shows up as an ordinary coverage miss and is a
-`manual:` entry like any other unmatchable model.
+cost and limits), so they match like any other key. A forwarding name the
+source does **not** carry is what `match:` is for (below).
+
+### Matching a declared name to another row (`match:`)
+
+A provider's `match:` maps an emitted model name to the **source row key** it
+should copy instead. It covers the cases no prefix rule can express, because the
+leaf name differs or the row lives in another provider's section:
+
+```yaml
+providers:
+  openrouter:
+    source: md
+    provider: openrouter
+    match:
+      "mongodb/voyage-4-lite": "voyage/voyage-4-lite"     # Voyage's model, OpenRouter's name
+      "mongodb/rerank-3-lite": "voyage/rerank-3-lite"
+      "google/gemini-embedding-2": "gemini-embedding-2"  # google's own section
+      "~google/gemini-hydrogen-latest": "google/gemini-4-hydrogen"  # what it points at today
+  gemini:
+    source: md
+    provider: google
+    match:
+      "gemini-decision-2": "google/gemini-decision-2"    # the prefixed row, verified live
+```
+
+Rules: the target is looked up in the provider's **own** section first (its own
+row beats a reseller's copy of the same key), then anywhere in the source; the
+copied row keeps its cost/limits/modalities and is emitted under the map key,
+with the normal latency lookup. An exact row for the name wins over a match. A
+match whose target has no row is a skip naming both, never a guess; an unmatched
+declared model is still an ordinary coverage miss (or `manual:`).
 
 `key_prefix` and `namespace` may both be set; `key_prefix` is applied first. This is the common case for a
 self-hosted or omniroute-style proxy that fronts another vendor's API under a

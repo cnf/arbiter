@@ -97,8 +97,22 @@ type providerMap struct {
 	//
 	// Applied after KeyPrefix, so the two compose: strip the input prefix, then
 	// add the output one.
-	Namespace    string `yaml:"namespace,omitempty"`
-	LatencyMsP50 int    `yaml:"latency_ms_p50,omitempty"`
+	Namespace string `yaml:"namespace,omitempty"`
+	// Match adds rows for a provider's declared models that the source carries
+	// under another key — either a different name inside the same provider
+	// section (OpenRouter's "mongodb/voyage-4-lite" is Voyage's
+	// "voyage/voyage-4-lite"), a row in another provider's section of the same
+	// source, or a forwarding name that points at one concrete version
+	// ("~google/gemini-hydrogen-latest" -> "google/gemini-4-hydrogen").
+	//
+	// Keys are emitted model names (after key_prefix/namespace), values are the
+	// source row's key; the row is copied and emitted under the key, with the
+	// same latency lookup as any other row. A match whose target has no row is
+	// reported as a skip, never guessed at — an unmatched declared model stays
+	// an ordinary coverage miss. A row already emitted for the target name wins:
+	// a match never replaces an exact row.
+	Match        map[string]string `yaml:"match,omitempty"`
+	LatencyMsP50 int               `yaml:"latency_ms_p50,omitempty"`
 }
 
 // mapping is the converter's input file. Latency is not in LiteLLM's list, so
@@ -411,6 +425,28 @@ func buildCatalog(sources map[string][]modelRow, sourceOrder []string, kinds map
 
 		matched := 0
 		seen := make(map[string]bool)
+		emit := func(model string, row modelRow) {
+			latency := pm.LatencyMsP50
+			if v, ok := m.latencyOverride(p, model); ok {
+				latency = v
+			}
+			out = append(out, config.ModelCatalogEntry{
+				Provider:              p,
+				Model:                 model,
+				Mode:                  row.Mode,
+				CostPerQuery:          row.CostPerQuery,
+				InputCostPerMTok:      row.InputCostPerMTok,
+				OutputCostPerMTok:     row.OutputCostPerMTok,
+				CacheReadCostPerMTok:  row.CacheReadCostPerMTok,
+				CacheWriteCostPerMTok: row.CacheWriteCostPerMTok,
+				LatencyMsP50:          latency,
+				InputModalities:       row.InputModalities,
+				MaxInputTokens:        row.MaxInputTokens,
+				MaxOutputTokens:       row.MaxOutputTokens,
+				Metadata:              row.Metadata,
+			})
+			matched++
+		}
 		for _, row := range ordered {
 			model := row.Key
 			if pm.KeyPrefix != "" {
@@ -435,27 +471,26 @@ func buildCatalog(sources map[string][]modelRow, sourceOrder []string, kinds map
 			}
 			seen[model] = true
 
-			latency := pm.LatencyMsP50
-			if v, ok := m.latencyOverride(p, model); ok {
-				latency = v
-			}
-			out = append(out, config.ModelCatalogEntry{
-				Provider:              p,
-				Model:                 model,
-				Mode:                  row.Mode,
-				CostPerQuery:          row.CostPerQuery,
-				InputCostPerMTok:      row.InputCostPerMTok,
-				OutputCostPerMTok:     row.OutputCostPerMTok,
-				CacheReadCostPerMTok:  row.CacheReadCostPerMTok,
-				CacheWriteCostPerMTok: row.CacheWriteCostPerMTok,
-				LatencyMsP50:          latency,
-				InputModalities:       row.InputModalities,
-				MaxInputTokens:        row.MaxInputTokens,
-				MaxOutputTokens:       row.MaxOutputTokens,
-				Metadata:              row.Metadata,
-			})
-			matched++
+			emit(model, row)
 		}
+
+		// match: rows for declared names the source files under another key.
+		// Sorted so the output order is deterministic; an exact row always wins
+		// (seen), and a target with no row is a skip rather than a guess.
+		for _, name := range sortedKeys(pm.Match) {
+			if seen[name] {
+				continue
+			}
+			target := pm.Match[name]
+			row, ok := findRowByKey(rows, target, wantProvider)
+			if !ok {
+				skips = append(skips, fmt.Sprintf("%s: match %q -> %q: no row with that key in source %s", p, name, target, sourceLabel(sourceKey)))
+				continue
+			}
+			seen[name] = true
+			emit(name, row)
+		}
+
 		if matched == 0 {
 			msg := fmt.Sprintf("no models found for provider key %q in source %s", wantProvider, sourceLabel(sourceKey))
 			skips = append(skips, fmt.Sprintf("%s: %s", p, msg))
@@ -465,6 +500,40 @@ func buildCatalog(sources map[string][]modelRow, sourceOrder []string, kinds map
 	}
 	sort.Strings(skips)
 	return out, skips, bindings
+}
+
+// sortedKeys returns a map's keys in sorted order, so output built by iterating
+// a match: map is deterministic.
+func sortedKeys(m map[string]string) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// findRowByKey looks a match: target up in the source. The provider's own
+// section is searched first — a model the source already lists the provider
+// (OpenRouter's own google/gemini-4-hydrogen row, say) is the most relevant
+// copy and beats an arbitrary third-party reseller's price — and only then the
+// whole source, for targets filed under another provider (voyage/… under
+// vercel). First hit in the sorted row order wins, so the result is
+// deterministic.
+func findRowByKey(rows []modelRow, key, ownProvider string) (modelRow, bool) {
+	if ownProvider != "" {
+		for _, r := range rows {
+			if r.Key == key && r.Provider == ownProvider {
+				return r, true
+			}
+		}
+	}
+	for _, r := range rows {
+		if r.Key == key {
+			return r, true
+		}
+	}
+	return modelRow{}, false
 }
 
 // resolveSource picks the one source a provider reads from. A provider names

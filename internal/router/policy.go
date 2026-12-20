@@ -70,18 +70,22 @@ type PolicyCondition struct {
 	// target guard evaluated after the target resolves, so a rule over
 	// threshold is skipped and matching continues to the next rule.
 	//
-	// Unknown counts as over: a window the tracker has no usable reading for
-	// (nothing observed yet, the reading older than quota.StaleAfter, or the
-	// window already past its reset) does NOT let the rule apply. Moving
-	// traffic off a subscription whose window just reset is the wrong safe
-	// direction — the numbers are simply not known yet.
+	// Only positive evidence skips: a reading OVER the threshold. An unknown
+	// reading (nothing observed yet, or a window that has already reset) lets
+	// the rule apply — skipping on unknown would stop the very traffic that
+	// refreshes the reading, locking the provider out of routing for good.
+	// Every skip is bounded: the reading that caused it expires at its
+	// window's reset, so nothing can be locked out past the window it was
+	// measured in. A request that then really is over gets a 429, which the
+	// cooldown store records (also timed).
 	QuotaUsedBelow map[string]float64
 }
 
 // QuotaLookup answers how much of a subscription window the provider's traffic
-// has used (#90 phase 3). ok=false means unknown: no reading, a reading too
-// old to trust, or one describing a window that has already reset. Unknown is
-// treated as "cannot show this rule applies", never as "fine".
+// has used (#90 phase 3). ok=false means no evidence: no reading, or a window
+// that has already reset (so the new window is empty). A caller deciding
+// whether to route on this must read !ok as "no reason to block", never as
+// "full".
 type QuotaLookup interface {
 	WindowUtilization(provider, window string) (utilization float64, ok bool)
 }
@@ -410,24 +414,21 @@ func (pr *PolicyRouter) unmetModalities(when PolicyCondition, route types.Route)
 }
 
 // quotaMiss reports whether route's provider fails the rule's quota guard: a
-// window at or over its threshold, or one whose reading is unknown (no reading,
-// stale, or already reset). Unknown counts as a miss for the same reason a
-// missing catalog row skips a modalities rule: an unverifiable guard must not
-// route traffic to a provider that may be full.
+// window whose reading is at or over its threshold. Only positive evidence
+// skips — an unknown reading (no reading, or a window that has already reset)
+// lets the rule apply, because skipping on unknown stops the traffic that is
+// the only way the reading ever gets refreshed.
 //
 // Strictly below is the bar: `quota_used_below: {"5h": 0.9}` applies at 0.899
 // and stops at 0.9, so the number an operator reads in the config is the
 // number the window stops at.
 func (pr *PolicyRouter) quotaMiss(when PolicyCondition, route types.Route) bool {
-	if len(when.QuotaUsedBelow) == 0 {
+	if len(when.QuotaUsedBelow) == 0 || pr.quota == nil {
 		return false
-	}
-	if pr.quota == nil {
-		return true
 	}
 	for window, threshold := range when.QuotaUsedBelow {
 		used, ok := pr.quota.WindowUtilization(route.Provider, window)
-		if !ok || used >= threshold {
+		if ok && used >= threshold {
 			return true
 		}
 	}

@@ -192,8 +192,10 @@ func TestTrackerRecordsSuccessfulPollsOnly(t *testing.T) {
 }
 
 // #90 phase 3: WindowUtilization is what a policy rule's quota guard reads.
-// The fullest credential is the binding one; unknown (no reading, stale, or
-// reset) is ok=false so routing does not treat it as "fine".
+// The fullest credential is the binding one; no reading or a window past its
+// reset is ok=false ("no evidence", which routing must read as no reason to
+// block). An aged reading still counts — only traffic moves utilisation, and
+// traffic refreshes ObservedAt.
 func TestTrackerWindowUtilization(t *testing.T) {
 	now := time.Now()
 	fresh, stale := now.Add(-time.Minute), now.Add(-2*time.Hour)
@@ -205,7 +207,9 @@ func TestTrackerWindowUtilization(t *testing.T) {
 			// The fuller credential is the one that binds.
 			{Provider: "claude", Credential: "b", ObservedAt: fresh,
 				Windows: []Window{{Name: "5h", Utilization: 0.70, ResetAt: now.Add(time.Hour)}}},
-			// A stale reading is ignored even though it is the highest.
+			// An aged reading still counts: utilisation only moves when a
+			// request goes through the credential, which refreshes ObservedAt.
+			// So this is the last word on the window, and the fullest one.
 			{Provider: "claude", Credential: "c", ObservedAt: stale,
 				Windows: []Window{{Name: "5h", Utilization: 0.99, ResetAt: now.Add(time.Hour)}}},
 			// A window that has already reset describes a period that is over.
@@ -218,8 +222,8 @@ func TestTrackerWindowUtilization(t *testing.T) {
 				Windows: []Window{{Name: "5h", Utilization: 0.99}}},
 		},
 	}
-	if u, ok := tr.WindowUtilization("claude", "5h"); !ok || u != 0.70 {
-		t.Errorf("claude 5h = (%v, %v), want (0.70, true): the fullest fresh credential", u, ok)
+	if u, ok := tr.WindowUtilization("claude", "5h"); !ok || u != 0.99 {
+		t.Errorf("claude 5h = (%v, %v), want (0.99, true): the fullest credential, aged or not", u, ok)
 	}
 	if _, ok := tr.WindowUtilization("claude", "7d"); ok {
 		t.Error("a window past its reset must read as unknown")

@@ -74,10 +74,11 @@ func TestQuotaGuardSkipsOverThreshold(t *testing.T) {
 	}
 }
 
-// Unknown counts as over: no reading for the window, or no quota source at
-// all, must not let the guarded rule route traffic to a provider that may be
-// full.
-func TestQuotaGuardUnknownSkipsTheRule(t *testing.T) {
+// Unknown is NOT evidence of being full: no reading for the window, or no
+// quota source at all, must let the guarded rule apply. Skipping on unknown
+// stops the traffic that is the only thing that can refresh the reading, so a
+// provider would be locked out of routing for good.
+func TestQuotaGuardUnknownLetsTheRuleApply(t *testing.T) {
 	for name, lookup := range map[string]QuotaLookup{
 		"no reading": quotaStub{},
 		"nil source": nil,
@@ -88,8 +89,8 @@ func TestQuotaGuardUnknownSkipsTheRule(t *testing.T) {
 			if err != nil {
 				t.Fatalf("route: %v", err)
 			}
-			if route.Provider != "metered" {
-				t.Errorf("provider = %q, want the metered fallback when the reading is unknown", route.Provider)
+			if route.Provider != "sub" {
+				t.Errorf("provider = %q, want sub: an unknown reading is no reason to skip the rule", route.Provider)
 			}
 		})
 	}

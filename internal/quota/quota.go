@@ -93,9 +93,12 @@ const (
 // source's memory only, so a short interval costs nothing upstream.
 const DefaultPollEvery = time.Minute
 
-// StaleAfter is the age beyond which an observed reading is no longer
-// trusted: the Overview flags such a snapshot stale, and routing treats it as
-// unknown (#90).
+// StaleAfter is the age beyond which the Overview flags a reading stale
+// ("no traffic for a while"). It is a display hint only: routing does not
+// treat an aged reading as unknown, because utilisation only moves when a
+// request goes through the credential — and that request refreshes
+// ObservedAt. An aged reading for a window that has not reset is therefore
+// still the last word on that window (#90).
 const StaleAfter = time.Hour
 
 // Tracker polls the configured sources and keeps their latest snapshots.
@@ -187,17 +190,24 @@ func (t *Tracker) Gen() uint64 {
 // provider, as the fullest credential's reading: when several credentials sit
 // behind one provider, the most-used window is the binding one (#90).
 //
-// ok=false means unknown, which routing treats as "cannot show the window is
-// fine": no credential reports a reading for the window, the reading is older
-// than StaleAfter, or the window has reset since it was observed. Metered
-// credit (OpenRouter) is not a subscription window and is ignored.
+// ok=false means "no evidence": no credential reports a reading for the
+// window, or the window has reset since it was observed (the reading then
+// describes a period that is over, so the new window is empty). An aged
+// reading still counts: utilisation only moves when traffic goes through the
+// credential, and that traffic refreshes ObservedAt, so nothing but traffic
+// can have moved it since. Metered credit (OpenRouter) is not a subscription
+// window and is ignored.
+//
+// A caller deciding whether to route on this must treat ok=false as "no
+// reason to block", never as "full": skipping on unknown stops the traffic
+// that is the only thing able to refresh the reading.
 func (t *Tracker) WindowUtilization(provider, window string) (float64, bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	now := time.Now()
 	worst, found := 0.0, false
 	for _, s := range t.snapshots[provider] {
-		if s.Metered || s.ObservedAt.IsZero() || now.Sub(s.ObservedAt) > StaleAfter {
+		if s.Metered || s.ObservedAt.IsZero() {
 			continue
 		}
 		for _, w := range s.Windows {

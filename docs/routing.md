@@ -645,17 +645,23 @@ Window names are Anthropic's own: `5h`, `7d`. The numbers are **used**
 fractions (0.9 = 90% used), so the threshold reads as "stop sending traffic
 here once the window reaches this".
 
-- A rule whose target is at or over any threshold is **skipped**, and matching
-  continues to the next rule — the same target-guard mechanism
+- A rule whose target's reading is **at or over** a threshold is **skipped**,
+  and matching continues to the next rule — the same target-guard mechanism
   `requires_input_modalities` uses (see "Routing on what a model can do").
-- **Unknown counts as over.** A window with no reading yet, a reading older than
-  an hour, or a window whose reset time has passed does NOT let the guarded rule
-  apply. Routing will not send traffic to a provider whose quota is simply not
-  known.
+- **Only positive evidence skips.** A window with no reading yet, or one whose
+  reset time has passed (a new, empty window), lets the guarded rule apply.
+  Skipping on unknown would stop the traffic that is the only thing able to
+  refresh a reading, locking the provider out of routing for good.
+- An aged reading still counts: utilisation only moves when a request goes
+  through the credential, and that request refreshes when it was observed.
+- Every skip is bounded by the reading it rests on: the reading stops existing
+  at the window's reset, so nothing is blocked past the window it was measured
+  in. A request sent on a stale-looking reading that really is over gets the
+  upstream's 429, which the cooldown store records (also timed).
 - The guard reads the same tracker the Overview's quota card reads, so a
   provider needs a `quota:` block (see "Quota windows" in
-  [observability.md](observability.md)) to satisfy a rule. Without a quota
-  source, a guarded rule never applies.
+  [observability.md](observability.md)). Without a quota source the reading is
+  unknown, so the guarded rule simply always applies.
 - **A session-affinity pin is not touched by the guard** (a pinned conversation
   stays on its provider, to keep its warm prompt cache). The guard only affects
   the rule-matching path.

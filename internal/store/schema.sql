@@ -39,7 +39,8 @@ CREATE TABLE IF NOT EXISTS requests (
     routing_rationale     TEXT NOT NULL,
     domain                TEXT,
     difficulty            TEXT,
-    cost_class            TEXT,
+    cost_class            TEXT,                -- legacy: the removed cost_class axis; no longer written or read
+    workload              TEXT,                -- one of types.KnownWorkloads, or "unmatched"
     confidence            REAL,
     required_capabilities_json TEXT,
     tags_json             TEXT,                -- JSON array of freeform operator-owned tags (see types.Signals.Tags). NULL = classification never ran, [] = ran and found none.
@@ -50,6 +51,10 @@ CREATE TABLE IF NOT EXISTS requests (
     cost_usd              REAL NOT NULL DEFAULT 0,
     latency_ms            INTEGER NOT NULL,
     status_code           INTEGER NOT NULL,
+    -- error_origin (#115): who ended the request in failure — 'upstream',
+    -- 'arbiter' (e.g. its idle watchdog) or 'client' (hung up). NULL on
+    -- success and on rows written before the column existed.
+    error_origin          TEXT,
     error                 TEXT,
     stream                BOOLEAN NOT NULL,
     tool_calls_json       TEXT,                -- JSON array of tool names used
@@ -64,7 +69,14 @@ CREATE TABLE IF NOT EXISTS requests (
     sent_thinking         TEXT,                -- the thinking block actually written to the upstream wire (#88)
     reasoning_note        TEXT,                -- what Arbiter changed between client_* and sent_*, and why. NULL = sent as the client asked
     ttft_ms               INTEGER,             -- time to first token (#67): upstream send to first generated content, streaming only. NULL = not measured (non-streaming, or nothing generated)
-    billing               TEXT                 -- how the provider was paid for when this was served (#89): 'metered' or 'subscription'. cost_usd is the list price; on 'subscription' it is virtual and real cost is 0. NULL = never reached an upstream (or recorded before #89: treated as metered)
+    billing               TEXT,                -- how the provider was paid for when this was served (#89): 'metered' or 'subscription'. cost_usd is the list price; on 'subscription' it is virtual and real cost is 0. NULL = never reached an upstream (or recorded before #89: treated as metered)
+    stop_reason           TEXT,                -- normalized upstream completion reason; NULL when absent or no terminal reason arrived
+    reasoning_shaped      INTEGER,             -- 1 when an operator rule's set: made the reasoning_note change; NULL = only a wire-format mapping, or no change
+    reply_headers_json    TEXT,                -- JSON object of the upstream reply headers (#117), credentials redacted; NULL = no upstream reply
+    route_source          TEXT,                -- what decided the route (#112): explicit | alias | pin | rule | router | fallback. NULL = recorded before the field, or an internal call
+    pin_origin_json       TEXT,                -- on a pin hit, the turn that recorded the pin and why it routed there (#112): {"trace_id","source","rationale"}. NULL = not a pin hit, or the pin predates origins
+    user_turn             INTEGER,             -- which user turn of its conversation this request serves (#123): the count of user messages carrying no tool_result, as the client sent them. NULL = no user message, or recorded before #123
+    item_count            INTEGER              -- one-shot calls (#127): inputs embedded / documents reranked, as the client sent them. NULL = chat, or the body's shape did not say
 );
 
 CREATE INDEX IF NOT EXISTS idx_requests_trace ON requests(trace_id);
@@ -271,7 +283,41 @@ CREATE TABLE IF NOT EXISTS affinity_pins (
     expires_at      TIMESTAMP NOT NULL,
     request_kind    TEXT,                -- the family's request kind, restored on a pin hit (which skips classification)
     shaping_json    TEXT,                -- the reasoning shaping decided on the first turn (#88), frozen for the pin's life. NULL = none
+    origin_json     TEXT,                -- the turn that recorded the pin and why it routed there (#112): {"trace_id","source","rationale"}. NULL = recorded before origins were kept
     PRIMARY KEY (session_key, prompt_hash)
 );
 -- Feeds the expiry sweep, which deletes pins whose deadline has passed.
 CREATE INDEX IF NOT EXISTS idx_affinity_expires ON affinity_pins(expires_at);
+
+-- ---------------------------------------------------------------------------
+-- Quota samples (#133)
+-- ---------------------------------------------------------------------------
+-- One row per credential window each time the upstream's reported figure
+-- MOVES: a sample is written only when quota.observed_at differs from the last
+-- sample for that provider/credential/window, because polling a source returns
+-- the same values until a real request goes through the credential. Without
+-- that dedupe a 60s poll would write ~1440 identical rows a day per credential.
+--
+-- observed_at is the upstream's own timestamp (when the credential last served
+-- a request, which is what produced these values); polled_at is when Arbiter
+-- read them. utilization is Anthropic's 0..1 number, status its word
+-- (allowed / allowed_warning / rejected), reset_at the window's reset instant.
+-- The point of keeping the history is to see how fast a window fills and to
+-- find an implied tokens-per-utilization figure over one window period; the
+-- values themselves are a snapshot, not a time series: there is no row while
+-- nothing moved.
+CREATE TABLE IF NOT EXISTS quota_samples (
+    id          INTEGER PRIMARY KEY,
+    provider    TEXT NOT NULL,              -- Arbiter provider name
+    credential  TEXT NOT NULL DEFAULT '',   -- source's credential id (CPA filename, key label)
+    upstream    TEXT NOT NULL DEFAULT '',   -- vendor id the source names (claude, openrouter)
+    window      TEXT NOT NULL,              -- "5h", "7d", "daily", "total", ...
+    utilization REAL NOT NULL,              -- 0..1
+    status      TEXT NOT NULL DEFAULT '',
+    reset_at    TIMESTAMP,
+    observed_at TIMESTAMP NOT NULL,
+    polled_at   TIMESTAMP NOT NULL
+);
+-- Feeds both the dedupe lookup (latest row per credential/window) and the
+-- windowed read the Overview sparkline uses.
+CREATE INDEX IF NOT EXISTS idx_quota_samples_when ON quota_samples(provider, credential, window, observed_at);

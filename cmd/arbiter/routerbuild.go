@@ -14,7 +14,7 @@ import (
 // of shape. An alias is advertised with Provider "alias" rather than a
 // resolved target, since group/force aliases don't resolve to one fixed
 // provider.
-func buildRouter(rc config.RouterConfig, providers map[string]types.ProviderConfig, resolver *router.AliasResolver, catalog router.CostLatencyLookup) (router.Router, error) {
+func buildRouter(rc config.RouterConfig, providers map[string]types.ProviderConfig, resolver *router.AliasResolver, catalog router.CostLatencyLookup, quota router.QuotaLookup) (router.Router, error) {
 	switch rc.Type {
 	case "simple":
 		defaultProvider, _ := rc.Config["default_provider"].(string)
@@ -28,7 +28,7 @@ func buildRouter(rc config.RouterConfig, providers map[string]types.ProviderConf
 		if err != nil {
 			return nil, err
 		}
-		return router.NewPolicyRouter(rc.Name, rules, providers, resolver, catalog), nil
+		return router.NewPolicyRouter(rc.Name, rules, providers, resolver, catalog, quota), nil
 	default:
 		return nil, fmt.Errorf("unknown router type %q", rc.Type)
 	}
@@ -39,10 +39,10 @@ func buildRouter(rc config.RouterConfig, providers map[string]types.ProviderConf
 // wildcard); see router.PolicyCondition. A rule's target is exactly one of:
 // a named alias ("target" as a string), a literal provider/model
 // ("provider"/"model"), or a terminal refusal ("target: {stop: {error,
-// message}}") — see parseStopTarget. Both the current ("domain"/"cost_class")
-// and deprecated ("intent"/"cost_sensitivity") when-clause key spellings are
-// accepted during the deprecation window; setting both spellings of the same
-// axis on one rule is an error rather than silently picking one.
+// message}}") — see parseStopTarget. Both "domain" and its deprecated spelling
+// "intent" are accepted; setting both on one rule is an error rather than
+// silently picking one. The removed "cost_class"/"cost_sensitivity" keys are
+// rejected at config load, naming "workload".
 // "request_kind" matches types.Signals.RequestKind exactly ("title", later
 // "subagent") — not an axis, but still a legitimate rule condition.
 //

@@ -46,7 +46,7 @@
     trufflehog.enable = true;
     gitleaks = {
       enable = true;
-      entry = "${lib.getExe pkgs.gitleaks} git --pre-commit --redact --staged --verbose";
+      #entry = "${lib.getExe pkgs.gitleaks} git --pre-commit --redact --staged --verbose";
       pass_filenames = false;
     };
   };

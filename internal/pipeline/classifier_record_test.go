@@ -211,19 +211,19 @@ func TestClassifierRationaleNamesTheInput(t *testing.T) {
 }
 
 // TestClassifierRowCarriesEveryAxisTheCallFilled is the regression test for a
-// real report: a two-question decisions classifier answered cost_class AND
+// real report: a two-question decisions classifier answered difficulty AND
 // domain, the rationale named both, but the classifier's own row left
-// cost_class empty — the row read only the MERGED sig.Domain, so every other
+// difficulty empty — the row read only the MERGED sig.Domain, so every other
 // axis a multi-axis call filled was stored as nothing.
 func TestClassifierRowCarriesEveryAxisTheCallFilled(t *testing.T) {
 	fu := &fakeUpstream{resp: &types.NormalizedResponse{}}
 	w := &capturingWriter{}
 	fc := &fakeCallingClassifier{
 		input: "please fix this bug", prompt: "Pick the category.",
-		axes:           map[string]string{"domain": "code_generation", "cost_class": "budget"},
-		axisConfidence: map[string]float64{"domain": 0.98, "cost_class": 0.91},
+		axes:           map[string]string{"domain": "code_generation", "difficulty": "hard"},
+		axisConfidence: map[string]float64{"domain": 0.98, "difficulty": 0.91},
 		verdict: `decisions classifier answered domain="code_generation" (0.98), ` +
-			`cost_class="budget" (0.91)`,
+			`difficulty="hard" (0.91)`,
 	}
 	p := NewPipeline(
 		nil, fakeNormalizer{model: ""}, fakeDenormalizer{},
@@ -246,10 +246,10 @@ func TestClassifierRowCarriesEveryAxisTheCallFilled(t *testing.T) {
 	if cls.Domain != "code_generation" {
 		t.Errorf("classifier row domain = %q, want code_generation", cls.Domain)
 	}
-	// The bug: this was empty, so cost_class was visible in the rationale text
+	// The bug: this was empty, so difficulty was visible in the rationale text
 	// and unqueryable as a field.
-	if cls.CostClass != "budget" {
-		t.Errorf("classifier row cost_class = %q, want budget — a call's own axes must be recorded, not just the merged domain", cls.CostClass)
+	if cls.Difficulty != "hard" {
+		t.Errorf("classifier row difficulty = %q, want hard — a call's own axes must be recorded, not just the merged domain", cls.Difficulty)
 	}
 	// And the other half of the same report: the row's confidence was written as
 	// nothing and read back as 0.0%, even though the call knew it was 0.98/0.91.

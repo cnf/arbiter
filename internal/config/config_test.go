@@ -355,6 +355,45 @@ logging:
 	}
 }
 
+// admin.base_path is written into every URL the UI renders (#129), so a value
+// that would change how a browser resolves those URLs is refused at load.
+func TestAdminBasePathValidation(t *testing.T) {
+	base := `
+providers:
+  provider:
+    type: "anthropic"
+    endpoint: "http://localhost:8317"
+    models: ["test-model"]
+routers:
+  - name: "primary"
+    type: "simple"
+    config:
+      default_provider: "provider"
+admin:
+  base_path: %q
+`
+	load := func(p string) error {
+		path := t.TempDir() + "/arbiter.yaml"
+		if err := os.WriteFile(path, []byte(fmt.Sprintf(base, p)), 0o600); err != nil {
+			t.Fatalf("write config: %v", err)
+		}
+		_, err := Load(path)
+		return err
+	}
+	for _, ok := range []string{"", "/arbiter", "/tools/arbiter", "/a.b_c~d-1"} {
+		if err := load(ok); err != nil {
+			t.Errorf("base_path %q rejected: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{"arbiter", "/", "/arbiter/", "//evil.example", "/a//b", "/a/../b", "/./a", "/a b", "/a?x", "/a#x", "/a%2F", "https://host/a", `/a"b`, "/admin", "/v1/arbiter", "/health"} {
+		if err := load(bad); err == nil {
+			t.Errorf("base_path %q accepted, want a config error", bad)
+		} else if !strings.Contains(err.Error(), "base_path") {
+			t.Errorf("base_path %q: error does not name the key: %v", bad, err)
+		}
+	}
+}
+
 func TestQuotaConfigValidatesAndRedacts(t *testing.T) {
 	base := `
 providers:

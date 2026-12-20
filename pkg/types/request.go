@@ -57,6 +57,12 @@ type NormalizedRequest struct {
 	// request kind is known; see pipeline.ThreadKey.
 	ThreadKey string
 
+	// UserTurn is which user turn of its conversation this request serves
+	// (#123): see pipeline.UserTurn. Set by the pipeline from the messages
+	// as the client sent them, before any pre-guardrail; 0 when the request
+	// carries no user message.
+	UserTurn int
+
 	// UpstreamSessionID is the X-Session-Id sent to a provider with
 	// send_session_id: the thread key for a child thread, the session key for
 	// the main thread, and empty for a request kind listed in
@@ -400,6 +406,9 @@ type OutboundReasoning struct {
 	Effort   string
 	Thinking *AnthropicThinking
 	Note     string
+	// Shaped is true when an operator rule's set: changed the reasoning, as
+	// opposed to only a wire-format mapping. The UI marks only these.
+	Shaped bool
 }
 
 // AnthropicSystem is the request's top-level system prompt. Anthropic's wire
@@ -966,4 +975,12 @@ type OpenAIFunction struct {
 	Name        string                 `json:"name"`
 	Description string                 `json:"description,omitempty"`
 	Parameters  map[string]interface{} `json:"parameters"`
+}
+
+// AttachmentURL is an attachment block's wire payload: a data: URL for inline
+// bytes, or the URL itself. Every wire format that carries attachments as a
+// URL string (OpenAI image_url/file_data, Responses input_image/input_file)
+// spells it this way.
+func (cb ContentBlock) AttachmentURL() string {
+	return joinDataURL(cb)
 }

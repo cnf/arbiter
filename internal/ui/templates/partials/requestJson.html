@@ -1,0 +1,48 @@
+{{/* requestJson.html — the "request-json" fragment (RequestJSONHandler, #119):
+one request rebuilt from the store as the JSON its client sent, and the reply
+as the client got it. Fetched on demand into the transcript's JSON dock (it
+takes the list column's place beside the inspector) when a turn's "JSON"
+button is clicked, never shipped with the page: the full message history is
+the one read the transcript deliberately does not do per turn.
+
+Each part of the JSON that is one stored block is a .jn node carrying the
+block's hash and the request it entered the conversation on (data-origin).
+transcript.js links it to the inspector element with the same data-hash, or,
+for history from an earlier turn, offers a jump there. Every value the store
+does not keep is a "<not stored…>" placeholder, and the list below names what
+is missing altogether, so the view never passes for the bytes on the wire. */}}
+{{define "request-json"}}
+<div class="json-view" data-json-for="{{.ID}}">
+  <div class="box-head">
+    <span>request {{.ID}} · {{if .Format}}{{.Format}}{{else}}unknown format{{end}} · reconstructed</span>
+    {{if .Guardrailed}}
+    <div class="tabs">
+      <button class="tab{{if .AsSent}} active{{end}}" type="button" hx-get="{{base}}/admin/ui/requests/{{.ID}}/json" hx-target="#json-dock">client original</button>
+      <button class="tab{{if not .AsSent}} active{{end}}" type="button" hx-get="{{base}}/admin/ui/requests/{{.ID}}/json?view=guardrailed" hx-target="#json-dock">after guardrails</button>
+    </div>
+    {{end}}
+    <label class="json-wrap-toggle" title="wrap long lines, and break strings at their \n"><input type="checkbox" data-json-wrap> wrap</label>
+    <span class="x" data-json-close title="back to the turn list (Esc)">✕</span>
+  </div>
+  <div class="box-body json-body">
+    {{if .Note}}
+    <div class="f-note">{{.Note}}</div>
+    {{else}}
+    <div class="f-note">Rebuilt from what Arbiter stored, not the bytes on the wire. Values shown as <code>&lt;not stored…&gt;</code> were there but are not kept. Hover a part to find it in the inspector; parts from an earlier turn are marked <span class="jn-legend">↩ #N</span> and jump there on click.</div>
+    <div class="label">request{{if not .AsSent}} (after guardrails){{end}}</div>
+    <pre class="json-block">{{template "json-render" .Request}}</pre>
+    <div class="label">response{{if .Stream}} (sent as a stream; shown as the equivalent single body){{end}}</div>
+    {{if .Response}}<pre class="json-block">{{template "json-render" .Response}}</pre>{{else}}<div class="f-note">no response was captured</div>{{end}}
+    {{if .Missing}}
+    <div class="label">not in this rebuild</div>
+    <ul class="json-missing">{{range .Missing}}<li>{{.}}</li>{{end}}</ul>
+    {{end}}
+    {{end}}
+  </div>
+</div>
+{{end}}
+
+{{/* json-render writes renderJSON's tokens: classed spans for colour, and a
+.jn span around each linked node. On one line so the <pre> keeps only the
+document's own whitespace. */}}
+{{define "json-render"}}{{range .}}{{if .Open}}<span class="jn{{if not .Open.Here}} jn-earlier{{end}}" data-hash="{{.Open.Hash}}" data-origin="{{.Open.Origin}}"{{with .Open.Alt}} data-hash-alt="{{.}}"{{end}}{{if .Open.Seq}} data-seq="{{.Open.Seq}}" title="first sent on turn #{{.Open.Seq}}"{{end}}>{{if .Open.Seq}}<span class="jn-tag">↩ #{{.Open.Seq}}</span>{{end}}{{else if .Close}}</span>{{else if .Class}}<span class="j-{{.Class}}">{{range $i, $p := splitEsc .Text}}{{if $i}}<span class="j-nl">\n</span><br class="j-br">{{end}}{{$p}}{{end}}</span>{{else}}{{.Text}}{{end}}{{end}}{{end}}

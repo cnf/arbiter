@@ -137,6 +137,16 @@ windows (the limiting one underlined), when each resets, and "as of N min ago
 (last request)"; a window whose reset time has passed shows "no newer data"
 instead of its old percentage. A failed poll keeps the last values, flagged.
 
+Each time the reported figure **moves**, the poll writes a sample to
+`quota_samples` (one row per provider, credential, window, timestamped by the
+upstream's own `observed_at`; polling an idle credential repeats identical
+numbers and adds nothing). The current window's samples are drawn on the
+Overview as a sparkline beside its percentage, with the sample count and the
+first → last utilization in the tooltip. Metered credit (OpenRouter) is not
+sampled: it is read live each poll, so its history would be the poll log rather
+than the window's fill. The samples are what an implied "tokens per window"
+figure would later be measured from.
+
 ### OpenRouter credit (#97)
 
 OpenRouter is metered, not a subscription, so its card is labelled **metered
@@ -162,6 +172,10 @@ providers:
   the failure is flagged.
 
 No separate key is needed: the source block holds no secret.
+
+A complete, loadable config (`billing`, a `cliproxyapi` and an `openrouter`
+quota source) is in
+**[docs/examples/provider-billing-quota.yaml](examples/provider-billing-quota.yaml)**.
 
 Both are account lookups: no inference is sent. Unlike the CLIProxyAPI card,
 these are live readings ("read N min ago"), not the residue of the last request.
@@ -214,6 +228,54 @@ When set, a request to `/admin/*` without that header gets **401**; when unset,
 `/admin/*` is ungated (a development convenience). Arbiter checks only that
 the header is *present* — it cannot verify the proxy set it — so this is sound
 only while Arbiter is unreachable except through that proxy.
+
+### Serving under a subpath
+
+To put Arbiter at `https://host/arbiter/` instead of a host of its own, set
+the prefix:
+
+```yaml
+admin:
+  base_path: "/arbiter"
+```
+
+Every link, asset, form, htmx request and script request the UI emits then
+starts with `/arbiter`, and so do the `/` and `/admin/ui/` redirects. Arbiter's
+own routes do not move. The proxy can strip the prefix before forwarding or
+pass it through: a request that still carries it has it removed, and any other
+request is served as is. So API clients work either way, with
+`https://host/arbiter/v1` as their base URL.
+
+A Caddy site that strips the prefix (`handle_path` removes the matched part):
+
+```caddyfile
+host.example {
+	redir /arbiter /arbiter/
+	handle_path /arbiter/* {
+		# your forward_auth block goes here, setting the header named in
+		# admin.forward_auth_header
+		reverse_proxy 127.0.0.1:8080
+	}
+}
+```
+
+To pass the prefix through instead, use `handle /arbiter/*` in place of
+`handle_path`.
+
+Notes:
+
+- The value needs a leading `/` and no trailing `/`, and each segment may hold
+  only letters, digits, `.`, `_`, `~` and `-`. It is written into every URL the
+  UI renders, so a value that could change how a browser resolves one (`//host`,
+  `..`, `?`, `#`, `%`) is rejected when the config loads. Its first segment may
+  not be one of Arbiter's own top-level paths (`admin`, `v1`, `messages`,
+  `chat`, `responses`, `embeddings`, `rerank`, `models`, `health`).
+- It is read at startup only, so a reload does not change it.
+- `X-Forwarded-Prefix` is not used to build URLs. Arbiter only logs it, in the
+  `path` field of a failed request's log line.
+- The static assets sit behind the same `/admin/*` gate (see "Admin web UI"
+  below), so the `forward_auth` block must cover the whole `/arbiter/*` mount,
+  not just the pages.
 
 The `/admin/stats*` endpoints are read-only and need the event store enabled
 (`storage.path` set); without it they return **503** rather than an empty
@@ -400,7 +462,7 @@ The store records one row per *request*, but a conversation is the unit a client
 actually has, and the transcript is what makes the captured content readable.
 The index renders one *lane* per conversation — a header line (session id,
 counts, first-message preview, cost) above a full-width timeline of that
-session's requests, with collapsed streamed runs drawn as stack nodes. Clicking
+session's requests, with each user turn's requests collapsed into a stack node. Clicking
 a node opens a detail panel; the timeline compresses its own nodes
 (`laneTimeline.js`) so a 20-request session fits the lane width instead of
 scrolling sideways.
@@ -431,9 +493,16 @@ conversation.
 
 **The grouping rule survives the rebuild** and now lives in the lanes view.
 Rows are folded by `foldRequestLines` (`internal/ui/requests.go`): one line per
-distinct thing that happened, keyed on session plus routing facts (provider,
-model, alias, status, request kind), with **only streamed runs folding**. A
-non-streamed request never joins a line with another. Two consequences that are
+distinct thing that happened, keyed on session, **user turn** and routing facts
+(provider, model, alias, status, request kind). A user turn (#123) is one message
+the person typed plus every request that serves it: an agent loop of
+tool_use/tool_result round trips folds into one node, whether its requests
+streamed or not. Streaming is not in the key, because each request is its own
+stream (#117); the node reports "N requests · 1 turn (k streamed)" instead. The
+turn number is `requests.user_turn`, written at record time as the count of user
+messages without a tool_result block (`pipeline.UserTurn`). Rows recorded before
+it have no turn and render one node each (no backfill). A model switch or an
+error status inside a turn still splits the node. Two consequences that are
 deliberate rather than incidental: there is **no time window** (the gap between
 two turns is a tuning knob with no correct value, so identity binds a line, not
 proximity), and **a burst of one row per different session is not folded at
@@ -467,6 +536,13 @@ in two tiers, tried in order:
    opener never link to each other), and returns the best match by row count.
    This tier needs `storage.capture_content: true` — there is nothing to hash
    without it.
+
+**`/admin/ui/models`** lists every model declared in the config — idle ones
+included — with its catalog data (context, max out, prices, hand-entered
+`p50`) beside what the store recorded for it over `?since=`. A provider in a
+429 cooldown shows `cooling until HH:MM` on its card; the cooldown is read
+when the page loads, and the marker greys out once the deadline passes. The
+marker is per **provider**, because that is how cooldowns are keyed.
 
 **`/admin/ui/overview`** answers two questions: where do requests actually go,
 and did the last config change make that better or worse.
@@ -574,6 +650,9 @@ Provider notes:
   402): each retry first waits out the provider's `Retry-After`, but only up to
   `routing.max_retry_wait` (default 10s). A longer wait returns the 429 with
   `Retry-After` to the client at once rather than holding the request.
+  A complete, loadable config (`fallback_providers`, `max_retry_wait`,
+  `retry_max`) is in
+  **[docs/examples/routing-fallback-retry.yaml](examples/routing-fallback-retry.yaml)**.
 - Optional per-provider `cache_ttl` overrides `session_affinity.default_ttl`
   for conversations pinned to that provider (e.g. to match its prompt-cache
   expiry).
@@ -651,7 +730,7 @@ own escape hatch and went with that page; the group-placement logic in `live.js`
 is still there for the rebuild to reuse — note it targets `.reqrow` list rows,
 which the lanes view does not have, so #57 prices that reuse.)
 
-## Grouping: a run of streamed turns is one line
+## Grouping: the requests of one user turn are one line
 
 The folding rule is described under "Admin web UI" above, where it now lives
 (the lanes view). Kept here are the two data points that motivated it, since they
@@ -784,6 +863,8 @@ neither a row nor stored content; there is nothing to show.)
 Classifier note: `axis` is optional on a `heuristic` classifier (defaults to
 `domain`, as before this field existed). The legacy `capability_detector` type
 always fills `capabilities` and rejects an explicit `axis`. In a policy rule's
-`when` clause the older key spellings `intent` (for `domain`) and
-`cost_sensitivity` (for `cost_class`) are still accepted, but setting a key and
-its replacement on the same rule is an error rather than a silent pick.
+`when` clause the older spelling `intent` (for `domain`) is still accepted, but
+setting both on the same rule is an error rather than a silent pick. The
+removed `cost_class` axis (and its spelling `cost_sensitivity`) fails the load
+in a `when` clause; on a classifier or force alias it is ignored with a
+warning — see docs/routing.md §"Workload".

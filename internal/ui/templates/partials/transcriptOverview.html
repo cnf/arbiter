@@ -1,0 +1,105 @@
+{{/* transcriptOverview.html — the session-wide inspector (#94). It is the
+pane's default when a transcript opens, and what the pinned "overview" entry
+above #1 brings back. Same section/meta-grid vocabulary as a turn's
+inspector, so the two read alike; every number covers the whole session, not
+the loaded page. */}}
+{{define "transcript-overview"}}
+<div class="inspector overview-inspector" data-id="overview" hidden>
+  <div class="f-head">
+    <h2>session overview</h2>
+  </div>
+  {{with .Stats}}
+  <div class="f-sub">{{if .FirstTs}}<span title="{{ts .FirstTs}}">{{clock .FirstTs}}</span> → <span title="{{ts .LastTs}}">{{clock .LastTs}}</span> UTC{{end}}</div>
+  {{end}}
+
+  {{/* What the session is, named the way its Sessions lane names it: the
+  generated title when there is one, with the opening message under it;
+  otherwise the opening message alone. */}}
+  <div class="f-section ov-heading">
+    {{if .Title}}<div class="ov-title">{{.Title}}</div>{{end}}
+    {{if .Opening}}
+    <div class="label">{{if .Title}}opened with{{else}}first message{{end}}</div>
+    <div class="ov-opening">&quot;{{.Opening}}&quot;</div>
+    {{else if not .Title}}<span class="f-note">{{.PreviewNote}}</span>{{end}}
+  </div>
+
+  {{if .StatsErr}}
+  <div class="f-section"><span class="f-note">the session's statistics could not be read — see the logs.</span></div>
+  {{else}}
+  {{with .Stats}}
+  <div class="f-section">
+    <div class="label">requests</div>
+    <div class="meta-grid ov-groups">
+      <div class="ov-group">
+        <div class="kv"><span class="k">turns</span><span class="v">{{.Turns}}</span></div>
+        <div class="kv"><span class="k">errors</span><span class="v{{if .Errors}} err{{end}}">{{.Errors}}</span></div>
+        <div class="kv"><span class="k" title="calls Arbiter made on the session's behalf (classifier, title, ...)">internal calls</span><span class="v">{{.Internal}}</span></div>
+      </div>
+      <div class="ov-group">
+        <div class="kv"><span class="k" title="median over successful turns">median latency</span><span class="v">{{dur .MedianLatencyMs}}</span></div>
+        <div class="kv"><span class="k" title="median over the {{.TTFTSamples}} turns that measured one (streamed turns only)">median first token</span><span class="v">{{if .TTFTSamples}}{{dur .MedianTTFTMs}}{{else}}—{{end}}</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="f-section">
+    <div class="label">tokens &amp; cost</div>
+    {{/* Grouped (#94): one row per group, every row on the same column
+    tracks, so values line up as columns across rows and each row wraps at
+    the same widths — the prompt side (input and its cache tiers) on one
+    row, what came back and what it cost on the next. */}}
+    <div class="meta-grid ov-groups">
+      <div class="ov-group">
+        <div class="kv"><span class="k">input</span><span class="v">{{tokens .InputTokens}}</span></div>
+        <div class="kv"><span class="k">cache read</span><span class="v">{{tokens .CacheReadTokens}}</span></div>
+        <div class="kv"><span class="k">cache write</span><span class="v">{{tokens .CacheWriteTokens}}</span></div>
+        <div class="kv"><span class="k" title="cache reads as a share of cache reads + uncached input">cache hit</span><span class="v">{{if .Cacheable}}{{pct .CacheHitRate}}{{else}}—{{end}}</span></div>
+      </div>
+      <div class="ov-group">
+        <div class="kv"><span class="k">output</span><span class="v">{{tokens .OutputTokens}}</span></div>
+        <div class="kv"><span class="k">cost</span><span class="v" title="{{cost .CostUSD .RealCostUSD}}">{{cost2 .CostUSD .RealCostUSD}}</span></div>
+      </div>
+    </div>
+  </div>
+
+  {{if .Models}}
+  <div class="f-section">
+    <div class="label">models used</div>
+    <div class="headers-box ov-models open">
+      {{range .Models}}<div class="h-row"><span class="hk">{{.Provider}}/{{.Model}}</span><span class="ctxuse-num">{{.Requests}} req</span><span class="ctxuse-num" title="{{cost .CostUSD .RealCostUSD}}">{{cost2 .CostUSD .RealCostUSD}}</span></div>{{end}}
+    </div>
+  </div>
+  {{end}}
+  {{end}}
+  {{end}}
+
+  {{if .Threads}}
+  <div class="f-section">
+    <div class="label">child threads</div>
+    <div class="headers-box ov-models open">
+      {{range .Threads}}<div class="h-row"><span class="hk">{{.Label}}</span><span class="ctxuse-num">{{.Turns}} turn{{if ne .Turns 1}}s{{end}}</span></div>{{end}}
+    </div>
+  </div>
+  {{end}}
+
+  {{if .LatestContext}}
+  <div class="f-section">
+    <div class="label">context</div>
+    <div class="ov-ctx">
+      <div class="ov-ctx-col">
+        <div class="ov-ctx-head" title="the newest turn's whole prompt: the conversation's current context size">current (turn #{{.LatestSeq}}) · {{tokens .LatestContext.TotalTokens}} tokens</div>
+        <div class="ctxuse-box">{{template "ctxuse-rows" .LatestContext}}</div>
+      </div>
+    </div>
+    <div class="f-note">Token splits are estimated from byte share of the prompt tokens the upstream reported.</div>
+  </div>
+  {{end}}
+</div>
+{{end}}
+
+{{/* ctxuse-rows is a context breakdown's bar and per-category rows (#51),
+shared by a turn's inspector and both overview columns. */}}
+{{define "ctxuse-rows"}}
+<div class="ctxuse-bar">{{range .Rows}}<span class="ctxuse-seg ctxuse-{{.Class}}" style="width: {{pctWidth .Share}}" title="{{.Label}} {{pct .Share}}"></span>{{end}}</div>
+{{range .Rows}}<div class="h-row"><span class="hk"><span class="ctxuse-key ctxuse-{{.Class}}"></span>{{.Label}}</span><span class="ctxuse-num">~{{tokens .Tokens}}</span><span class="ctxuse-num">{{bytes .Bytes}}</span><span class="ctxuse-num">{{pct .Share}}</span></div>{{end}}
+{{end}}

@@ -12,6 +12,8 @@ recorded.
 | `POST /v1/messages`, `POST /messages` | Anthropic Messages API |
 | `POST /chat/completions`, `POST /v1/chat/completions` | OpenAI Chat Completions |
 | `POST /responses`, `POST /v1/responses` | OpenAI Responses API, stateless (see [Codex](#codex-and-the-responses-api)) |
+| `POST /embeddings`, `POST /v1/embeddings` | OpenAI embeddings (see [Embeddings](#embeddings)) |
+| `POST /rerank`, `POST /v1/rerank` | rerank, Cohere/Jina shape (see [Rerank](#rerank)) |
 | `GET /models`, `GET /v1/models` | model list (OpenAI shape): provider models, aliases, and advertised capabilities |
 | `GET /health` | liveness |
 | `GET /` | 302 to `/admin/ui/` |
@@ -116,6 +118,106 @@ and route it somewhere cheap, and it
 nests such a call under the conversation it named in the Sessions view.
 
 Nothing is hidden from the store. If a call was made, there is a row.
+
+## Embeddings
+
+`POST /v1/embeddings` (and `/embeddings`) takes the OpenAI embeddings body —
+for example from a memory store — and returns the upstream's reply unchanged.
+Only `model` is replaced with the routed model; every other field
+(`dimensions`, `encoding_format`, provider extras) is passed through.
+
+Embedding models are declared apart from chat models, on `openai` and
+`ollama` providers only:
+
+```yaml
+providers:
+  openrouter:
+    type: "openai"
+    endpoint: "https://openrouter.ai/api/v1"
+    models: ["anthropic/claude-haiku-5.5"]          # chat
+    embeddings: ["openai/text-embedding-3-small"]  # /v1/embeddings
+```
+
+A model serving both is listed in both. A chat request never reaches a model
+listed only under `embeddings:`, and `/v1/embeddings` never reaches a chat
+model.
+
+The `model` field may name a declared embedding model, or a pinned or group
+alias that targets one. Without a `model` (or with a force alias), the
+routers decide: an embeddings request carries `request_kind: "embedding"`
+and no other signal (no classifier runs on it), so
+`when: { request_kind: "embedding" }` picks it out. A rule whose target is not
+an embedding model is skipped.
+
+**The model never changes on a retry or fallback.** Vectors from two models
+cannot be compared, so a memory store whose request quietly moved to another
+model would store vectors its searches no longer match. A failed request is
+tried again only on the same model at another provider, matched by the last
+segment of its name (`openai/text-embedding-3-small` on OpenRouter is
+`text-embedding-3-small` on OpenAI). `routing.fallback_providers` is not used,
+and a group alias may hold only one embedding model, on as many providers as
+you like.
+
+None of the chat pipeline's conversation features apply: no session key, no
+affinity pin, no guardrails, and the input and vectors are not captured even
+with `capture_content` on. Each call is recorded with format `embeddings`,
+input tokens only, and a cost from the catalog's `input_cost_per_mtok`.
+
+`/v1/models` lists embedding models with `"mode": "embedding"` (chat models
+carry no `mode`), and the Models page tags them `embedding`.
+
+These calls have no session, so they appear in no session lane, and they are
+not counted in the Sessions and Discovery pages' "sessionless" figure (that
+number is for chat requests that failed to pin a session). They do count in
+every total: Overview, Models, cost and error rate. The admin
+UI's **Endpoints** page (`/admin/ui/endpoints`) shows them instead. It opens
+with one line per client endpoint, chat ones included (calls, errors,
+fallbacks, tokens, cost, p50/p95, last seen), so which endpoints are in use
+reads at a glance; `/v1/models` and `/health` are not recorded and so not
+listed. Then, per one-shot endpoint, one row per provider/model with calls, errors, fallbacks, input
+tokens, items, cost, cost per 1000 items, p50/p95 latency over successful
+calls and last seen, then the newest 100 calls with their status, items,
+route and error. Rerank calls appear there too.
+
+**Items** are what a call asked the upstream to process, counted from the
+client's body and stored as `requests.item_count`: for embeddings one per
+input (a string, each string of a list, or each token-id list of a list of
+lists; a flat list of numbers is one pre-tokenised input), for rerank one per
+document. Cost per 1000 items divides only the cost of calls that recorded a
+count, so rows from before the column existed do not skew it.
+
+## Rerank
+
+`POST /v1/rerank` (and `/rerank`) takes the Cohere/Jina rerank body —
+`query`, `documents`, optional `top_n` — and returns the upstream's
+`results` (`index`, `relevance_score`) unchanged. Jina, Cohere's v2 API,
+vLLM, llama.cpp and the LiteLLM proxy all speak this shape; Voyage's
+(`top_k`, `data`) is not translated. As with embeddings, only `model` is
+replaced and every other field is passed through.
+
+Rerank models are listed under a provider's `rerank:` (`openai` and `ollama`
+types), and everything in the Embeddings section applies the same way: the
+request kind is `"rerank"` (`when: { request_kind: "rerank" }`), a rule whose
+target is not a rerank model is skipped, and **the model never changes on a
+fallback** — scores from two rerankers are on different scales, so a
+client's `relevance_score > 0.5` threshold would silently mean something
+else. A group alias may hold one rerank model, and may not mix rerank with
+embedding or chat members.
+
+```yaml
+providers:
+  jina:
+    type: "openai"
+    endpoint: "https://api.jina.ai/v1"
+    key: "${JINA_API_KEY}"
+    embeddings: ["jina-embeddings-v3"]
+    rerank: ["jina-reranker-v3"]
+```
+
+**Pricing** is per token like embeddings (Jina, Voyage, Fireworks), or per
+query (Cohere, Bedrock, Vertex): a catalog row's `cost_per_query` is added
+once per request, or times the `meta.billed_units.search_units` a Cohere
+reply reports. `catalog-convert` fills both from LiteLLM's price list.
 
 ## Attachments (images, PDFs, documents)
 

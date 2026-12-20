@@ -31,7 +31,13 @@ type affinityPin struct {
 	// lose a rule's set: and the effort would change mid-conversation —
 	// exactly what invalidates a prompt cache. Frozen for the pin's life: a
 	// config edit reaches new pins only.
-	Shaping   *types.ReasoningShaping
+	Shaping *types.ReasoningShaping
+	// Origin is the turn that recorded this pin and why it routed where it
+	// did (#112), so a pin hit can say "pinned on that turn by rule X"
+	// rather than only "session affinity pin". Frozen like Shaping: a hit
+	// keeps the first turn's origin, and a re-pin after the family's model
+	// changed records a new one.
+	Origin    *types.PinOrigin
 	ExpiresAt time.Time
 }
 
@@ -178,6 +184,7 @@ func (s *affinityStore) pinned(ctx context.Context, sessionKey, promptHash strin
 		RequestedModel: rec.RequestedModel,
 		RequestKind:    rec.RequestKind,
 		Shaping:        decodeShaping(rec.ShapingJSON),
+		Origin:         decodeOrigin(rec.OriginJSON),
 		ExpiresAt:      rec.ExpiresAt,
 	}
 	s.mu.Lock()
@@ -220,6 +227,7 @@ func (s *affinityStore) load(ctx context.Context, sessionKey, promptHash, reques
 		RequestedModel: rec.RequestedModel,
 		RequestKind:    rec.RequestKind,
 		Shaping:        decodeShaping(rec.ShapingJSON),
+		Origin:         decodeOrigin(rec.OriginJSON),
 		ExpiresAt:      rec.ExpiresAt,
 	}
 	s.mu.Lock()
@@ -232,12 +240,13 @@ func (s *affinityStore) load(ctx context.Context, sessionKey, promptHash, reques
 // client was requesting requestedModel, with expiry ttl from now, and
 // persists it.
 func (s *affinityStore) pin(ctx context.Context, sessionKey, promptHash, requestedModel, requestKind, provider, model string, ttl time.Duration) {
-	s.pinShaped(ctx, sessionKey, promptHash, requestedModel, requestKind, nil, provider, model, ttl)
+	s.pinShaped(ctx, sessionKey, promptHash, requestedModel, requestKind, nil, nil, provider, model, ttl)
 }
 
-// pinShaped is pin with the family's reasoning shaping frozen onto it.
-func (s *affinityStore) pinShaped(ctx context.Context, sessionKey, promptHash, requestedModel, requestKind string, shaping *types.ReasoningShaping, provider, model string, ttl time.Duration) {
-	p := affinityPin{Provider: provider, Model: model, RequestedModel: requestedModel, RequestKind: requestKind, Shaping: shaping, ExpiresAt: time.Now().Add(ttl)}
+// pinShaped is pin with the family's reasoning shaping and origin frozen
+// onto it.
+func (s *affinityStore) pinShaped(ctx context.Context, sessionKey, promptHash, requestedModel, requestKind string, shaping *types.ReasoningShaping, origin *types.PinOrigin, provider, model string, ttl time.Duration) {
+	p := affinityPin{Provider: provider, Model: model, RequestedModel: requestedModel, RequestKind: requestKind, Shaping: shaping, Origin: origin, ExpiresAt: time.Now().Add(ttl)}
 	key := affinityKey(sessionKey, promptHash)
 	s.mu.Lock()
 	s.pins[key] = p
@@ -260,6 +269,7 @@ func (s *affinityStore) save(ctx context.Context, sessionKey, promptHash string,
 		RequestedModel: p.RequestedModel,
 		RequestKind:    p.RequestKind,
 		ShapingJSON:    encodeShaping(p.Shaping),
+		OriginJSON:     encodeOrigin(p.Origin),
 		Provider:       p.Provider,
 		Model:          p.Model,
 		ExpiresAt:      p.ExpiresAt,
@@ -317,4 +327,39 @@ func decodeShaping(raw string) *types.ReasoningShaping {
 		return nil
 	}
 	return &s
+}
+
+// encodeOrigin / decodeOrigin carry a pin's origin (#112) the same way, with
+// the same degrade: an unreadable origin restores none, and the pin still
+// routes — the inspector then says only "session affinity pin".
+func encodeOrigin(o *types.PinOrigin) string {
+	if o == nil {
+		return ""
+	}
+	b, err := json.Marshal(o)
+	if err != nil {
+		return ""
+	}
+	return string(b)
+}
+
+func decodeOrigin(raw string) *types.PinOrigin {
+	if raw == "" {
+		return nil
+	}
+	var o types.PinOrigin
+	if err := json.Unmarshal([]byte(raw), &o); err != nil || o.TraceID == "" {
+		return nil
+	}
+	return &o
+}
+
+// pinOriginFor is the origin a new pin records: the turn being served and
+// why it went where it did. A pin hit re-pins nothing new — the origin stays
+// the first turn's, carried on served.PinOrigin.
+func pinOriginFor(traceID string, served types.Route) *types.PinOrigin {
+	if served.Source == "pin" {
+		return served.PinOrigin
+	}
+	return &types.PinOrigin{TraceID: traceID, Source: served.Source, Rationale: served.Rationale}
 }

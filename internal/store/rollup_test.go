@@ -316,3 +316,70 @@ func TestUnseenDiscoveryCount(t *testing.T) {
 		t.Errorf("UnseenDiscoveryCount at min_sessions=3 = %d, want 0", n)
 	}
 }
+
+// TestUnseenContentHashStatsAgreesWithCount holds the two unseen read paths to
+// the same set: UnseenContentHashStats is the ranked list behind the "unseen
+// only" view, UnseenDiscoveryCount is the nav badge, and the badge must name a
+// count equal to the list's length or "N new" becomes a number with nothing
+// behind it. Same fixture as TestUnseenDiscoveryCount, so the state gate is
+// exercised identically on both.
+func TestUnseenContentHashStatsAgreesWithCount(t *testing.T) {
+	w, r := captureFixture(t)
+	ctx := context.Background()
+
+	const widespread = "an unmarked block sent across two different sessions"
+	w.Record(Event{
+		TraceID: "t1", SessionKey: "s1", Format: "openai", Provider: "p", Model: "m", StatusCode: 200,
+		Content: &CapturedContent{Request: []Block{textBlock("system", 0, 0, widespread)}},
+	})
+	w.Record(Event{
+		TraceID: "t2", SessionKey: "s2", Format: "openai", Provider: "p", Model: "m", StatusCode: 200,
+		Content: &CapturedContent{Request: []Block{textBlock("system", 0, 0, widespread)}},
+	})
+	const ignoredBlock = "a block the operator has already marked as ignored boilerplate"
+	w.Record(Event{
+		TraceID: "t3", SessionKey: "s1", Format: "openai", Provider: "p", Model: "m", StatusCode: 200,
+		Content: &CapturedContent{Request: []Block{textBlock("system", 0, 0, ignoredBlock)}},
+	})
+	w.Record(Event{
+		TraceID: "t4", SessionKey: "s2", Format: "openai", Provider: "p", Model: "m", StatusCode: 200,
+		Content: &CapturedContent{Request: []Block{textBlock("system", 0, 0, ignoredBlock)}},
+	})
+	if err := w.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if _, _, err := r.RollupContentHashStats(ctx); err != nil {
+		t.Fatalf("RollupContentHashStats: %v", err)
+	}
+
+	repeated, err := r.ContentHashStats(ctx, 2, 0, 50, 0)
+	if err != nil {
+		t.Fatalf("ContentHashStats: %v", err)
+	}
+	hashFor := map[string]string{}
+	for _, rc := range repeated {
+		hashFor[rc.Preview] = rc.Hash
+	}
+	if err := r.SetDiscoveryState(ctx, hashFor[ignoredBlock], DiscoveryIgnored, ""); err != nil {
+		t.Fatalf("SetDiscoveryState (ignored): %v", err)
+	}
+
+	unseen, err := r.UnseenContentHashStats(ctx, 2)
+	if err != nil {
+		t.Fatalf("UnseenContentHashStats: %v", err)
+	}
+	if len(unseen) != 1 {
+		t.Fatalf("UnseenContentHashStats = %d rows, want 1 (the unmarked widespread block)", len(unseen))
+	}
+	if unseen[0].Preview != widespread {
+		t.Errorf("UnseenContentHashStats preview = %q, want the unmarked block (not the ignored one)", unseen[0].Preview)
+	}
+
+	n, err := r.UnseenDiscoveryCount(ctx, 2)
+	if err != nil {
+		t.Fatalf("UnseenDiscoveryCount: %v", err)
+	}
+	if int64(len(unseen)) != n {
+		t.Errorf("UnseenContentHashStats len %d != UnseenDiscoveryCount %d — the badge and its list disagree", len(unseen), n)
+	}
+}

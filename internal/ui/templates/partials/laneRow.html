@@ -1,5 +1,5 @@
 {{/* laneRow.html — the Sessions lane list: one lane per conversation, each a
-full-width header line (session id + counts + first-message preview + cost)
+full-width header line (live dot + title/first message, then counts + cost)
 above a full-width timeline line (ringed request nodes, satellite nodes on
 stems, and stack nodes for collapsed streamed runs). Ported verbatim from
 design/mockups/arbiter-redesign-5-lanes-realdata.html's markup; the data
@@ -13,11 +13,11 @@ same convention filters.html/req-rows.html use on the requests page — so a
 filter change updates the count and the window note together with the list,
 not just the rows. */}}
 {{define "session-rows"}}
-<div id="lane-list" data-live-src="/admin/ui/sessions/tail">
-  <form class="toolbar" hx-get="/admin/ui/sessions" hx-target="#lane-list" hx-swap="outerHTML"
+<div id="lane-list" data-live-src="{{base}}/admin/ui/sessions/tail">
+  <form class="toolbar" hx-get="{{base}}/admin/ui/sessions" hx-target="#lane-list" hx-swap="outerHTML"
         hx-push-url="true" hx-indicator="#lanesBusy" hx-trigger="submit, change">
     <input class="search" type="text" name="q" value="{{.Query}}"
-           placeholder="search — session id, provider, first message…">
+           placeholder="search — anything you typed, title, session id, provider…">
     <label class="chip{{if not .ErrorsOnly}} on{{end}}">
       <input type="radio" name="errors" value="" {{if not .ErrorsOnly}}checked{{end}} hidden> all
     </label>
@@ -53,7 +53,7 @@ not just the rows. */}}
   </div>
   {{else}}
   <p class="empty">No sessions match this window{{if .Query}} and search{{end}}.
-    {{if .Query}}<a href="{{sessionsNav .SinceRaw}}">clear the search</a>{{end}}</p>
+    {{if .Query}}<a href="{{base}}{{sessionsNav .SinceRaw}}">clear the search</a>{{end}}</p>
   {{end}}
   {{if .Capped}}<p class="capped">showing the {{.Limit}} most recently active sessions — narrow the window to see fewer at once.</p>{{end}}
 
@@ -61,11 +61,14 @@ not just the rows. */}}
     <span><span class="dot ok"></span>client ok</span>
     <span><span class="dot err"></span>client err</span>
     <span><span class="dot warn"></span>client warn</span>
+    <span><span class="dot cancel"></span>cancelled by client</span>
     <span><span class="dot classifier"></span>classifier</span>
     <span><span class="dot title"></span>title</span>
     <span><span class="dot subagent"></span>subagent</span>
-    <span><span class="shaped-mark"></span>reasoning changed by Arbiter</span>
+    <span><span class="shaped-mark"></span>reasoning changed by a rule</span>
     <span><span class="hot" style="animation:none"></span>active — within cache TTL</span>
+    <span><span class="hot idle"></span>inactive</span>
+    <span>¤ virtual cost (list price, not paid)</span>
   </div>
 </div>
 {{end}}
@@ -91,17 +94,27 @@ chronological for a fixed-format timestamp. store/reader.go's formatTime
 normalises it to exactly time.RFC3339 in UTC, so it is. */}}
 {{define "lane-row"}}
 <div class="lane-row" data-session="{{.Key}}" data-turns="{{.Turns}}" data-last-seen="{{.LastSeen}}">
+  {{/* #114 layout: live dot + title/opening message on the left (takes the
+  free space, ellipsised); counts and cost as one summary cluster on the
+  right. The title link is stretched over the whole row (.lane-open::after),
+  so the row opens the transcript; nodes, the threads toggle and the id chip
+  sit above it and keep their own clicks. */}}
   <div class="lane-head">
-    <div class="lane-head-left">
-      <a class="sid" href="/admin/ui/session?key={{.Key}}" title="{{.Key}} — open transcript">{{.ShortKey}}</a>
-      {{if .Active}}<span class="hot" title="active — still within its cache TTL"></span>{{end}}
-      <span class="meta"><b>{{.Turns}}</b> request{{if ne .Turns 1}}s{{end}}{{if gt .SatelliteCount 0}} · <b>{{.SatelliteCount}}</b> satellite{{if ne .SatelliteCount 1}}s{{end}}{{end}}{{with .Threads}} · <b>{{len .}}</b> thread{{if ne (len .) 1}}s{{end}}{{end}} · started <span class="ago">{{ago .FirstSeen}}</span></span>
-    </div>
-    <div class="lane-head-right">
-      {{if .Preview}}<span class="preview" title="{{.Preview}}">&quot;{{.Preview}}&quot;</span>
-      {{else}}<span class="preview muted">{{.PreviewNote}}</span>{{end}}
-      <span class="cost">{{cost .CostUSD .RealCostUSD}}</span>
-    </div>
+    {{/* Always present so every title starts at the same x (#114): pulsing
+    orange when the session is within its cache TTL, a still grey dot
+    otherwise. data-expires lets laneLive.js grey the dot when the pin runs
+    out, since the tail stops re-rendering a lane once it is inactive. */}}
+    {{if .Active}}<span class="hot" title="active — still within its cache TTL" data-expires="{{.PinExpiresAt.UTC.Format "2006-01-02T15:04:05Z07:00"}}"></span>{{else}}<span class="hot idle" title="inactive — cache TTL expired"></span>{{end}}
+    {{/* No title= tooltips on the lane (#114): the link is stretched over
+    the whole row, so a native tooltip popped up anywhere on it and covered
+    the detail panel, which now shows the same facts on hover. */}}
+    <a class="lane-open{{if .Title}} title{{else if not .Preview}} muted{{end}}" href="{{base}}/admin/ui/session?key={{.Key}}">
+      {{- if .Title}}{{.Title}}{{else if .Preview}}&quot;{{.Preview}}&quot;{{else}}{{.PreviewNote}}{{end -}}
+    </a>
+    <span class="lane-sum">
+      <span class="meta"><b>{{.Turns}}</b> req{{if gt .SatelliteCount 0}} · <b>{{.SatelliteCount}}</b> sat{{end}}{{with .Threads}} · <b>{{len .}}</b> thread{{if ne (len .) 1}}s{{end}}{{end}}</span>
+      <span class="cost">{{cost2 .CostUSD .RealCostUSD}}</span>
+    </span>
   </div>
   {{/* A session with only child threads has no main line to draw: skip the
   empty timeline and show the threads open below (#93). Each thread carries
@@ -112,11 +125,26 @@ normalises it to exactly time.RFC3339 in UTC, so it is. */}}
     {{if .Errors}}<span class="axistags"><span class="tag err">{{.Errors}} error{{if ne .Errors 1}}s{{end}}</span></span>{{end}}
   </div>
   {{end}}
+  {{/* #114: the newest text the user typed (omitted when it would repeat the
+  opening message), then on the right the start time and the session id
+  chip. */}}
+  <div class="lane-foot">
+    {{with .LastUserText}}<span class="lane-last"><span class="lbl">last</span> &quot;{{.}}&quot;</span>{{end}}
+    <span class="lane-started">started <span class="ago">{{ago .FirstSeen}}</span></span>
+    <a class="sid" href="{{base}}/admin/ui/session?key={{.Key}}">{{.ShortKey}}</a>
+  </div>
+  {{/* The session's own detail-panel view, shown in #detailCol while the
+  lane is hovered and nothing is selected (laneDetail.js). Rendered here,
+  hidden, so a lane the live tail replaces brings an up-to-date copy. A
+  plain hidden div rather than <template>: laneLive.js's stableHTML() must
+  reach its .ago span to blank it, and querySelectorAll does not descend
+  into <template> content. */}}
+  <div class="lane-panel-src" hidden>{{template "lane-session-panel" .}}</div>
   {{/* Child threads (title calls, subagent runs) each get their own
   timeline, collapsed by default: they are the session's side work, and
   interleaving them on the main line hid the conversation's own turns.
   A session with no main thread (e.g. only subagent runs) opens the block,
-  or the lane would read as empty (#93). */}}
+  or the lane would read as empty (#93). Placed below the foot line (#114). */}}
   {{with .Threads}}
   <details class="lane-threads"{{if not $.Lines}} open{{end}}>
     <summary>{{len .}} child thread{{if ne (len .) 1}}s{{end}}</summary>
@@ -129,6 +157,34 @@ normalises it to exactly time.RFC3339 in UTC, so it is. */}}
     {{end}}
   </details>
   {{end}}
+</div>
+{{end}}
+
+{{/* lane-session-panel is one session's view in the detail panel (#114):
+shown on hover while no node is selected. Everything here is already on the
+laneRow; cost is shown at full precision on its own row, since this is the
+detail view, not the summary. */}}
+{{define "lane-session-panel"}}
+<div class="session-panel">
+  <h2>Session</h2>
+  <div class="session-heading{{if .Title}} title{{else if not .Preview}} muted{{end}}">
+    {{- if .Title}}{{.Title}}{{else if .Preview}}&quot;{{.Preview}}&quot;{{else}}{{.PreviewNote}}{{end -}}
+  </div>
+  {{if .Title}}{{with .Preview}}<div class="session-text"><dt>opened with</dt><dd>&quot;{{.}}&quot;</dd></div>{{end}}{{end}}
+  {{with .LastUserText}}<div class="session-text"><dt>last message</dt><dd>&quot;{{.}}&quot;</dd></div>{{end}}
+  <div class="stat-grid">
+    <div class="stat"><dt>requests</dt><dd>{{.Turns}}</dd></div>
+    <div class="stat"><dt>side calls</dt><dd>{{.SatelliteCount}}</dd></div>
+    <div class="stat"><dt>threads</dt><dd>{{len .Threads}}</dd></div>
+    <div class="stat"><dt>errors</dt><dd>{{.Errors}}</dd></div>
+    <div class="stat"><dt>tokens in</dt><dd>{{tokens .InputTokens}}</dd></div>
+    <div class="stat"><dt>tokens out</dt><dd>{{tokens .OutputTokens}}</dd></div>
+    <div class="stat wide"><dt>cost</dt><dd>{{costMark .CostUSD .RealCostUSD}}</dd></div>
+    <div class="stat wide small"><dt>started</dt><dd>{{clock .FirstSeen}} <span class="rel">(<span class="ago">{{ago .FirstSeen}}</span>)</span></dd></div>
+    <div class="stat wide small"><dt>last active</dt><dd>{{clock .LastSeen}} <span class="rel">(<span class="ago">{{ago .LastSeen}}</span>)</span></dd></div>
+    <div class="stat wide small"><dt>session id</dt><dd>{{.Key}}</dd></div>
+  </div>
+  <a class="open-link" href="{{base}}/admin/ui/session?key={{.Key}}">open transcript →</a>
 </div>
 {{end}}
 
@@ -146,21 +202,21 @@ fetch — the data is already server-rendered, just not visible until clicked. *
 {{define "lane-node"}}
 {{range .Children}}{{template "lane-satellite" .}}{{end}}
 {{if .Run}}
-<div class="node stack{{with .Head.RequestKind}} rk-{{.}}{{end}}{{if .Head.ReasoningNote}} shaped{{end}}" tabindex="0" role="button"
-     data-route="{{index .Head.RoutingChain 0}}" data-provider="{{.Head.Provider}}" data-kind="{{.Head.Kind}}" data-request-kind="{{.Head.RequestKind}}"
-     data-status="{{.Head.StatusCode}}" data-count="{{.Count}}" data-cost="{{cost .TotalCostUSD .TotalRealUSD}}"
-     data-latency="{{dur .Head.LatencyMs}}" data-trace="{{.Head.TraceID}}" data-open-href="{{.OpenHref}}" data-reasoning="{{.Head.ReasoningNote}}"
-     data-rationale="{{.Count}}× streamed turns, same route, collapsed into one node — click to open its transcript.">
-  <span class="tip">{{.Count}}× streamed turns · {{cost .TotalCostUSD .TotalRealUSD}} total</span>
+<div class="node stack{{with .Head.RequestKind}} rk-{{.}}{{end}}{{if .Head.ReasoningShaped}} shaped{{end}}" tabindex="0" role="button"
+     data-route="{{.Head.RouteLabel}}" data-provider="{{.Head.Provider}}" data-kind="{{.Head.Kind}}" data-request-kind="{{.Head.RequestKind}}"
+     data-status="{{.Head.StatusCode}}" data-count="{{.Count}}" data-streamed="{{.Streamed}}" data-cost="{{costMark .TotalCostUSD .TotalRealUSD}}"
+     data-latency="{{dur .Head.LatencyMs}}" data-trace="{{.Head.TraceID}}" data-open-href="{{base}}{{.OpenHref}}" data-reasoning="{{if .Head.ReasoningShaped}}{{.Head.ReasoningNote}}{{end}}"
+     data-rationale="{{.Count}} requests serving one user turn, same route, collapsed into one node — click to open its transcript.">
+  <span class="tip">{{.Count}} requests · 1 turn ({{.Streamed}} streamed) · {{costMark .TotalCostUSD .TotalRealUSD}} total</span>
   <span class="stackn">{{.Count}}×</span>
 </div>
 {{else}}
-<div class="node client {{statusClass .Head.StatusCode}}{{with .Head.RequestKind}} rk-{{.}}{{end}}{{if .Head.ReasoningNote}} shaped{{end}}" tabindex="0" role="button"
-     data-route="{{index .Head.RoutingChain 0}}" data-provider="{{.Head.Provider}}" data-kind="{{.Head.Kind}}" data-request-kind="{{.Head.RequestKind}}"
-     data-status="{{.Head.StatusCode}}" data-cost="{{cost .Head.CostUSD .Head.RealCostUSD}}" data-latency="{{dur .Head.LatencyMs}}"
-     data-trace="{{.Head.TraceID}}" data-open-href="{{.OpenHref}}" data-reasoning="{{.Head.ReasoningNote}}"
+<div class="node client {{statusClass .Head.StatusCode}}{{with .Head.RequestKind}} rk-{{.}}{{end}}{{if .Head.ReasoningShaped}} shaped{{end}}" tabindex="0" role="button"
+     data-route="{{.Head.RouteLabel}}" data-provider="{{.Head.Provider}}" data-kind="{{.Head.Kind}}" data-request-kind="{{.Head.RequestKind}}"
+     data-status="{{.Head.StatusCode}}" data-cost="{{costMark .Head.CostUSD .Head.RealCostUSD}}" data-latency="{{dur .Head.LatencyMs}}"
+     data-trace="{{.Head.TraceID}}" data-open-href="{{base}}{{.OpenHref}}" data-reasoning="{{if .Head.ReasoningShaped}}{{.Head.ReasoningNote}}{{end}}"
      data-rationale="{{.Head.RoutingRationale}}">
-  <span class="tip">{{index .Head.RoutingChain 0}} · {{dur .Head.LatencyMs}} · {{.Head.StatusCode}}{{if .Head.ReasoningNote}} · reasoning changed{{end}}</span>
+  <span class="tip">{{.Head.RouteLabel}} · {{dur .Head.LatencyMs}} · {{.Head.StatusCode}}{{with outcome .Head.StatusCode .Head.Error .Head.ErrorOrigin}} · {{.}}{{end}}{{if .Head.ReasoningShaped}} · reasoning changed{{end}}</span>
 </div>
 {{end}}
 {{end}}
@@ -172,11 +228,11 @@ call), else Kind (a classifier call). */}}
 {{define "lane-satellite"}}
 <div class="node sat {{if .Head.RequestKind}}{{.Head.RequestKind}}{{else}}{{.Head.Kind}}{{end}} {{statusClass .Head.StatusCode}}"
      tabindex="0" role="button"
-     data-route="{{index .Head.RoutingChain 0}}" data-provider="{{.Head.Provider}}" data-kind="{{.Head.Kind}}" data-request-kind="{{.Head.RequestKind}}"
-     data-status="{{.Head.StatusCode}}" data-cost="{{cost .Head.CostUSD .Head.RealCostUSD}}" data-latency="{{dur .Head.LatencyMs}}"
-     data-trace="{{.Head.TraceID}}" data-open-href="{{.OpenHref}}"
+     data-route="{{.Head.RouteLabel}}" data-provider="{{.Head.Provider}}" data-kind="{{.Head.Kind}}" data-request-kind="{{.Head.RequestKind}}"
+     data-status="{{.Head.StatusCode}}" data-cost="{{costMark .Head.CostUSD .Head.RealCostUSD}}" data-latency="{{dur .Head.LatencyMs}}"
+     data-trace="{{.Head.TraceID}}" data-open-href="{{base}}{{.OpenHref}}"
      data-rationale="{{.Head.RoutingRationale}}">
-  <span class="tip">{{index .Head.RoutingChain 0}} · {{dur .Head.LatencyMs}} · {{.Head.StatusCode}}</span>
+  <span class="tip">{{.Head.RouteLabel}} · {{dur .Head.LatencyMs}} · {{.Head.StatusCode}}</span>
 </div>
 {{end}}
 
@@ -194,7 +250,7 @@ laneDetail.js's DEFAULT_HTML companion. */}}
     <div class="stat"><dt>sessions</dt><dd>{{.InViewSessions}}</dd></div>
     <div class="stat"><dt>requests</dt><dd>{{.InViewRequests}}</dd></div>
     <div class="stat"><dt>errors</dt><dd>{{.InViewErrors}}</dd></div>
-    <div class="stat"><dt>cost</dt><dd>{{cost .InViewCostUSD .InViewRealUSD}}</dd></div>
+    <div class="stat"><dt>cost</dt><dd title="{{cost .InViewCostUSD .InViewRealUSD}}">{{cost2 .InViewCostUSD .InViewRealUSD}}</dd></div>
   </div>
   <div class="hint">Click any node — a request, a satellite call, or a collapsed
   stack — to inspect it here. Click a session's id chip to jump into its

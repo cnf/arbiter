@@ -1,0 +1,9 @@
+{{/* models.html — the Models page: every model declared under a provider,
+with its catalog data and recorded usage. The markup lives in
+partials/modelsBody.html's "models-body" so the full page and the htmx
+fragment render from the same block (see config.html). */}}
+{{define "content"}}
+<div class="main models">
+  {{template "models-body" .}}
+</div>
+{{end}}

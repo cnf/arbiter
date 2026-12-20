@@ -29,3 +29,37 @@ func TestModelsAdvertiseAliasContextWindow(t *testing.T) {
 		t.Errorf("auto max_input_tokens = %v (present %v), want listed with no window", w, ok)
 	}
 }
+
+// /models lists embedding models marked mode "embedding" (#127); a model in
+// both lists is listed once, as chat.
+func TestModelsListEmbeddingModels(t *testing.T) {
+	cfg := &config.Config{Providers: map[string]config.ProviderConfig{
+		"local": {Type: "ollama", Models: []string{"qwen3", "both"}, Embeddings: []string{"nomic-embed", "both"}},
+	}}
+	got := map[string][]string{}
+	for _, m := range configuredModels(cfg) {
+		got[m.ID] = append(got[m.ID], m.Mode)
+	}
+	if len(got["nomic-embed"]) != 1 || got["nomic-embed"][0] != config.ModeEmbedding {
+		t.Errorf("nomic-embed = %v, want one embedding row", got["nomic-embed"])
+	}
+	if len(got["both"]) != 1 || got["both"][0] != "" {
+		t.Errorf("both = %v, want one chat row", got["both"])
+	}
+	if got["qwen3"][0] != "" {
+		t.Errorf("qwen3 mode = %q", got["qwen3"][0])
+	}
+}
+
+func TestModelsListRerankModels(t *testing.T) {
+	cfg := &config.Config{Providers: map[string]config.ProviderConfig{
+		"jina": {Type: "openai", Embeddings: []string{"jina-embeddings-v3"}, Rerank: []string{"jina-reranker-v3"}},
+	}}
+	got := map[string]string{}
+	for _, m := range configuredModels(cfg) {
+		got[m.ID] = m.Mode
+	}
+	if got["jina-reranker-v3"] != config.ModeRerank || got["jina-embeddings-v3"] != config.ModeEmbedding {
+		t.Errorf("modes = %v", got)
+	}
+}

@@ -64,8 +64,22 @@
     for (var j = 0; j < rows.length; j++) {
       rows[j].classList.toggle("selected", rows[j].getAttribute("data-id") === String(id));
     }
+    if (overviewRow) overviewRow.classList.toggle("selected", String(id) === OVERVIEW);
     currentId = String(id);
     return true;
+  }
+
+  /* The session overview (#94) is selectable like a turn, under the id
+   * "overview": its entry sits pinned above the list (outside #list, so a
+   * filter or a lazy-load swap never touches it) and it is what the pane
+   * shows whenever no turn is. */
+  var OVERVIEW = "overview";
+  var overviewRow = document.getElementById("overview-row");
+  if (overviewRow) {
+    overviewRow.addEventListener("click", function () { select(OVERVIEW); });
+    overviewRow.addEventListener("keydown", function (ev) {
+      if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); select(OVERVIEW); }
+    });
   }
 
   /* unselect puts the inspector back on the shelf, so it is still there to be
@@ -105,7 +119,9 @@
     for (var j = 0; j < rows.length; j++) {
       if (rows[j].getAttribute("data-id") === currentId) { at = j; break; }
     }
+    if (currentId === OVERVIEW && delta < 0) return;
     var next = at === -1 ? (delta > 0 ? 0 : rows.length - 1) : at + delta;
+    if (next < 0 && overviewRow) { select(OVERVIEW); overviewRow.focus({ preventScroll: true }); return; }
     if (next < 0 || next >= rows.length) return;
     select(rows[next].getAttribute("data-id"));
     rows[next].scrollIntoView({ block: "nearest" });
@@ -128,10 +144,15 @@
     if (!link) return;
     var id = link.getAttribute("data-jump");
     if (select(id)) {
+      // A link (a pin origin, #112) selects in place when its turn is loaded
+      // instead of reloading the page onto it.
+      if (link.hasAttribute("href")) ev.preventDefault();
       var row = list.querySelector('.row[data-id="' + id + '"], .child-row[data-id="' + id + '"]');
       if (row) row.scrollIntoView({ block: "nearest" });
       return;
     }
+    // Not loaded: a link opens the page centred on it; anything else says so.
+    if (link.hasAttribute("href")) return;
     say("request " + id + " is not on this page — load more turns, or use jump to #");
   });
 
@@ -143,12 +164,12 @@
     var tag = (ev.target.tagName || "").toLowerCase();
     if (tag === "input" || tag === "textarea" || ev.target.isContentEditable) return;
 
-    if (ev.key === "ArrowDown" || ev.key === "j" || ev.key === "n") {
+    if (ev.key === "ArrowDown") {
       ev.preventDefault();
       move(1);
       return;
     }
-    if (ev.key === "ArrowUp" || ev.key === "k" || ev.key === "p") {
+    if (ev.key === "ArrowUp") {
       ev.preventDefault();
       move(-1);
       return;
@@ -186,7 +207,10 @@
      * show a turn the list no longer offers. */
     if (currentId !== null) {
       var row = list.querySelector('.row[data-id="' + currentId + '"], .child-row[data-id="' + currentId + '"]');
-      if (row && row.offsetParent === null) unselect();
+      if (row && row.offsetParent === null) {
+        unselect();
+        select(OVERVIEW);
+      }
     }
   }
   if (filter) filter.addEventListener("input", applyFilters);
@@ -289,6 +313,149 @@
     });
   }
 
+  /* ---- the JSON dock (#119): a turn's "JSON" button has htmx fetch the
+   * rebuilt request into #json-dock, which then takes the list column's
+   * place beside the inspector. Each .jn node in it names a stored block
+   * (data-hash); hovering one lights the inspector element with the same
+   * hash, and hovering an inspector element lights its JSON. A node from an
+   * earlier turn (data-origin, not this request) jumps there on click,
+   * keeping the dock open on the turn it came from. */
+  var jsonDock = document.getElementById("json-dock");
+  var tbody = jsonDock ? jsonDock.closest(".body") : null;
+  function closeJSON() {
+    if (!jsonDock) return;
+    jsonDock.hidden = true;
+    jsonDock.innerHTML = "";
+    if (tbody) tbody.classList.remove("json-open");
+    clearLit();
+  }
+  function jsonOpen() { return jsonDock && !jsonDock.hidden; }
+
+  var lit = [];
+  function clearLit() {
+    lit.forEach(function (el) { el.classList.remove("linked-hit"); });
+    lit = [];
+  }
+  function light(els) {
+    clearLit();
+    els.forEach(function (el) { el.classList.add("linked-hit"); });
+    lit = els;
+  }
+  /* inspectorFor finds the inspector elements holding a block: an element's
+   * own data-hash, or a tool call's data-hash-alt (its result). */
+  function inspectorFor(hash) {
+    if (!hash) return [];
+    var q = '[data-hash="' + hash + '"], [data-hash-alt="' + hash + '"]';
+    return Array.prototype.slice.call(pane.querySelectorAll(q));
+  }
+  /* inspectorForNode adds the node's data-hash-alt: the same block in the
+   * other view, when a guardrail rewrote it (the inspector shows the
+   * after-guardrails form, the JSON defaults to the client original). */
+  function inspectorForNode(node) {
+    var out = inspectorFor(node.getAttribute("data-hash"));
+    var alt = node.getAttribute("data-hash-alt");
+    return alt ? out.concat(inspectorFor(alt)) : out;
+  }
+  function jsonFor(hashes) {
+    if (!jsonOpen() || !hashes.length) return [];
+    var out = [];
+    hashes.forEach(function (h) {
+      var q = '.jn[data-hash="' + h + '"], .jn[data-hash-alt="' + h + '"]';
+      Array.prototype.forEach.call(jsonDock.querySelectorAll(q), function (n) {
+        if (out.indexOf(n) < 0) out.push(n);
+      });
+    });
+    return out;
+  }
+
+  /* Wrap mode: long lines wrap and strings break at their \n. Remembered
+   * across visits, like the list width. */
+  var WRAP_KEY = "arbiter.transcript.jsonWrap";
+  var jsonWrap = false;
+  try { jsonWrap = window.localStorage.getItem(WRAP_KEY) === "1"; } catch (err) { /* private mode */ }
+  function applyWrap() {
+    if (!jsonDock) return;
+    jsonDock.classList.toggle("json-wrap", jsonWrap);
+    var box = jsonDock.querySelector("[data-json-wrap]");
+    if (box) box.checked = jsonWrap;
+  }
+
+  /* scrollToNode brings a JSON node into view vertically only. The browser's
+   * own scrollIntoView also scrolls a <pre> sideways to a deep node, which
+   * leaves the document cut off on the left. */
+  function scrollToNode(node) {
+    var body = node.closest(".json-body");
+    if (!body) return;
+    var nb = node.getBoundingClientRect(), bb = body.getBoundingClientRect();
+    if (nb.top < bb.top || nb.bottom > bb.bottom) {
+      body.scrollTop += nb.top - bb.top - bb.height / 3;
+    }
+  }
+
+  if (jsonDock) {
+    document.body.addEventListener("htmx:afterSwap", function (ev) {
+      if (!ev.detail || !ev.detail.target || ev.detail.target.id !== "json-dock") return;
+      jsonDock.hidden = false;
+      if (tbody) tbody.classList.add("json-open");
+      jsonDock.scrollTop = 0;
+      applyWrap();
+    });
+    jsonDock.addEventListener("click", function (ev) {
+      if (ev.target.hasAttribute("data-json-close")) { closeJSON(); return; }
+      var node = ev.target.closest(".jn");
+      if (!node) return;
+      var view = jsonDock.querySelector("[data-json-for]");
+      var here = view ? view.getAttribute("data-json-for") : "";
+      var origin = node.getAttribute("data-origin");
+      if (origin && origin !== here) {
+        // History from an earlier turn: select it in place when loaded,
+        // else open the page centred on it. The dock keeps this request.
+        if (!select(origin)) window.location.href = urlForId(origin);
+        return;
+      }
+      var hit = inspectorForNode(node);
+      if (hit.length) {
+        hit[0].scrollIntoView({ block: "center", behavior: "smooth" });
+        light(hit.concat([node]));
+      }
+    });
+    jsonDock.addEventListener("mouseover", function (ev) {
+      var node = ev.target.closest(".jn");
+      if (!node) { clearLit(); return; }
+      light([node].concat(inspectorForNode(node)));
+    });
+    jsonDock.addEventListener("change", function (ev) {
+      if (!ev.target.hasAttribute("data-json-wrap")) return;
+      jsonWrap = ev.target.checked;
+      try { window.localStorage.setItem(WRAP_KEY, jsonWrap ? "1" : ""); } catch (err) { /* private mode */ }
+      applyWrap();
+    });
+    jsonDock.addEventListener("mouseleave", clearLit);
+    pane.addEventListener("mouseover", function (ev) {
+      if (!jsonOpen()) return;
+      var el = ev.target.closest("[data-hash]");
+      if (!el) { clearLit(); return; }
+      var hashes = [el.getAttribute("data-hash")];
+      if (el.hasAttribute("data-hash-alt")) hashes.push(el.getAttribute("data-hash-alt"));
+      var nodes = jsonFor(hashes);
+      if (nodes.length) {
+        light([el].concat(nodes));
+        scrollToNode(nodes[0]);
+      } else {
+        clearLit();
+      }
+    });
+  }
+
+  function urlForId(id) {
+    var u = new URL(window.location.href);
+    u.searchParams.delete("seq");
+    u.searchParams.delete("offset");
+    u.searchParams.delete("before");
+    u.searchParams.set("id", String(id));
+    return u.toString();
+  }
+
   /* ---- jump: the modal, and the lookup it performs. Jumping to a turn that
    * is not loaded is a server question — "what is turn N of this session?" —
    * not something to answer by paging the list client-side, so it goes to the
@@ -359,6 +526,10 @@
    * normal page does not swallow anything. */
   document.addEventListener("keydown", function (ev) {
     if (ev.key !== "Escape") return;
+    if (jsonOpen()) {
+      closeJSON();
+      return;
+    }
     if (preambleModal && preambleModal.classList.contains("open")) {
       closePreamble();
       return;
@@ -374,6 +545,8 @@
   if (wanted && select(wanted)) {
     var row = list.querySelector('.row[data-id="' + wanted + '"], .child-row[data-id="' + wanted + '"]');
     if (row) row.scrollIntoView({ block: "center" });
+  } else {
+    select(OVERVIEW);
   }
 
   /* ---- lazy-load pagination (#73): "load more"/"load older" each swap in a
@@ -542,6 +715,9 @@
         rebuildIndex();
         observeLoadButtons();
         if (typeof applyFilters === "function") applyFilters();
+        // This fetch fires no htmx event, so the htmx:afterSettle redraw
+        // never sees followed turns — lay the graph out over them here.
+        drawGraph();
         if (added > 0) scrollToEnd();
       })
       .catch(function () { /* retry on the next tick */ })
@@ -568,4 +744,124 @@
   list.addEventListener("htmx:afterSwap", function () {
     if (followBox && followBox.checked) scrollToEnd();
   });
+
+  /* ---- the git-graph gutter ----
+   * Each thread (data-thread; "" is the main thread) gets a lane spanning its
+   * first to last visible entry. Main is laid out first, so it takes lane 0
+   * whenever it is present; child threads take the lowest lane free at their
+   * first entry, so a lane is reused once its thread has ended. A child
+   * thread curves off the main lane at its first entry; a turn's own internal
+   * calls (.child-row, classifier today) curve off its node's lane.
+   * Computed over the visible entries only, so it is redrawn after every
+   * filter change and every swap — the server renders just the status dot. */
+  var LANE_W = 16;
+  var DOT = 10, KID_DOT = 8; // must match the .graph .dot sizes in app.css
+  function laneX(l) { return l * LANE_W + LANE_W / 2; }
+  /* gCurve draws a smooth branch-off as an SVG cubic from (x0, top) to
+   * (x1, middle). The y axis is 0..100 of the row, stretched to its real
+   * height (preserveAspectRatio=none, non-scaling stroke keeps the line
+   * 2px); x is real pixels, so the viewBox is the gutter's own width.
+   * endFlat bends the curve into the target horizontally (a classifier
+   * tick reaching its dot) instead of vertically (a thread joining its
+   * lane at the node). */
+  var SVG = "http://www.w3.org/2000/svg";
+  function gCurve(graph, x0, x1, endFlat) {
+    var w = graph.getBoundingClientRect().width || 1;
+    var svg = document.createElementNS(SVG, "svg");
+    svg.setAttribute("class", "g g-curve");
+    svg.setAttribute("viewBox", "0 0 " + w + " 100");
+    svg.setAttribute("preserveAspectRatio", "none");
+    var d = endFlat
+      ? "M" + x0 + ",0 C" + x0 + ",50 " + x0 + ",50 " + x1 + ",50"
+      : "M" + x0 + ",0 C" + x0 + ",50 " + x1 + ",0 " + x1 + ",50";
+    var path = document.createElementNS(SVG, "path");
+    path.setAttribute("d", d);
+    path.setAttribute("vector-effect", "non-scaling-stroke");
+    svg.appendChild(path);
+    graph.appendChild(svg);
+  }
+  function gEl(graph, cls, css) {
+    var s = document.createElement("span");
+    s.className = "g " + cls;
+    for (var k in css) s.style[k] = css[k];
+    graph.appendChild(s);
+  }
+  function gLine(graph, l, top, bottom) {
+    // A line that continues runs 1px past the row, over the entry's border.
+    gEl(graph, "g-line", { left: (laneX(l) - 1) + "px", top: top, bottom: bottom === "0" ? "-1px" : bottom });
+  }
+  function clearGraph(graph) {
+    var old = graph.querySelectorAll(".g");
+    for (var k = 0; k < old.length; k++) old[k].remove();
+  }
+  function drawGraph() {
+    var all = list.querySelectorAll(".entry");
+    var entries = [];
+    for (var a = 0; a < all.length; a++) if (!all[a].hidden) entries.push(all[a]);
+
+    var span = {}, keys = [];
+    entries.forEach(function (e, i) {
+      var key = e.getAttribute("data-thread") || "";
+      if (!(key in span)) { span[key] = { start: i, end: i }; keys.push(key); } else span[key].end = i;
+    });
+    keys.sort(function (x, y) {
+      if (x === "") return -1;
+      if (y === "") return 1;
+      return span[x].start - span[y].start;
+    });
+    var laneEnd = [];
+    keys.forEach(function (key) {
+      var s = span[key], l = 0;
+      while (l < laneEnd.length && laneEnd[l] >= s.start) l++;
+      laneEnd[l] = s.end;
+      s.lane = l;
+    });
+    var lanes = Math.max(laneEnd.length, 1);
+    listPane.style.setProperty("--graph-w", (lanes * LANE_W + 8) + "px");
+
+    var main = span[""];
+    entries.forEach(function (e, i) {
+      var own = span[e.getAttribute("data-thread") || ""];
+      var kids = e.querySelectorAll(".child-row .graph");
+      var graph = e.querySelector(".row .graph");
+      if (!graph) return;
+      clearGraph(graph);
+      // Lanes passing through this row (any thread other than this row's).
+      keys.forEach(function (key) {
+        var s = span[key];
+        if (s === own || s.start > i || s.end < i) return;
+        if (s.start < i || s.end > i) gLine(graph, s.lane, s.start < i ? "0" : "50%", s.end > i ? "0" : "50%");
+      });
+      // This row's own lane: in from above if the thread began earlier, out
+      // below if it continues or the turn has internal calls hanging off it.
+      if (own.start < i) gLine(graph, own.lane, "0", "50%");
+      if (own.end > i || kids.length) gLine(graph, own.lane, "50%", "0");
+      // A child thread's first entry curves off the main lane into its node.
+      if (own.start === i && own !== main && main && main.start < i && main.end > i && main.lane < own.lane) {
+        gCurve(graph, laneX(main.lane), laneX(own.lane), false);
+      }
+      var dot = graph.querySelector(".dot");
+      if (dot) dot.style.left = (laneX(own.lane) - DOT / 2) + "px";
+
+      for (var c = 0; c < kids.length; c++) {
+        var kg = kids[c];
+        clearGraph(kg);
+        keys.forEach(function (key) {
+          var s = span[key];
+          if (s !== own && s.start <= i && s.end > i) gLine(kg, s.lane, "0", "0");
+        });
+        var last = c === kids.length - 1;
+        // The lane carries on below only if something on it follows.
+        if (own.end > i || !last) gLine(kg, own.lane, "0", "0");
+        var kx = laneX(own.lane) + LANE_W * 0.75;
+        gCurve(kg, laneX(own.lane), kx - KID_DOT / 2, true);
+        var kd = kg.querySelector(".dot");
+        if (kd) kd.style.left = (kx - KID_DOT / 2) + "px";
+      }
+    });
+  }
+  drawGraph();
+  if (filter) filter.addEventListener("input", drawGraph);
+  if (threadFilter) threadFilter.addEventListener("change", drawGraph);
+  document.addEventListener("htmx:afterSettle", drawGraph);
 })();

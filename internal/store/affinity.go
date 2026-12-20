@@ -28,9 +28,12 @@ type AffinityPin struct {
 	// turn (#88), frozen for the pin's life; opaque JSON owned by the
 	// pipeline. "" = no rule shaped it.
 	ShapingJSON string
-	Provider    string
-	Model       string
-	ExpiresAt   time.Time
+	// OriginJSON is the turn that recorded the pin and why it routed where
+	// it did (#112); opaque JSON owned by the pipeline. "" = not recorded.
+	OriginJSON string
+	Provider   string
+	Model      string
+	ExpiresAt  time.Time
 }
 
 // Pinner persists session-affinity pins. It is the narrow interface the pipeline
@@ -67,16 +70,17 @@ func (w *SQLiteWriter) SavePin(ctx context.Context, p AffinityPin) error {
 	}
 
 	const q = `
-INSERT INTO affinity_pins (session_key, prompt_hash, requested_model, request_kind, shaping_json, provider, model, expires_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO affinity_pins (session_key, prompt_hash, requested_model, request_kind, shaping_json, origin_json, provider, model, expires_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(session_key, prompt_hash) DO UPDATE SET
     requested_model = excluded.requested_model,
     request_kind    = excluded.request_kind,
     shaping_json    = excluded.shaping_json,
+    origin_json     = excluded.origin_json,
     provider        = excluded.provider,
     model           = excluded.model,
     expires_at      = excluded.expires_at`
-	if _, err := w.db.ExecContext(ctx, q, p.SessionKey, p.PromptHash, p.RequestedModel, nullStr(p.RequestKind), nullStr(p.ShapingJSON), p.Provider, p.Model, p.ExpiresAt.UTC()); err != nil {
+	if _, err := w.db.ExecContext(ctx, q, p.SessionKey, p.PromptHash, p.RequestedModel, nullStr(p.RequestKind), nullStr(p.ShapingJSON), nullStr(p.OriginJSON), p.Provider, p.Model, p.ExpiresAt.UTC()); err != nil {
 		return fmt.Errorf("save affinity pin for session %q: %w", p.SessionKey, err)
 	}
 	return nil
@@ -122,15 +126,16 @@ func (r *Reader) LoadPin(ctx context.Context, sessionKey, promptHash string) (Af
 // it.
 func loadPin(ctx context.Context, db *sql.DB, sessionKey, promptHash string) (AffinityPin, bool, error) {
 	const q = `
-SELECT session_key, prompt_hash, requested_model, request_kind, shaping_json, provider, model, expires_at
+SELECT session_key, prompt_hash, requested_model, request_kind, shaping_json, origin_json, provider, model, expires_at
 FROM affinity_pins
 WHERE session_key = ? AND prompt_hash = ?`
 	var p AffinityPin
-	var kind, shaping sql.NullString
+	var kind, shaping, origin sql.NullString
 	err := db.QueryRowContext(ctx, q, sessionKey, promptHash).Scan(
-		&p.SessionKey, &p.PromptHash, &p.RequestedModel, &kind, &shaping, &p.Provider, &p.Model, &p.ExpiresAt)
+		&p.SessionKey, &p.PromptHash, &p.RequestedModel, &kind, &shaping, &origin, &p.Provider, &p.Model, &p.ExpiresAt)
 	p.RequestKind = kind.String
 	p.ShapingJSON = shaping.String
+	p.OriginJSON = origin.String
 	if err == sql.ErrNoRows {
 		return AffinityPin{}, false, nil
 	}

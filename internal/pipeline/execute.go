@@ -7,6 +7,7 @@ import (
 
 	"github.com/cnf/arbiter/internal/store"
 	"github.com/cnf/arbiter/internal/translator"
+	"github.com/cnf/arbiter/internal/upstream"
 	arbitererrors "github.com/cnf/arbiter/pkg/errors"
 	"github.com/cnf/arbiter/pkg/types"
 )
@@ -20,6 +21,9 @@ func (p *Pipeline) Execute(ctx context.Context, payload []byte, format string, t
 	ctx = p.logger.WithTraceID(ctx, traceID)
 	start := time.Now().UTC()
 	headers := headersFromContext(ctx)
+	// The upstream's reply headers (#117) land here; tryUpstream resets the
+	// slot per attempt, so the recorded set is the deciding attempt's.
+	ctx, _ = upstream.WithReplyHeaders(ctx)
 
 	req, err := p.normalizer.ToNormalized(payload, format)
 	if err != nil {
@@ -47,6 +51,7 @@ func (p *Pipeline) Execute(ctx context.Context, payload []byte, format string, t
 	// whole conversation either way, so there is nothing to gain by waiting.
 	sessionKey, hasKey := SessionKey(sessionHint, req)
 	req.SessionKey = sessionKey
+	req.UserTurn = UserTurn(req)
 
 	// promptHash separates prompt FAMILIES sharing one sessionKey (the main
 	// thread, a title-generation call, a subagent run each have a different
@@ -161,13 +166,15 @@ func (p *Pipeline) Execute(ctx context.Context, payload []byte, format string, t
 			ThreadKey:            req.ThreadKey,
 			Format:               format,
 			Provider:             provider,
-			Model:                req.Model,
+			Model:                route.Model,
 			AliasUsed:            p.aliasName(req.Model),
 			RoutingRationale:     route.Rationale,
+			RouteSource:          route.Source,
+			PinOriginJSON:        encodeOrigin(route.PinOrigin),
 			Domain:               sig.Domain,
 			RequestKind:          sig.RequestKind,
 			Difficulty:           sig.Difficulty,
-			CostClass:            sig.CostClass,
+			Workload:             sig.Workload,
 			Confidence:           sig.Confidence,
 			RequiredCapabilities: sig.RequiredCapabilities,
 			Tags:                 sig.Tags,
@@ -178,11 +185,12 @@ func (p *Pipeline) Execute(ctx context.Context, payload []byte, format string, t
 			Error:                err.Error(),
 			Content:              contentOrNil(content),
 			Headers:              headers,
+			ReplyHeaders:         upstream.ReplyHeadersFrom(ctx).Get(),
 		})
 		return nil, err
 	}
 	if hasKey && p.pins(sig.RequestKind) {
-		p.affinity.pinShaped(ctx, sessionKey, promptHash, req.Model, sig.RequestKind, req.Shaping, served.Provider, served.Model, p.cacheTTLFor(served.Provider))
+		p.affinity.pinShaped(ctx, sessionKey, promptHash, req.Model, sig.RequestKind, req.Shaping, pinOriginFor(traceID, served), served.Provider, served.Model, p.cacheTTLFor(served.Provider))
 	}
 	// Captured before any post-guardrail can touch resp: this is what the
 	// upstream itself reported, which is what a meta-router alias (e.g.
@@ -193,6 +201,9 @@ func (p *Pipeline) Execute(ctx context.Context, payload []byte, format string, t
 	if resp.Model != "" && resp.Model != served.Model {
 		actualModel = resp.Model
 	}
+	// Same reasoning: the upstream's own completion reason, read before a
+	// post-guardrail could rewrite the response.
+	stopReason := resp.StopReason
 	resp.TraceID = traceID
 
 	for _, g := range p.postGuardrails {
@@ -230,10 +241,12 @@ func (p *Pipeline) Execute(ctx context.Context, payload []byte, format string, t
 		ActualModel:          actualModel,
 		AliasUsed:            p.aliasName(req.Model),
 		RoutingRationale:     served.Rationale,
+		RouteSource:          served.Source,
+		PinOriginJSON:        encodeOrigin(served.PinOrigin),
 		Domain:               sig.Domain,
 		RequestKind:          sig.RequestKind,
 		Difficulty:           sig.Difficulty,
-		CostClass:            sig.CostClass,
+		Workload:             sig.Workload,
 		Confidence:           sig.Confidence,
 		RequiredCapabilities: sig.RequiredCapabilities,
 		Tags:                 sig.Tags,
@@ -244,7 +257,9 @@ func (p *Pipeline) Execute(ctx context.Context, payload []byte, format string, t
 		LatencyMs:            time.Since(start).Milliseconds(),
 		StatusCode:           http.StatusOK,
 		ToolCalls:            toolCallNames(resp.Content),
+		StopReason:           stopReason,
 		Headers:              headers,
+		ReplyHeaders:         upstream.ReplyHeadersFrom(ctx).Get(),
 	})
 	return out, nil
 }

@@ -2,8 +2,10 @@ package ui
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/url"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -145,6 +147,16 @@ type laneRow struct {
 	// Rendered in place of Preview so an empty lane header reads as
 	// "nothing to show and here is why", not as a blank cell.
 	PreviewNote string
+
+	// Title is the session's generated title (#114): the reply of its newest
+	// title-generation call, when one was captured. Shown in the header in
+	// place of Preview, which then moves to the tooltip.
+	Title string
+
+	// LastUserText is the newest text the user typed in the main thread
+	// (#114), shown on its own line at the bottom of the lane. Empty when it
+	// would only repeat the opening message, or nothing was captured.
+	LastUserText string
 }
 
 // laneThread is one child thread on a lane: its key, a short label for the
@@ -215,7 +227,7 @@ func splitThreads(rows []store.RequestRow) (main []store.RequestRow, threads []l
 				continue
 			}
 			t.Turns++
-			if row.StatusCode >= 400 {
+			if store.IsErrorStatus(row.StatusCode) {
 				t.Errors++
 			}
 		}
@@ -327,7 +339,13 @@ func (h *Handler) SessionsHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		now := time.Now()
 
-		needle := strings.ToLower(strings.TrimSpace(view.Query))
+		search, err := h.newLaneSearch(ctx, w0.Since, view.Query)
+		if err != nil {
+			h.logger.LogError(ctx, "error", err,
+				map[string]interface{}{"phase": "admin_ui_sessions_search"})
+			h.fail(w, r, http.StatusInternalServerError, "query failed: "+err.Error())
+			return
+		}
 		for _, s := range sessions {
 			if view.ErrorsOnly && s.Errors == 0 {
 				continue
@@ -348,11 +366,8 @@ func (h *Handler) SessionsHandler(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 
-			if needle != "" {
-				haystack := strings.ToLower(s.Key + " " + s.Providers + " " + lane.Preview)
-				if !strings.Contains(haystack, needle) {
-					continue
-				}
+			if !search.matches(lane) {
+				continue
 			}
 
 			view.InViewSessions++
@@ -408,6 +423,13 @@ func (h *Handler) buildLane(ctx context.Context, s store.SessionSummary, pinExpi
 		lane.Active = !expiresAt.Before(now)
 	}
 	lane.Preview, lane.PreviewNote = h.lanePreview(ctx, rows)
+	if h.captureContent.Load() {
+		lane.Title = h.laneTitle(ctx, rows)
+		lane.LastUserText = h.laneLastUserText(ctx, rows)
+		if lane.LastUserText == lane.Preview {
+			lane.LastUserText = ""
+		}
+	}
 
 	mainRows, threads, byThread := splitThreads(rows)
 	lane.Lines = h.laneLines(s.Key, lane.ShortKey, mainRows)
@@ -477,4 +499,157 @@ func (h *Handler) lanePreview(ctx context.Context, rows []store.RequestRow) (pre
 		}
 	}
 	return "", noClientBodyPreview
+}
+
+// clipPreview cuts a lane text to previewBytes on a rune boundary, the same
+// limit the opening-message preview uses.
+func clipPreview(s string) string {
+	if len(s) > previewBytes {
+		s = truncBody(s[:min(len(s), previewBytes+1)])
+	}
+	return strings.TrimSpace(s)
+}
+
+// laneTitle is the session's generated title: the captured reply text of the
+// newest title-generation call among rows (ListRequests is newest-first, so
+// the first title row with a captured reply wins). A reply that is a JSON
+// object with a "title" field (how Hermes answers) is unwrapped; any other
+// reply is shown as plain text. "" when no title call was captured.
+func (h *Handler) laneTitle(ctx context.Context, rows []store.RequestRow) string {
+	for _, row := range rows {
+		if row.Kind != "client" || row.RequestKind != "title" || store.IsErrorStatus(row.StatusCode) {
+			continue
+		}
+		blocks, _, err := h.reader.ContentForRequest(ctx, row.ID, false)
+		if err != nil {
+			h.logger.LogError(ctx, "warn", err,
+				map[string]interface{}{"phase": "admin_ui_sessions_title", "request_id": row.ID})
+			return ""
+		}
+		for _, b := range blocks {
+			if b.Direction == "response" && b.BlockType == "text" && b.Captured {
+				if t := titleFromReply(b.Body); t != "" {
+					return clipPreview(t)
+				}
+			}
+		}
+	}
+	return ""
+}
+
+// titleFromReply pulls the title out of a title-generation reply. Models
+// answer in several loose shapes, so it accepts, in order:
+//   - a markdown code fence around the reply (```json ... ```), stripped first;
+//   - a JSON object with a "title" field (how Hermes answers);
+//   - a JSON-ish object JSON rejects — unquoted or single-quoted key/value,
+//     e.g. { title: "some title" };
+//   - a "Title: some title" line;
+//
+// and otherwise returns the reply itself. Surrounding quotes are dropped and
+// the result is collapsed to one line.
+func titleFromReply(body string) string {
+	body = stripCodeFence(strings.TrimSpace(body))
+	if t, ok := titleField(body); ok {
+		body = t
+	}
+	body = strings.Join(strings.Fields(body), " ")
+	return trimQuotes(body)
+}
+
+// codeFence matches a whole reply wrapped in a markdown fence, with an
+// optional language tag (```json).
+var codeFence = regexp.MustCompile("(?s)^```[A-Za-z0-9_-]*\\s*(.*?)\\s*```$")
+
+func stripCodeFence(s string) string {
+	if m := codeFence.FindStringSubmatch(s); m != nil {
+		return m[1]
+	}
+	return s
+}
+
+// looseTitle matches a title key in a JSON-ish object or a "Title:" line:
+// the key may be bare, single- or double-quoted, followed by : or =, and
+// the value quoted (either quote) or bare up to a comma, brace or line end.
+var looseTitle = regexp.MustCompile(`(?im)^\s*\{?\s*["']?title["']?\s*[:=]\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^,}\n]+))`)
+
+// titleField finds a title field in s: strict JSON first (so escapes decode
+// properly), then the loose match.
+func titleField(s string) (string, bool) {
+	var obj map[string]any
+	if json.Unmarshal([]byte(s), &obj) == nil {
+		for k, v := range obj {
+			if t, ok := v.(string); ok && strings.EqualFold(k, "title") && strings.TrimSpace(t) != "" {
+				return t, true
+			}
+		}
+	}
+	if m := looseTitle.FindStringSubmatch(s); m != nil {
+		for _, g := range m[1:] {
+			if t := strings.TrimSpace(g); t != "" {
+				return strings.NewReplacer(`\"`, `"`, `\'`, `'`).Replace(t), true
+			}
+		}
+	}
+	return "", false
+}
+
+// trimQuotes drops one pair of matching quotes around a whole title.
+func trimQuotes(s string) string {
+	if len(s) >= 2 {
+		if f, l := s[0], s[len(s)-1]; f == l && (f == '"' || f == '\'') {
+			return strings.TrimSpace(s[1 : len(s)-1])
+		}
+	}
+	return s
+}
+
+// laneLastUserText is the newest text the user typed in the session's main
+// thread: on the newest main-thread client row, the user-role text block of
+// the highest message index (tool results are user-role too, but are not
+// text blocks, so they never qualify). Read through a narrow store query
+// rather than the row's whole history, which every request resends.
+func (h *Handler) laneLastUserText(ctx context.Context, rows []store.RequestRow) string {
+	for _, row := range rows {
+		if row.Kind != "client" || row.ThreadKey != "" || row.RequestKind != "" {
+			continue
+		}
+		text, err := h.reader.LastUserText(ctx, row.ID)
+		if err != nil {
+			h.logger.LogError(ctx, "warn", err,
+				map[string]interface{}{"phase": "admin_ui_sessions_last_user", "request_id": row.ID})
+		}
+		return clipPreview(text)
+	}
+	return ""
+}
+
+// laneSearch is the Sessions search (#114): a lane matches when the needle is
+// in its key, providers, title or opening message, or anywhere in the text
+// the user typed in its main thread (one store query for the whole page, see
+// store.Reader.SessionsMatchingUserText). The page and the live tail share
+// it, so a polled lane passes exactly the filter the page was loaded with.
+type laneSearch struct {
+	needle   string          // lower-cased; "" matches everything
+	textHits map[string]bool // session keys whose user text contains needle
+}
+
+func (h *Handler) newLaneSearch(ctx context.Context, since time.Time, raw string) (laneSearch, error) {
+	s := laneSearch{needle: strings.ToLower(strings.TrimSpace(raw))}
+	if s.needle == "" {
+		return s, nil
+	}
+	hits, err := h.reader.SessionsMatchingUserText(ctx, since, s.needle)
+	if err != nil {
+		return s, err
+	}
+	s.textHits = hits
+	return s, nil
+}
+
+func (s laneSearch) matches(lane laneRow) bool {
+	if s.needle == "" || s.textHits[lane.Key] {
+		return true
+	}
+	haystack := strings.ToLower(lane.Key + " " + lane.Providers + " " + lane.Title + " " + lane.Preview)
+	return strings.Contains(haystack, s.needle)
 }

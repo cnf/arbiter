@@ -57,6 +57,11 @@ type Model struct {
 	// Metadata is free-form extra data carried through from the catalog.
 	// Nothing interprets it.
 	Metadata map[string]interface{}
+
+	// Mode is "embedding" or "rerank" for a model served by /v1/embeddings
+	// or /v1/rerank (#127), and empty for a chat model, so existing clients
+	// see no new field.
+	Mode string
 }
 
 // defaultSessionHeader is the inbound header Arbiter reads for a
@@ -120,6 +125,48 @@ func (h *Handler) CompletionsHandler(w http.ResponseWriter, r *http.Request) {
 // (#20), stateless: the client resends the conversation as input.
 func (h *Handler) ResponsesHandler(w http.ResponseWriter, r *http.Request) {
 	h.handle(w, r, "responses")
+}
+
+// EmbeddingsHandler handles OpenAI-style /v1/embeddings requests (#127).
+func (h *Handler) EmbeddingsHandler(w http.ResponseWriter, r *http.Request) {
+	h.oneShot(w, r, types.EndpointEmbeddings)
+}
+
+// RerankHandler handles Cohere/Jina-style /v1/rerank requests (#127).
+func (h *Handler) RerankHandler(w http.ResponseWriter, r *http.Request) {
+	h.oneShot(w, r, types.EndpointRerank)
+}
+
+// oneShot serves a one-shot endpoint. It does not go through handle: there
+// is no stream and no chat response to render, and the upstream's reply is
+// returned as it came, payload untouched.
+func (h *Handler) oneShot(w http.ResponseWriter, r *http.Request, e *types.Endpoint) {
+	ctx := pipeline.WithHeaders(r.Context(), captureHeaders(r.Header))
+	traceID := traceIDFor(r)
+	rt := h.current()
+
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "failed to read request body")
+		return
+	}
+	defer func() {
+		if err := r.Body.Close(); err != nil {
+			h.logger.LogError(ctx, "warn", err, map[string]interface{}{"phase": "close_request_body"})
+		}
+	}()
+
+	out, err := rt.pipeline.ExecuteOneShot(ctx, e, body, traceID)
+	if err != nil {
+		h.logger.LogError(h.logger.WithTraceID(ctx, traceID), "error", err, errorLogFields(r, e.Format, err))
+		writeArbiterError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Arbiter-Trace-Id", traceID)
+	if _, err := w.Write(out); err != nil {
+		h.logger.LogError(ctx, "error", err, map[string]interface{}{"phase": "write_" + e.Format + "_response"})
+	}
 }
 
 // handle is the shared body for all endpoints: read, run the pipeline,
@@ -321,45 +368,11 @@ func errorLogFields(r *http.Request, format string, err error) map[string]interf
 	return fields
 }
 
-// sensitiveHeaderSubstrings marks a header for redaction if its lowercased
-// name contains any of these. Substring, not an exact deny-list: a future
-// per-client API key header (REQUIREMENTS §4) is exactly the kind of thing
-// this must catch without needing its name enumerated here first.
-var sensitiveHeaderSubstrings = []string{
-	"authorization", "cookie", "token", "secret", "api-key", "apikey",
-	"password", "credential",
-}
-
 // captureHeaders converts the inbound header set into the flat map the event
-// store records, masking anything that looks like a credential — this is a
-// single-operator tool (REQUIREMENTS.md), so the concern is not exposing
-// headers to the operator, only not persisting secrets into the db file.
-// Multi-value headers are joined with ", "; Arbiter has no header it expects
-// to see twice, so collapsing is simpler than modeling http.Header's list
-// shape all the way into storage.
+// store records, credential-shaped values masked (see types.RedactedHeaders,
+// shared with the upstream reply-header capture).
 func captureHeaders(h http.Header) map[string]string {
-	if len(h) == 0 {
-		return nil
-	}
-	out := make(map[string]string, len(h))
-	for name, values := range h {
-		v := strings.Join(values, ", ")
-		if isSensitiveHeader(name) {
-			v = "[REDACTED]"
-		}
-		out[name] = v
-	}
-	return out
-}
-
-func isSensitiveHeader(name string) bool {
-	lower := strings.ToLower(name)
-	for _, s := range sensitiveHeaderSubstrings {
-		if strings.Contains(lower, s) {
-			return true
-		}
-	}
-	return false
+	return types.RedactedHeaders(h)
 }
 
 // writeError writes a plain JSON error body, prefixed so it's unambiguous

@@ -133,12 +133,14 @@ func (sr *SimpleRouter) Route(ctx context.Context, req *types.NormalizedRequest,
 	// never a real model this provider declared. Forwarding it verbatim
 	// would send an undeclared model upstream, so it's dropped in favor of
 	// the provider's own declared model, same as an empty model.
-	if model != "" && len(cfg.Models) > 0 && !containsModel(cfg.Models, model) {
+	// An embeddings request takes the provider's embedding models (#127).
+	models := cfg.ModelsFor(signals.RequestKind)
+	if model != "" && len(models) > 0 && !containsModel(models, model) {
 		rationale = fmt.Sprintf("%s (requested model %q not declared by %q, using provider default)", rationale, model, providerName)
 		model = ""
 	}
-	if model == "" && len(cfg.Models) > 0 {
-		model = cfg.Models[0]
+	if model == "" && len(models) > 0 {
+		model = models[0]
 	}
 
 	route := types.Route{
@@ -146,6 +148,7 @@ func (sr *SimpleRouter) Route(ctx context.Context, req *types.NormalizedRequest,
 		Model:     model,
 		Config:    cfg,
 		Rationale: rationale,
+		Source:    "router",
 	}
 	return route, nil
 }

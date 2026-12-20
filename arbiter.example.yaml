@@ -33,7 +33,7 @@ providers:
       - "llama2"
 
 # Each classifier fills exactly one axis of the routing signals, declared via
-# `axis` (domain | difficulty | cost_class | capabilities | tags). Several instances of
+# `axis` (domain | difficulty | workload | capabilities | tags). Several instances of
 # the same "heuristic" type run side by side and are merged per axis, so a
 # high-confidence domain match can't starve the difficulty axis. `axis` may be
 # omitted on a "heuristic" classifier (defaults to domain, matching older
@@ -62,7 +62,8 @@ providers:
 #   alias/model:  exactly one — where the classification call goes.
 #     alias:      a configured alias (resolved like any client-named alias, so
 #                 a group alias's fallback siblings apply to it too).
-#     model:      a declared provider model name ("provider/model"), addressed
+#     model:      a bare model name listed in some provider's `models:` (not
+#                 "provider/model"), addressed
 #                 directly with no alias at all — the form a classifier uses
 #                 when it is itself reached as a fallback from another
 #                 classifier, where a client-facing alias would be wrong.
@@ -72,16 +73,24 @@ providers:
 #                 "code_generation" tells the model nothing about where it ends
 #                 and "reasoning" begins. Both shapes may be mixed in one list.
 #   escape:       optional — the label name meaning "none of these apply". Its
-#                 verdict fills NO axis, so a policy router's rules simply don't
-#                 match and a chained router takes over. Without one, "nothing
+#                 verdict fills the axis with the reserved value "unmatched"
+#                 (on capabilities/tags it adds nothing), so rules naming a
+#                 real label don't match, `when: {domain: "unmatched"}` can
+#                 catch it, and otherwise a chained router takes over. Without one, "nothing
 #                 fits" can only be a wrong label or an off-list reply, and an
 #                 off-list reply counts as a FAILURE that falls back.
 #   instructions: optional — replaces the default framing sentence. The
 #                 single-word reply contract is always appended and is not
 #                 configurable.
-#   fallback:     required — another (non-llm) classifier to defer to whenever
+#   fallback:     required — another classifier that is not itself
+#                 model-backed (not llm or decisions) to defer to whenever
 #                 the call fails outright.
 #   timeout:      optional — Go duration, defaults to 10s.
+#   set:          optional — reasoning settings for the classification call
+#                 itself, same keys/values as a policy rule's `set:`. The reply
+#                 budget is 16 tokens, so a model that thinks by default
+#                 (Claude Haiku 5.5) needs `set: { thinking: disabled,
+#                 effort: low }` or it can return no label at all.
 #   max_input_chars: optional — caps the classified text in characters
 #                 (default 8192, ~2K tokens at the char/4 heuristic this repo
 #                 documents). The cap truncates the tail and marks the cut. A
@@ -96,19 +105,21 @@ providers:
 # parsed, so an off-list answer is impossible, and every answer carries a real
 # probability. Its `config:` takes:
 #   alias/model:  exactly one — where the decision call goes. Same two forms as
-#                 an llm classifier's, but the target must resolve to a provider
-#                 of type "decisions" (a chat provider here is a load error).
+#                 an llm classifier's, but the target must be a model listed
+#                 under a provider's decisions: (a chat model is a load error).
 #   question:     required — the typed questions it asks, ALL in ONE call:
 #     <name>:
 #                   axis:         which Signals axis it fills (required; two
-#                                 questions may not share an axis)
+#                                 questions may not share an axis, except the
+#                                 additive capabilities and tags)
 #                   type:         "choice", "noul" or "score"
 #                   labels:       "choice" only — the option set, same shapes
 #                                 as `labels:` above
 #                   escape:       "choice" only — optional, names the label
 #                                 meaning "no option fits". It is sent under
 #                                 ITS OWN NAME (it is already one of `labels`),
-#                                 and choosing it fills no axis. With no escape
+#                                 and choosing it fills the axis with
+#                                 "unmatched" (nothing on capabilities/tags). With no escape
 #                                 configured, an `other` option is added instead.
 #                   value:        "noul" only — the axis value applied when the
 #                                 model answers yes (probability > 0.5); "no"
@@ -157,7 +168,7 @@ providers:
 #     pattern:    the text to look for.
 #   value:        the axis value a hit fills. One of value/request_kind is
 #                 required.
-#   request_kind: the request KIND a hit records — "title", later "subagent".
+#   request_kind: the request KIND a hit records — "title" or "subagent".
 #                 Not an axis: it is what the request IS, not what it is about,
 #                 so it carries no confidence, no force-alias can target it, and
 #                 a kind-only matcher (no `value`) fills no axis at all. That is
@@ -414,9 +425,11 @@ routers:
 # router so unmatched requests fall through to a default instead of failing.
 # A rule's target is either `target:` (an alias name) or `provider:`/`model:`
 # (a literal provider/model) — not both. `when` keys are domain, difficulty,
-# effort, cost_class, capabilities, and request_kind; the deprecated spellings
-# `intent` and `cost_sensitivity` are still accepted (but not alongside their
-# replacement on the same rule). The axis spelling `effort` was renamed to
+# effort, workload, capabilities, tags and request_kind; the deprecated spelling
+# `intent` is still accepted (but not alongside `domain` on the same rule).
+# `workload` takes one-shot | interactive | extended | agentic. The removed
+# `cost_class`/`cost_sensitivity` key fails the load (see docs/routing.md
+# §"Workload"). The axis spelling `effort` was renamed to
 # `difficulty` in phase 1 of #79, but `effort` is a valid `when` key again as of
 # phase 2 — it now matches the reasoning-effort knob the CLIENT sent, verbatim,
 # so it is a request fact rather than an axis. Both wire spellings are read:
@@ -438,7 +451,7 @@ routers:
 #          target: "free-search"
 #        - when: { capabilities: ["vision"] }
 #          provider: "gpt4"
-#        - when: { cost_class: "budget" }
+#        - when: { workload: "one-shot" }
 #          provider: "local"
 #        - when: { request_kind: "title" }
 #          target: "cheap-claude"
@@ -481,8 +494,14 @@ routers:
 # loopback (see --bind/--socket); a listener exposed on the tailnet lets any
 # peer forge the header. Unset => /admin/* ungated (dev only).
 #
+# `base_path` serves the UI under a subpath behind a reverse proxy, e.g.
+# https://host/arbiter/: every UI URL and redirect carries it, and a request
+# still carrying it has it removed, so the proxy may strip it or not. See
+# docs/observability.md, "Serving under a subpath". Unset => the root.
+#
 # admin:
 #   forward_auth_header: "X-Forwarded-User"
+#   base_path: "/arbiter"
 
 # Event store. Unset (the default) means no persistence: requests run exactly
 # as before, nothing is recorded. Set `path` to enable a sqlite store holding

@@ -31,7 +31,7 @@ func (c *HTTPClient) readSSEStream(ctx context.Context, body io.ReadCloser, prov
 	for scanner.Scan() {
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return context.Cause(ctx)
 		default:
 		}
 
@@ -79,12 +79,18 @@ func (c *HTTPClient) readSSEStream(ctx context.Context, body io.ReadCloser, prov
 			select {
 			case eventChan <- normalized:
 			case <-ctx.Done():
-				return ctx.Err()
+				return context.Cause(ctx)
 			}
 		}
 	}
 
 	if err := scanner.Err(); err != nil {
+		// A cancelled context usually surfaces here as a failed body read
+		// rather than via ctx.Done above; report the cancel's cause so the
+		// caller can tell who stopped the stream.
+		if cause := context.Cause(ctx); cause != nil {
+			return cause
+		}
 		return fmt.Errorf("read SSE stream: %w", err)
 	}
 
@@ -135,6 +141,7 @@ func (c *HTTPClient) streamFrom(ctx context.Context, route types.Route, req *typ
 		return arbitererrors.NewUpstreamError(route.Provider, 0, "request failed", err)
 	}
 	c.observeRateLimitHeaders(ctx, route.Provider, httpResp)
+	captureReplyHeaders(ctx, httpResp)
 
 	if httpResp.StatusCode >= 400 {
 		defer func() { _ = httpResp.Body.Close() }()

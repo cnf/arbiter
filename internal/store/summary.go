@@ -54,7 +54,7 @@ SELECT
     CAST(COALESCE(SUM(output_tokens), 0)      AS INTEGER),
     CAST(COALESCE(SUM(cache_read_tokens), 0)  AS INTEGER),
     CAST(COALESCE(SUM(cache_write_tokens), 0) AS INTEGER),
-    CAST(COALESCE(SUM(CASE WHEN status_code >= 400 THEN 1 ELSE 0 END), 0) AS INTEGER),
+    CAST(COALESCE(SUM(CASE WHEN ` + errorStatusSQL + ` THEN 1 ELSE 0 END), 0) AS INTEGER),
     CAST(COALESCE(AVG(latency_ms), 0)         AS INTEGER),
     CAST(COALESCE(COUNT(DISTINCT CASE WHEN session_key IS NOT NULL AND session_key <> ''
                                       THEN session_key END), 0) AS INTEGER),
@@ -72,6 +72,19 @@ WHERE ` + where + ` AND kind = 'client'`
 	}
 	s.Tokens = s.InputTokens + s.OutputTokens + s.CacheReadTokens + s.CacheWriteTokens
 	return s, nil
+}
+
+// LatestRequestID is the highest requests.id, 0 for an empty store. requests
+// rows are only ever inserted, never updated, so an unchanged value means
+// nothing a window summary reads has changed either. The Overview's live
+// refresh (#113) asks this before re-running SummarizeWindow: MAX over the
+// integer primary key is a single b-tree seek, not a scan.
+func (r *Reader) LatestRequestID(ctx context.Context) (int64, error) {
+	var id int64
+	if err := r.db.QueryRowContext(ctx, `SELECT COALESCE(MAX(id), 0) FROM requests`).Scan(&id); err != nil {
+		return 0, fmt.Errorf("latest request id: %w", err)
+	}
+	return id, nil
 }
 
 // Delta is one metric's movement between two windows, carrying both readings so

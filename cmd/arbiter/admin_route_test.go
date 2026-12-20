@@ -20,12 +20,18 @@ import (
 // than a hand-rolled mux that could drift from main.
 func newTestRouter(t *testing.T, configPath, forwardAuthHeader string) (*arbiterhttp.Handler, http.Handler) {
 	t.Helper()
+	return newTestRouterAt(t, configPath, forwardAuthHeader, "")
+}
+
+// newTestRouterAt is newTestRouter with admin.base_path set (#129).
+func newTestRouterAt(t *testing.T, configPath, forwardAuthHeader, basePath string) (*arbiterhttp.Handler, http.Handler) {
+	t.Helper()
 	logger := logging.NewStdoutLogger("error")
 	cfg, err := config.Load(configPath)
 	if err != nil {
 		t.Fatalf("load config: %v", err)
 	}
-	p, err := buildPipeline(cfg, logger, store.NoopWriter{}, nil, nil)
+	p, err := buildPipeline(cfg, logger, store.NoopWriter{}, nil, nil, nil)
 	if err != nil {
 		t.Fatalf("build pipeline: %v", err)
 	}
@@ -35,7 +41,8 @@ func newTestRouter(t *testing.T, configPath, forwardAuthHeader string) (*arbiter
 		return reload(ctx, configPath, h, logger, store.NoopWriter{}, nil, nil, adminUI, nil)
 	}, logger)
 	stats := arbiterhttp.NewStatsHandler(nil, logger)
-	return h, newRouter(h, admin, stats, adminUI, forwardAuthHeader)
+	adminUI.SetBasePath(basePath)
+	return h, stripBasePath(basePath, newRouter(h, admin, stats, adminUI, forwardAuthHeader, basePath))
 }
 
 // The UI is wired onto the same gate as the rest of /admin/*, and that
@@ -56,6 +63,7 @@ func TestAdminUIRoutesAreGated(t *testing.T) {
 		"/admin/ui/",
 		"/admin/ui/sessions/tail",
 		"/admin/ui/requests/1/guardrail-diff",
+		"/admin/ui/requests/1/json",
 		"/admin/ui/sessions",
 		"/admin/ui/session?key=abc",
 		"/admin/ui/overview",

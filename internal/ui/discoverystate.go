@@ -110,6 +110,7 @@ func (h *Handler) DiscoverySetStateHandler(w http.ResponseWriter, r *http.Reques
 			return
 		}
 		view.State = next
+		h.DiscoveryChanged(r.Context())
 	}
 
 	h.exec(w, r, h.fragments, "fragments", "discovery-state-dot", view)

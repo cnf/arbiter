@@ -68,6 +68,7 @@ type AffinityPinRecord struct {
 	RequestedModel string
 	RequestKind    string
 	ShapingJSON    string // see affinityPin.Shaping; "" = none
+	OriginJSON     string // see affinityPin.Origin; "" = none
 	Provider       string
 	Model          string
 	ExpiresAt      time.Time
@@ -121,9 +122,17 @@ type Pipeline struct {
 
 	logger logging.Logger
 
+	// classifyObserver, when set, sees each classifier's step in the merge.
+	// Only a dry-run pipeline (#106) sets it.
+	classifyObserver func(classifier.MergeStep)
+
 	// store records every completed request. NoopWriter when no store is
 	// configured, so tests and local dev without a DB file work unchanged.
 	store store.Writer
+
+	// embeddings sends one-shot calls (#127: /v1/embeddings); nil refuses
+	// them.
+	embeddings upstream.RelayClient
 
 	// costCatalog answers cost lookups for computing cost_usd when the
 	// upstream didn't report one. nil means no catalog configured — cost

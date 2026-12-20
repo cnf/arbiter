@@ -33,6 +33,26 @@
 # configured (see docs/observability.md for the event-store block); without
 # one, pins live in memory only.
 #
+# Title and subagent calls are CHILD THREADS of their session, not part of
+# its main thread: each gets its own thread key
+# (<session key>/<request kind>/<8-char prompt hash>), so a subagent's pin
+# and context-size count never mix with the main conversation's.
+#
+# The reasoning shaping a policy rule's `set:` decided on turn 1 is frozen on
+# the pin, so effort/thinking stay stable for the whole conversation (a
+# config edit reaches new pins only).
+#
+# A pinned conversation that outgrows its model's context window is refused
+# with a 400 naming the model — never silently moved to another model
+# mid-conversation. Start a new conversation or compact this one.
+#
+# `send_session_id: true` on a provider (see `openrouter` below) forwards the
+# session key upstream as X-Session-Id — the client's own header value, else
+# Arbiter's derived key; for a child thread, its thread key. An aggregator
+# like OpenRouter uses it to keep the conversation on one backend (a warm
+# prompt cache). A kind listed in `no_pin` sends no session id at all. Off by
+# default; it overrides an X-Session-Id in the provider's `headers:`.
+#
 # Load this file directly to see it work:
 #   go run ./cmd/arbiter --config docs/examples/session-affinity.yaml
 
@@ -45,6 +65,12 @@ providers:
     key: "${ANTHROPIC_API_KEY}"
     models: ["claude-3-opus-20250219", "claude-3-haiku-20250307"]
     cache_ttl: "1h"                  # overrides session_affinity.default_ttl for this provider's pins
+  openrouter:
+    type: "openai"
+    endpoint: "https://openrouter.ai/api/v1"
+    key: "${OPENROUTER_API_KEY}"
+    models: ["anthropic/claude-sonnet-4"]
+    send_session_id: true            # sticky upstream backend per conversation
 
 aliases:
   title:

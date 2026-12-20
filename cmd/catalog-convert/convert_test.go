@@ -235,10 +235,11 @@ func TestBuildCatalogCarriesCacheCosts(t *testing.T) {
 	}
 }
 
-// TestBuildCatalogSkipsNonChatEntries proves a pulled-everything litellm_provider
-// still excludes embedding/image entries filed under it, without needing them
-// named anywhere — there is no per-model list to omit them from.
-func TestBuildCatalogSkipsNonChatEntries(t *testing.T) {
+// TestBuildCatalogKeepsEmbeddingsSkipsOtherModes proves a pulled-everything
+// litellm_provider emits its embedding entries marked mode: embedding (#127),
+// and still excludes the modes Arbiter cannot serve or price per token (image
+// generation here), without needing them named anywhere.
+func TestBuildCatalogKeepsEmbeddingsSkipsOtherModes(t *testing.T) {
 	entries := parseSample(t)
 	m := mapping{
 		Providers: map[string]providerMap{
@@ -247,11 +248,34 @@ func TestBuildCatalogSkipsNonChatEntries(t *testing.T) {
 	}
 
 	rows, skips := testBuild(entries, m, []string{"openai"})
-	if len(rows) != 0 {
-		t.Fatalf("expected no rows (only embedding/image entries exist for openai), got %+v", rows)
+	if len(skips) != 0 {
+		t.Fatalf("unexpected skips %v", skips)
 	}
-	if len(skips) != 1 || !strings.Contains(skips[0], "no models found for provider key") {
-		t.Fatalf("got skips %v, want one 'no models found for provider key' skip", skips)
+	if len(rows) != 1 {
+		t.Fatalf("got %d rows, want only the embedding entry (image_generation dropped): %+v", len(rows), rows)
+	}
+	r := rows[0]
+	if r.Model != "text-embedding-3-small" || r.Mode != config.ModeEmbedding {
+		t.Fatalf("row = %+v, want text-embedding-3-small with mode %q", r, config.ModeEmbedding)
+	}
+	if r.InputCostPerMTok != 0.02 || r.OutputCostPerMTok != 0 {
+		t.Fatalf("row prices = in %v / out %v, want 0.02 / 0", r.InputCostPerMTok, r.OutputCostPerMTok)
+	}
+}
+
+// TestBuildCatalogChatRowsCarryNoMode pins that chat rows stay mode-less, so
+// regenerating an existing catalog does not rewrite every chat row.
+func TestBuildCatalogChatRowsCarryNoMode(t *testing.T) {
+	entries := parseSample(t)
+	m := mapping{Providers: map[string]providerMap{"claude": {LitellmProvider: "anthropic"}}}
+	rows, _ := testBuild(entries, m, []string{"claude"})
+	if len(rows) == 0 {
+		t.Fatal("no anthropic rows from the sample")
+	}
+	for _, r := range rows {
+		if r.Mode != "" {
+			t.Errorf("chat row %s has mode %q, want none", r.Model, r.Mode)
+		}
 	}
 }
 
@@ -541,7 +565,7 @@ providers:
   claude:
     litellm_provider: anthropic
   openai:
-    litellm_provider: openai
+    litellm_provider: no-such-provider
 `), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -552,7 +576,7 @@ providers:
 
 	var stdout, stderr bytes.Buffer
 	if err := run([]string{"-mapping", mapPath, "-strict", jsonPath}, &stdout, &stderr); err == nil {
-		t.Fatal("expected -strict to fail: openai's sample entries are all non-chat")
+		t.Fatal("expected -strict to fail: openai's mapped provider has no entries in the sample")
 	}
 	// claude's rows should still be emitted before the strict failure.
 	if !strings.Contains(stdout.String(), "claude-3-haiku") {
@@ -573,7 +597,7 @@ func TestRunEmptyCatalogIsAnError(t *testing.T) {
 	if err := os.WriteFile(mapPath, []byte(`
 providers:
   openai:
-    litellm_provider: openai
+    litellm_provider: no-such-provider
 `), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -584,7 +608,7 @@ providers:
 
 	var stdout, stderr bytes.Buffer
 	if err := run([]string{"-mapping", mapPath, jsonPath}, &stdout, &stderr); err == nil {
-		t.Fatal("expected an error when no rows are produced (openai's sample entries are all non-chat)")
+		t.Fatal("expected an error when no rows are produced (the mapped provider has no entries in the sample)")
 	}
 }
 
@@ -721,4 +745,27 @@ func testKinds(m mapping) map[string]sourceKind {
 		out[s.Path] = knownKinds[s.Kind]
 	}
 	return out
+}
+
+// Rerank entries are kept with mode rerank and their per-query price, which
+// is already USD per query and must not be scaled like token prices (#127).
+func TestBuildCatalogKeepsRerankWithQueryPrice(t *testing.T) {
+	entries := map[string]litellmEntry{
+		"rerank-v3.5":      {LitellmProvider: "cohere", Mode: "rerank", InputCostPerQuery: 0.002},
+		"jina-reranker-v3": {LitellmProvider: "cohere", Mode: "rerank", InputCostPerToken: 2e-08},
+	}
+	rows, skips := testBuild(entries, mapping{Providers: map[string]providerMap{"co": {LitellmProvider: "cohere"}}}, []string{"co"})
+	if len(skips) != 0 || len(rows) != 2 {
+		t.Fatalf("rows %+v skips %v", rows, skips)
+	}
+	byModel := map[string]config.ModelCatalogEntry{}
+	for _, r := range rows {
+		byModel[r.Model] = r
+	}
+	if r := byModel["rerank-v3.5"]; r.Mode != config.ModeRerank || r.CostPerQuery != 0.002 || r.InputCostPerMTok != 0 {
+		t.Errorf("per-query row = %+v", r)
+	}
+	if r := byModel["jina-reranker-v3"]; r.Mode != config.ModeRerank || r.InputCostPerMTok != 0.02 || r.CostPerQuery != 0 {
+		t.Errorf("per-token row = %+v", r)
+	}
 }

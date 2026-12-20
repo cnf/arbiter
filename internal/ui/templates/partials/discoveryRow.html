@@ -11,9 +11,13 @@ attribute without escaping fights) since the pane needs the full body, not
 just a preview. */}}
 {{define "repeated-rows"}}
 <div id="repeated-list">
-  <form class="toolbar" hx-get="/admin/ui/content/repeated" hx-target="#repeated-list" hx-swap="outerHTML"
+  <form class="toolbar" hx-get="{{base}}/admin/ui/content/repeated" hx-target="#repeated-list" hx-swap="outerHTML"
         hx-push-url="true" hx-indicator="#discoveryBusy" hx-trigger="submit, change">
     <h1>Discovery</h1>
+    {{if .UnseenOnly}}
+    <span class="chip on">unseen only</span>
+    <a class="tb-btn" href="{{base}}/admin/ui/content/repeated">all patterns</a>
+    {{end}}
     {{/* since now only bounds the "N sessionless requests" note below — the
     pattern list and counts themselves are all-time (content_hash_stats is a
     rollup, not a windowed query; see store.Reader.RollupContentHashStats).
@@ -54,37 +58,48 @@ just a preview. */}}
       </thead>
       <tbody id="discoveryBody">
         {{range .Rows}}{{template "discovery-row" .}}{{end}}
+        {{template "discovery-more-control" .}}
       </tbody>
     </table>
   </div>
-  {{template "discovery-more-control" .}}
+  {{else}}
+  {{if .UnseenOnly}}
+  <p class="empty">Nothing new — every pattern has been seen or ignored.</p>
   {{else}}
   <p class="empty">No block met the thresholds in this window — widen the
     window or lower the session minimum.</p>
+  {{end}}
   {{end}}
   {{if gt .Sessionless 0}}<p class="capped">{{.Sessionless}} request{{if ne .Sessionless 1}}s{{end}} in this
     window carry no session key and are excluded from the session-count filter.</p>{{end}}
 </div>
 {{end}}
 
-{{/* discovery-more-control is the "load more" button/row alone, the same
-split transcript-more-control uses (transcriptList.html): repeated-rows'
-initial render needs it below the table it already rendered, without
-appending those rows a second time, while discovery-more (below) wraps it
-around a page of freshly-fetched rows for the htmx append. Table-less (a
-<div>, not a <tr>) because it sits below </table>, not inside <tbody> — a
-page of extra rows appends into #discoveryBody directly, this control
-appends after the table itself. */}}
+{{/* discovery-more-control is the "load more" control alone, the same split
+transcript-more-control uses (transcriptList.html): repeated-rows' initial
+render needs it below the rows it already rendered without re-rendering
+those rows, while repeated-more (below) wraps it around a page of
+freshly-fetched rows for the htmx append. It is a <tr>, not a <div>, for
+the same reason the ledger's rows are <tr>s: the control is the element
+htmx replaces (hx-target="#discoveryMoreRow" hx-swap="outerHTML"), and the
+fragment it swaps in is a page of <tr> rows followed by this next control —
+all of it must parse as table content, inside <tbody id="discoveryBody">. A
+<div> control sitting below </table> could not receive those <tr> fragments
+(the rows quietly vanish and the layout breaks — "click load more and the
+view stops scrolling"), which is why it lives inside the tbody as a
+colspan'd row rather than as a table-less sibling. */}}
 {{define "discovery-more-control"}}
 {{if .HasMore}}
-<div class="more-row" id="discoveryMoreRow">
-  <button class="more-btn" type="button"
-          hx-get="{{.MoreURL}}" hx-target="#discoveryMoreRow" hx-swap="outerHTML"
-          hx-indicator="#discoveryMoreBusy">load {{.Limit}} more patterns
-    <span class="count">({{.Shown}} of {{.Matching}})</span>
-  </button>
-  <span id="discoveryMoreBusy" class="htmx-indicator">…</span>
-</div>
+<tr class="more-row" id="discoveryMoreRow">
+  <td colspan="4">
+    <button class="more-btn" type="button"
+            hx-get="{{base}}{{.MoreURL}}" hx-target="#discoveryMoreRow" hx-swap="outerHTML"
+            hx-indicator="#discoveryMoreBusy">load {{.Limit}} more patterns
+      <span class="count">({{.Shown}} of {{.Matching}})</span>
+    </button>
+    <span id="discoveryMoreBusy" class="htmx-indicator">…</span>
+  </td>
+</tr>
 {{end}}
 {{end}}
 
@@ -107,7 +122,7 @@ and the extra columns the workspace rail hides. $ is a repeatedBlockView. */}}
     data-role="{{.Role}}" data-block-type="{{.BlockType}}"
     data-sessions="{{.Sessions}}"
     data-first-seen="{{.FirstSeen}}" data-last-seen="{{.LastSeen}}"
-    data-preview="{{.Preview}}" data-block-url="{{requestsForBlock .Hash}}">
+    data-preview="{{.Preview}}" data-block-url="{{base}}{{requestsForBlock .Hash}}">
   <td class="label-cell">
     <div class="row-inner">
       {{template "discovery-state-dot" .}}
@@ -137,7 +152,7 @@ class via a `tr:has(.state-dot.st-x)` selector in app.css, not a class on the
 here needs to reach up and rewrite the row's class by hand. */}}
 {{define "discovery-state-dot"}}
 <button type="button" class="state-dot st-{{.State}}" title="{{.State}} — click to cycle"
-        hx-post="{{discoveryState .Hash .LastSeen}}" hx-swap="outerHTML" hx-target="this"></button>
+        hx-post="{{base}}{{discoveryState .Hash .LastSeen}}" hx-swap="outerHTML" hx-target="this"></button>
 {{end}}
 
 {{/* discovery-block-body is workspace mode's on-demand full-body fragment

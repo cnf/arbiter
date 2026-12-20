@@ -95,7 +95,9 @@ func TestRateLimitHeadersObservedOn429AndSilentWithout(t *testing.T) {
 	}
 	for range ch {
 	}
-	<-errCh
+	if err := <-errCh; err != nil {
+		t.Logf("stream read ended with %v", err)
+	}
 
 	obs := got()
 	if len(obs) != 1 {

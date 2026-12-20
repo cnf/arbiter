@@ -60,7 +60,10 @@ type requestRowView struct {
 // "literal" / the alias name are what the two stored fields actually give.
 //
 // The second segment (ActualModel) appears only when the upstream reported a
-// model other than the one routed to — never a redundant "X → X".
+// different model than the one routed to — never a redundant "X → X". Same
+// model is decided by sameModel, the rule the inspector uses (#112): a
+// report that only drops the provider prefix is the same model; an upstream
+// alias or group resolving to a concrete one is not.
 //
 // This lives on requestRowView (not a free function taking store.RequestRow)
 // so the template can call it as a zero-arg method: {{.Head.RoutingChain}}.
@@ -70,10 +73,17 @@ func (r requestRowView) RoutingChain() []string {
 		qualifier = r.AliasUsed
 	}
 	first := strings.TrimSpace(qualifier + ": " + strings.TrimSpace(r.Provider+" "+r.Model))
-	if r.ActualModel == "" || r.ActualModel == r.Model {
+	if sameModel(r.Provider+"/"+r.Model, r.ActualModel) {
 		return []string{first}
 	}
 	return []string{first, r.ActualModel}
+}
+
+// RouteLabel is RoutingChain as one line, for the places that show a route
+// in a single string (a lane node's tooltip and detail panel, the block
+// drill-down's route column): "alias: provider model → upstream-reported".
+func (r requestRowView) RouteLabel() string {
+	return strings.Join(r.RoutingChain(), " → ")
 }
 
 // requestLineView is one displayed line: either a single request, or a run of
@@ -115,6 +125,11 @@ type requestLineView struct {
 	// Run is true when this line stands for more than one request and is
 	// therefore a collapsed line rather than an ordinary request row.
 	Run bool
+
+	// Streamed is how many of Rows were streamed requests. Streaming is a
+	// fact about each request, not the group (#123), so a line reports it
+	// as a count rather than folding on it.
+	Streamed int
 
 	// Children holds non-client rows (classifier calls today) tied to this
 	// line by trace_id — see attachTraceChildren. They render immediately
@@ -236,8 +251,16 @@ const noSessionLinePrefix = "nosession:"
 //     page and must not be folded into the successes around it.
 //   - request_kind: a title-generation call is not the conversation's turn.
 //
-// Stream is part of the key too, so that a non-streamed request can never join a
-// streamed run — the collapse is offered for streamed turns only (see isRun).
+// On top of those six sits the user turn (#123): a group is the requests that
+// serve one message the person typed — an agent loop of tool_use/tool_result
+// round trips folds into one line, and the next typed message starts the next.
+// Whether a request streamed is not part of the key: each request is its own
+// stream (#117), so streaming says nothing about which requests belong
+// together, and is shown per request instead.
+//
+// A row with no user turn (recorded before #123, or one with no user message)
+// cannot be placed in a turn, so like an unpinned row it keys on its own id
+// and stands alone. There is no backfill: old rows render one node each.
 //
 // What is deliberately *not* here is a time window. The gap between two turns of
 // a conversation is a tuning knob with no correct value (measured counts climb
@@ -245,17 +268,17 @@ const noSessionLinePrefix = "nosession:"
 // to mis-set.
 func requestLineKey(r store.RequestRow) string {
 	session := r.SessionKey
-	if session == "" {
+	if session == "" || r.UserTurn == 0 {
 		return noSessionLinePrefix + strconv.FormatInt(r.ID, 10)
 	}
 	return strings.Join([]string{
 		session,
+		strconv.FormatInt(r.UserTurn, 10),
 		r.Provider,
 		r.Model,
 		r.AliasUsed,
 		strconv.FormatInt(r.StatusCode, 10),
 		r.RequestKind,
-		strconv.FormatBool(r.Stream),
 	}, lineKeySeparator)
 }
 
@@ -282,27 +305,21 @@ func lineKeyAttr(key string) string {
 // any conversation on screen prepended a duplicate line instead of bumping the
 // one already there.
 //
-// Only a streamed, session-pinned request can ever share a line (see
-// foldRequestLines), so only those carry a key. An unpinned or non-streamed row
-// gets none and can never be folded into a line it does not belong to.
+// Only a session-pinned request with a user turn can ever share a line (see
+// requestLineKey), so only those carry a key. Any other row gets none and can
+// never be folded into a line it does not belong to.
 func lineAttr(row requestRowView) string {
-	if !row.Stream || row.SessionKey == "" {
+	if row.SessionKey == "" || row.UserTurn == 0 {
 		return ""
 	}
 	return lineKeyAttr(requestLineKey(row.RequestRow))
 }
 
 // foldRequestLines collapses the page's rows into lines: one per contiguous
-// run of rows sharing a key, in the page's own order.
-//
-// A run becomes a collapsed line only when it repeats something that should be
-// folded away, which is a narrow condition on purpose:
-//
-//   - it must hold more than one row (nothing to collapse otherwise), and
-//   - every row in it must be a streamed request. This is the user's own rule —
-//     "just the streams" — and it is why stream is in the key: a non-streamed
-//     request cannot end up inside a streamed run, and a group of non-streamed
-//     requests keeps one row per request, exactly as the list renders today.
+// run of rows sharing a key, in the page's own order. A run of more than one
+// row is a collapsed line (Run); every other line is a single request. Rows
+// that cannot be grouped (see requestLineKey) carry a key of their own, so
+// they always come out as single lines.
 //
 // Contiguous, not "anywhere on the page": a row joins the line only when it is
 // the very next row after the current line's last row and shares its key. Two
@@ -337,42 +354,16 @@ func foldRequestLines(rows []requestRowView) []requestLineView {
 
 	for i := range lines {
 		lines[i].Count = len(lines[i].Rows)
-		lines[i].Run = lines[i].Count > 1 && allStreamed(lines[i].Rows)
+		lines[i].Run = lines[i].Count > 1
 		for _, row := range lines[i].Rows {
 			lines[i].TotalCostUSD += row.CostUSD
 			lines[i].TotalRealUSD += row.RealCostUSD()
+			if row.Stream {
+				lines[i].Streamed++
+			}
 		}
 	}
-
-	// A run that does not qualify (not streamed throughout) expands back into
-	// one line per row, in page order.
-	//
-	// This is not a formatting detail. A non-collapsed run of several rows is
-	// contiguous by *position* but not eligible by *rule* — a non-streamed
-	// request, or one unpinned row — and rendering just its head would hide
-	// every other row in it, which is the exact failure this whole feature
-	// exists to undo. "Not a run" therefore has to mean "one line per
-	// request", which is what the list rendered before grouping existed.
-	out := make([]requestLineView, 0, len(lines))
-	for _, line := range lines {
-		if line.Run {
-			out = append(out, line)
-			continue
-		}
-		for _, row := range line.Rows {
-			out = append(out, requestLineView{
-				Key:  line.Key,
-				Attr: lineAttr(row),
-				Head: row,
-				Rows: []requestRowView{row},
-				// Count stays 1 and Run stays false: one line, one request.
-				Count:        1,
-				TotalCostUSD: row.CostUSD,
-				TotalRealUSD: row.RealCostUSD(),
-			})
-		}
-	}
-	return attachTraceChildren(out)
+	return attachTraceChildren(lines)
 }
 
 // attachTraceChildren nests each non-client line (a classifier call today)
@@ -511,17 +502,6 @@ func attachTitleChildren(lines []requestLineView, captureContent bool, resolvePa
 		out[origToOut[parent]].Children = append(out[origToOut[parent]].Children, kids...)
 	}
 	return out
-}
-
-// allStreamed reports whether every row of a group is a streamed request, which
-// is what makes the group a candidate for collapsing.
-func allStreamed(rows []requestRowView) bool {
-	for _, row := range rows {
-		if !row.Stream {
-			return false
-		}
-	}
-	return true
 }
 
 // blockView pairs a captured block with the request it belongs to, so the

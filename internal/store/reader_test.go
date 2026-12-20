@@ -389,7 +389,7 @@ func TestGetRequestReturnsFullRowAndMissingIsNotAnError(t *testing.T) {
 
 	insertRow(t, q, Event{Ts: now, Provider: "a", Model: "m1", SessionKey: "s1",
 		AliasUsed: "auto", Domain: "code_generation",
-		Difficulty: "hard", CostClass: "budget", ConfigEpoch: "epoch-a", LatencyMs: 250, StatusCode: 200,
+		Difficulty: "hard", Workload: "agentic", ConfigEpoch: "epoch-a", LatencyMs: 250, StatusCode: 200,
 		ToolCalls: []string{"read", "write"}, Usage: types.Usage{InputTokens: 10, OutputTokens: 20, CacheRead: 5, CacheWrite: 7, CostUSD: 1.5}})
 
 	rows, err := r.ListRequests(context.Background(), RequestFilter{})
@@ -404,8 +404,8 @@ func TestGetRequestReturnsFullRowAndMissingIsNotAnError(t *testing.T) {
 	if d.Model != "m1" || d.SessionKey != "s1" || d.AliasUsed != "auto" {
 		t.Errorf("route fields = %+v, want m1/s1/auto", d.RequestRow)
 	}
-	if d.Domain != "code_generation" || d.Difficulty != "hard" || d.CostClass != "budget" {
-		t.Errorf("axes = %q/%q/%q, want code_generation/hard/budget", d.Domain, d.Difficulty, d.CostClass)
+	if d.Domain != "code_generation" || d.Difficulty != "hard" || d.Workload != "agentic" {
+		t.Errorf("axes = %q/%q/%q, want code_generation/hard/agentic", d.Domain, d.Difficulty, d.Workload)
 	}
 	if d.CacheReadTokens != 5 || d.CacheWriteTokens != 7 {
 		t.Errorf("cache tokens = %d/%d, want 5/7", d.CacheReadTokens, d.CacheWriteTokens)
@@ -439,7 +439,7 @@ func TestRequestExtrasMatchesGetRequest(t *testing.T) {
 
 	insertRow(t, q, Event{Ts: now, Provider: "a", Model: "m1", SessionKey: "s1",
 		Domain: "code_generation", Confidence: 0.83,
-		Headers: map[string]string{"x-client": "hermes"}})
+		Headers: map[string]string{"x-client": "hermes"}, ReplyHeaders: map[string]string{"request-id": "req_1"}})
 	insertRow(t, q, Event{Ts: now.Add(time.Second), Provider: "a", Model: "m2", SessionKey: "s1"})
 
 	rows, err := r.ListRequests(context.Background(), RequestFilter{})
@@ -454,6 +454,19 @@ func TestRequestExtrasMatchesGetRequest(t *testing.T) {
 	}
 	if _, ok := extras[424242]; ok {
 		t.Error("unknown id present in RequestExtras result, want absent")
+	}
+	// #117: reply headers round-trip on the row that has them, and stay nil
+	// (not an empty map) on the row that has none.
+	var withReply int
+	for _, id := range ids[:2] {
+		if extras[id].ReplyHeaders["request-id"] == "req_1" {
+			withReply++
+		} else if extras[id].ReplyHeaders != nil {
+			t.Errorf("id %d: ReplyHeaders = %v, want nil", id, extras[id].ReplyHeaders)
+		}
+	}
+	if withReply != 1 {
+		t.Errorf("rows with reply headers = %d, want 1", withReply)
 	}
 	for _, id := range ids[:2] {
 		want, ok, err := r.GetRequest(context.Background(), id)
@@ -599,5 +612,34 @@ func TestSessionTurnForRequestNoSessionKey(t *testing.T) {
 	}
 	if ok {
 		t.Errorf("SessionTurnForRequest(no session key) reported ok, want false")
+	}
+}
+
+// #115: a client hang-up (499) is not an error. It must stay out of the error
+// count and the errors-only filter, while Arbiter's own 504 and an upstream
+// 502 stay in.
+func TestClientClosedIsNotAnError(t *testing.T) {
+	r, q := newTestReader(t)
+	now := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
+	for i, code := range []int{200, StatusClientClosed, 502, 504} {
+		insertRow(t, q, Event{Ts: now.Add(time.Duration(i) * time.Minute), StatusCode: code})
+	}
+
+	stats, err := r.Overall(context.Background(), Window{Since: now.Add(-time.Hour)})
+	if err != nil {
+		t.Fatalf("Overall: %v", err)
+	}
+	if stats.Errors != 2 {
+		t.Errorf("Errors = %d, want 2 (502 and 504, not the 499)", stats.Errors)
+	}
+	rows, err := r.ListRequests(context.Background(), RequestFilter{ErrorsOnly: true})
+	if err != nil {
+		t.Fatalf("ListRequests: %v", err)
+	}
+	if len(rows) != 2 {
+		t.Errorf("errors-only returned %d rows, want 2", len(rows))
+	}
+	if IsErrorStatus(StatusClientClosed) || !IsErrorStatus(504) || IsErrorStatus(200) {
+		t.Error("IsErrorStatus disagrees with errorStatusSQL")
 	}
 }

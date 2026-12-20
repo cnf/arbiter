@@ -1,0 +1,168 @@
+{{/* endpointsBody.html — the Endpoints page's content, shared by the full
+page (pages/endpoints.html) and the htmx fragment response.
+
+First one line per client endpoint, chat ones included, so which endpoints
+are in use reads at a glance (chat detail lives on the other pages). Then one
+card per one-shot endpoint, one row per provider/model that served it in the
+window, then the newest one-shot calls. Latency percentiles are over successful
+calls only (a failure's latency is time-to-fail). "fallback" counts calls a
+second provider served with the same model after the first one failed. */}}
+{{define "endpoints-body"}}
+<div id="endpoints-body" class="models-body endpoints-body">
+  <form class="toolbar" method="get" action="{{base}}/admin/ui/endpoints">
+    <label class="tb-field">
+      <span>window</span>
+      <select name="since">
+        {{$active := activeSince .SinceRaw}}
+        {{range sinceChoices}}<option value="{{.}}"{{if eq . $active}} selected{{end}}>{{sinceLabelFor . false}}</option>{{end}}
+      </select>
+    </label>
+    <button class="tb-apply" type="submit">apply</button>
+    <div class="spacer"></div>
+  </form>
+
+  {{if .StoreDisabled}}
+  <p class="empty">{{.StoreDisabledReason}}</p>
+  {{else}}
+  {{with .StatsErr}}<p class="banner banner-err">{{.}}</p>{{end}}
+  {{if .Summary}}
+  <div class="config-card models-card">
+    <div class="flow-head">
+      <h2>All endpoints</h2>
+      <span class="hint">client calls only; /v1/models and /health are not recorded</span>
+    </div>
+    <table class="models-table endpoints-summary">
+      <thead>
+        <tr>
+          <th class="grp-l">endpoint</th>
+          <th class="num">calls</th>
+          <th class="num" title="status ≥ 400">err</th>
+          <th class="num" title="served by a fallback route. Chat: possibly another model; embeddings/rerank: always the same model on another provider">fallback</th>
+          <th class="num" title="input / output tokens">tokens in / out</th>
+          <th class="num">cost</th>
+          <th class="num" title="median latency, successful calls (for chat this mostly tracks output length)">p50</th>
+          <th class="num" title="95th-percentile latency, successful calls">p95</th>
+          <th class="num">last seen</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{range .Summary}}
+        {{$route := .Route}}
+        {{with .Usage}}
+        <tr{{if not .Requests}} class="idle"{{end}}>
+          <td class="mono">{{$route}}</td>
+          {{if .Requests}}
+          <td class="num">{{tokens .Requests}}</td>
+          <td class="num{{if .Errors}} bad{{end}}">{{.Errors}}</td>
+          <td class="num">{{.Fallbacks}}</td>
+          <td class="num">{{tokens .InputTokens}} / {{tokens .OutputTokens}}</td>
+          <td class="num" title="{{cost .CostUSD .RealCostUSD}}">{{cost2 .CostUSD .RealCostUSD}}</td>
+          <td class="num">{{dur .P50LatencyMs}}</td>
+          <td class="num">{{dur .P95LatencyMs}}</td>
+          <td class="num" title="{{ts .LastSeen}}">{{ago .LastSeen}}</td>
+          {{else}}
+          <td class="idle-note" colspan="8">no calls in this window</td>
+          {{end}}
+        </tr>
+        {{end}}
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+  {{end}}
+  {{range .Groups}}
+  <div class="config-card models-card">
+    <div class="flow-head">
+      <h2>{{.Route}} <span class="models-type">{{.Kind}}</span></h2>
+      {{if .Rows}}<span class="hint">{{tokens .Requests}} call{{if ne .Requests 1}}s{{end}} · {{.Errors}} error{{if ne .Errors 1}}s{{end}} · {{tokens .InputTokens}} tokens in · <span title="{{cost .CostUSD .RealCostUSD}}">{{cost2 .CostUSD .RealCostUSD}}</span></span>{{end}}
+    </div>
+    {{if .Rows}}
+    <table class="models-table endpoints-table">
+      <thead>
+        <tr>
+          <th class="grp-l">provider</th>
+          <th class="grp-l">model</th>
+          <th class="num">calls</th>
+          <th class="num" title="status ≥ 400">err</th>
+          <th class="num" title="served by another provider with the same model after the first choice failed">fallback</th>
+          <th class="num">tokens in</th>
+          <th class="num" title="inputs embedded / documents reranked, as the client sent them">items</th>
+          <th class="num">cost</th>
+          <th class="num" title="list cost per 1000 items, over the calls that recorded an item count">$ / 1k items</th>
+          <th class="num" title="median latency, successful calls">p50</th>
+          <th class="num" title="95th-percentile latency, successful calls">p95</th>
+          <th class="num">last seen</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{range .Rows}}
+        <tr>
+          <td class="mono">{{.Provider}}</td>
+          <td class="mono">{{.Model}}</td>
+          <td class="num">{{tokens .Requests}}</td>
+          <td class="num{{if .Errors}} bad{{end}}">{{.Errors}}</td>
+          <td class="num">{{.Fallbacks}}</td>
+          <td class="num">{{tokens .InputTokens}}</td>
+          <td class="num">{{items .Items}}</td>
+          <td class="num" title="{{cost .CostUSD .RealCostUSD}}">{{cost2 .CostUSD .RealCostUSD}}</td>
+          <td class="num">{{per1kItems .}}</td>
+          <td class="num">{{dur .P50LatencyMs}}</td>
+          <td class="num">{{dur .P95LatencyMs}}</td>
+          <td class="num" title="{{ts .LastSeen}}">{{ago .LastSeen}}</td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+    {{else}}
+    <p class="placeholder">no calls in this window</p>
+    {{end}}
+  </div>
+  {{end}}
+
+  <div class="config-card models-card">
+    <div class="flow-head">
+      <h2>Recent calls</h2>
+      {{if .RecentCapped}}<span class="hint">newest {{.RecentLimit}} shown</span>{{end}}
+    </div>
+    {{if .Recent}}
+    <table class="models-table endpoints-recent">
+      <thead>
+        <tr>
+          <th class="grp-l">when</th>
+          <th class="grp-l">endpoint</th>
+          <th class="grp-l">provider</th>
+          <th class="grp-l">model</th>
+          <th class="num">status</th>
+          <th class="num">latency</th>
+          <th class="num">tokens in</th>
+          <th class="num" title="inputs embedded / documents reranked">items</th>
+          <th class="num">cost</th>
+          <th class="grp-l">route</th>
+          <th class="grp-l">error</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{range .Recent}}
+        <tr>
+          <td class="num" title="{{ts .ArrivalTs}}">{{ago .ArrivalTs}}</td>
+          <td class="mono">{{endpointRoute .RequestKind}}</td>
+          <td class="mono">{{.Provider}}</td>
+          <td class="mono">{{.Model}}{{with .AliasUsed}} <span class="models-nocat" title="the client asked for this alias">{{.}}</span>{{end}}</td>
+          <td class="num {{statusClass .StatusCode}}">{{.StatusCode}}</td>
+          <td class="num">{{dur .LatencyMs}}</td>
+          <td class="num">{{tokens .InputTokens}}</td>
+          <td class="num">{{items .ItemCount}}</td>
+          <td class="num">{{cost2 .CostUSD .RealCostUSD}}</td>
+          <td title="{{.RoutingRationale}}">{{.RouteSource}}</td>
+          <td class="endpoints-err" title="{{.Error}}">{{.Error}}</td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+    {{else}}
+    <p class="placeholder">no calls in this window</p>
+    {{end}}
+  </div>
+  {{end}}
+</div>
+{{end}}

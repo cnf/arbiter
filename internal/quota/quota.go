@@ -93,6 +93,14 @@ const (
 // source's memory only, so a short interval costs nothing upstream.
 const DefaultPollEvery = time.Minute
 
+// StaleAfter is the age beyond which the Overview flags a reading stale
+// ("no traffic for a while"). It is a display hint only: routing does not
+// treat an aged reading as unknown, because utilisation only moves when a
+// request goes through the credential — and that request refreshes
+// ObservedAt. An aged reading for a window that has not reset is therefore
+// still the last word on that window (#90).
+const StaleAfter = time.Hour
+
 // Tracker polls the configured sources and keeps their latest snapshots.
 // Created once per process; Configure is called again on every reload.
 type Tracker struct {
@@ -100,8 +108,16 @@ type Tracker struct {
 
 	mu        sync.Mutex
 	snapshots map[string][]Snapshot // by provider
-	stop      context.CancelFunc
-	onError   func(provider string, err error)
+	// gen counts snapshot changes (every poll result, good or failed, and
+	// every reconfigure), so a reader can tell "anything new?" without
+	// copying the snapshots. Read under mu.
+	gen     uint64
+	stop    context.CancelFunc
+	onError func(provider string, err error)
+	// onSample, when set, is told every snapshot that polled successfully so
+	// the caller can persist it (#133). Called with the snapshots as they are
+	// kept (PolledAt filled in). The tracker itself never touches a store.
+	onSample func([]Snapshot)
 }
 
 // NewTracker returns an idle tracker. onError (may be nil) is told about
@@ -131,6 +147,7 @@ func (t *Tracker) Configure(sources []Source) {
 		}
 	}
 	t.snapshots = keep
+	t.gen++
 	t.mu.Unlock()
 
 	for _, s := range sources {
@@ -162,6 +179,49 @@ func (t *Tracker) Snapshots() []Snapshot {
 	return out
 }
 
+// Gen is a counter that moves whenever Snapshots' result may have changed.
+func (t *Tracker) Gen() uint64 {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.gen
+}
+
+// WindowUtilization reports how much of the named window is used (0..1) for
+// provider, as the fullest credential's reading: when several credentials sit
+// behind one provider, the most-used window is the binding one (#90).
+//
+// ok=false means "no evidence": no credential reports a reading for the
+// window, or the window has reset since it was observed (the reading then
+// describes a period that is over, so the new window is empty). An aged
+// reading still counts: utilisation only moves when traffic goes through the
+// credential, and that traffic refreshes ObservedAt, so nothing but traffic
+// can have moved it since. Metered credit (OpenRouter) is not a subscription
+// window and is ignored.
+//
+// A caller deciding whether to route on this must treat ok=false as "no
+// reason to block", never as "full": skipping on unknown stops the traffic
+// that is the only thing able to refresh the reading.
+func (t *Tracker) WindowUtilization(provider, window string) (float64, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	now := time.Now()
+	worst, found := 0.0, false
+	for _, s := range t.snapshots[provider] {
+		if s.Metered || s.ObservedAt.IsZero() {
+			continue
+		}
+		for _, w := range s.Windows {
+			if w.Name != window || w.Expired(now) {
+				continue
+			}
+			if !found || w.Utilization > worst {
+				worst, found = w.Utilization, true
+			}
+		}
+	}
+	return worst, found
+}
+
 func (t *Tracker) run(ctx context.Context, s Source) {
 	tick := time.NewTicker(s.PollEvery)
 	defer tick.Stop()
@@ -178,10 +238,12 @@ func (t *Tracker) run(ctx context.Context, s Source) {
 func (t *Tracker) poll(ctx context.Context, s Source) {
 	var snaps []Snapshot
 	var err error
+	var cpa bool
 	switch s.Kind {
 	case SourceOpenRouter:
 		snaps, err = FetchOpenRouter(ctx, t.client, s.URL, s.APIKey, s.Provider)
 	default:
+		cpa = true
 		snaps, err = FetchCLIProxyAPI(ctx, t.client, s.URL, s.ManagementKey, s.Provider)
 	}
 	if ctx.Err() != nil {
@@ -189,7 +251,19 @@ func (t *Tracker) poll(ctx context.Context, s Source) {
 	}
 	now := time.Now()
 	t.mu.Lock()
+	// Captured under the lock; the recorder itself runs after the unlock (see
+	// the deferred call below) so a slow store write cannot stall Snapshot
+	// reads.
+	rec := t.onSample
+	// Both defers run LIFO, so the unlock registered second runs first: the
+	// recorder is called with the lock already released.
+	defer func() {
+		if rec != nil && err == nil {
+			rec(append([]Snapshot(nil), snaps...))
+		}
+	}()
 	defer t.mu.Unlock()
+	t.gen++
 	if err != nil {
 		// Keep the last good values, marked with the failure, rather than
 		// blanking what is still the best information available.
@@ -206,10 +280,26 @@ func (t *Tracker) poll(ctx context.Context, s Source) {
 		}
 		return
 	}
+	if len(snaps) == 0 && cpa {
+		// The source is configured and reachable, but CPA reported no quota
+		// signals for it (e.g. it restarted and no request has re-seeded its
+		// in-memory snapshot). Show the provider as tracked with no data
+		// rather than silently dropping it, so a configured-but-idle source
+		// is not indistinguishable from no source at all.
+		snaps = []Snapshot{{Provider: s.Provider, Upstream: "claude"}}
+	}
 	for i := range snaps {
 		snaps[i].PolledAt = now
 	}
 	t.snapshots[s.Provider] = snaps
+}
+
+// SetSampleRecorder installs f, called with each poll's successful snapshots
+// (#133). Nil disables recording. Called once at wiring time.
+func (t *Tracker) SetSampleRecorder(f func([]Snapshot)) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.onSample = f
 }
 
 // cpaCredential is the part of a CLIProxyAPI credentials entry used here.

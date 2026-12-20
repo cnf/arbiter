@@ -11,6 +11,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/cnf/arbiter/internal/config"
 )
 
 // A source is one upstream file of model data, read into a common intermediate
@@ -55,6 +57,14 @@ type modelRow struct {
 	// distinction today — 0 is a meaningful cost — but the coverage report and
 	// any future cost handling need it.
 	HasCost bool
+
+	// Mode is config.ModeEmbedding or config.ModeRerank when the source
+	// says so (litellm's mode), else "" (chat, or models.dev, which states
+	// none).
+	Mode string
+
+	// CostPerQuery is the source's per-request price, USD (rerank).
+	CostPerQuery float64
 }
 
 // sourceKind identifies how a file is parsed. Named rather than inferred from the
@@ -178,12 +188,27 @@ func readLitellm(r io.Reader) ([]modelRow, []string, error) {
 
 	rows := make([]modelRow, 0, len(entries))
 	for key, e := range entries {
-		if e.Mode != "" && e.Mode != "chat" {
+		// Chat, embedding and rerank entries are the ones Arbiter serves
+		// (#127), priced per token or per query. Everything else
+		// (image_generation, audio_*, realtime, moderation, ...) has no
+		// endpoint in Arbiter, and is often priced per image or per second,
+		// which the catalog cannot hold. Only non-chat rows carry a mode:
+		// stating chat on every row would rewrite every existing catalog file.
+		var mode string
+		switch e.Mode {
+		case "", "chat":
+		case "embedding":
+			mode = config.ModeEmbedding
+		case "rerank":
+			mode = config.ModeRerank
+		default:
 			continue
 		}
 		rows = append(rows, modelRow{
 			Key:                   key,
 			Provider:              e.LitellmProvider,
+			Mode:                  mode,
+			CostPerQuery:          e.InputCostPerQuery,
 			InputCostPerMTok:      perMTok(e.InputCostPerToken),
 			OutputCostPerMTok:     perMTok(e.OutputCostPerToken),
 			CacheReadCostPerMTok:  perMTok(e.CacheReadInputTokenCost),
@@ -192,7 +217,7 @@ func readLitellm(r io.Reader) ([]modelRow, []string, error) {
 			MaxInputTokens:        tokenLimit(e.MaxInputTokens),
 			MaxOutputTokens:       tokenLimit(e.MaxOutputTokens),
 			Metadata:              extraMetadata(e),
-			HasCost:               e.InputCostPerToken != 0 || e.OutputCostPerToken != 0,
+			HasCost:               e.InputCostPerToken != 0 || e.OutputCostPerToken != 0 || e.InputCostPerQuery != 0,
 		})
 	}
 	return rows, malformed, nil

@@ -62,7 +62,7 @@ func TestSchemaAppliesAndRoundTrips(t *testing.T) {
 		RoutingRationale: "policy rule matched domain=code_generation",
 		Domain:           "code_generation",
 		Difficulty:       "easy",
-		CostClass:        "budget",
+		Workload:         "agentic",
 		Confidence:       0.82,
 		Usage:            types.Usage{InputTokens: 1200, OutputTokens: 340, CacheRead: 100, CacheWrite: 0, CostUSD: 0.000725},
 		LatencyMs:        910,
@@ -297,6 +297,31 @@ func TestMigrationAddsRequestKindToAnExistingTable(t *testing.T) {
 	if len(rows[0].Tags) != 1 || rows[0].Tags[0] != "python" {
 		t.Fatalf("after migration tags = %v, want [python]", rows[0].Tags)
 	}
+	var stopReasonColumns int
+	if err := r.db.QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info('requests') WHERE name = 'stop_reason'`).Scan(&stopReasonColumns); err != nil {
+		t.Fatalf("check stop_reason migration: %v", err)
+	}
+	if stopReasonColumns != 1 {
+		t.Fatal("stop_reason column missing after migrating an existing requests table")
+	}
+	var workloadColumns int
+	if err := r.db.QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info('requests') WHERE name = 'workload'`).Scan(&workloadColumns); err != nil {
+		t.Fatalf("check workload migration: %v", err)
+	}
+	if workloadColumns != 1 {
+		t.Fatal("workload column missing after migrating an existing requests table")
+	}
+	// #112's two columns, #123's user_turn and #127's item_count ride the
+	// same pass.
+	for _, col := range []string{"route_source", "pin_origin_json", "user_turn", "item_count"} {
+		var n int
+		if err := r.db.QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info('requests') WHERE name = ?`, col).Scan(&n); err != nil {
+			t.Fatalf("check %s migration: %v", col, err)
+		}
+		if n != 1 {
+			t.Fatalf("%s column missing after migrating an existing requests table", col)
+		}
+	}
 }
 
 // TestMigrationRenamesEffortToDifficulty is the upgrade path for #79: the
@@ -488,7 +513,7 @@ func TestEmptyStringsBecomeNull(t *testing.T) {
 		t.Fatalf("insertRequest: %v", err)
 	}
 
-	for _, col := range []string{"session_key", "client_id", "alias_used", "domain", "difficulty", "cost_class", "error", "tool_calls_json", "config_epoch"} {
+	for _, col := range []string{"session_key", "client_id", "alias_used", "domain", "difficulty", "workload", "error", "tool_calls_json", "config_epoch"} {
 		var isNull int
 		q := `SELECT ` + col + ` IS NULL FROM requests WHERE trace_id = 'trace-nulls'`
 		if err := db.QueryRowContext(ctx, q).Scan(&isNull); err != nil {
@@ -784,7 +809,7 @@ func TestReasoningColumnsRoundTrip(t *testing.T) {
 	ev := Event{
 		TraceID: "reasoning-mapped", Format: "openai", Provider: "p", Model: "m", StatusCode: 200,
 		ClientEffort: "none", SentThinking: "disabled",
-		ReasoningNote: "reasoning_effort none → thinking disabled",
+		ReasoningNote: "reasoning_effort none → thinking disabled", ReasoningShaped: true,
 	}
 	plain := Event{
 		TraceID: "reasoning-plain", Format: "anthropic", Provider: "p", Model: "m", StatusCode: 200,
@@ -824,6 +849,9 @@ func TestReasoningColumnsRoundTrip(t *testing.T) {
 				t.Errorf("%s read back %q/%q/%q/%q, want %q/%q/%q/%q", row.TraceID,
 					got.ClientThinking, got.SentEffort, got.SentThinking, got.ReasoningNote,
 					want.ClientThinking, want.SentEffort, want.SentThinking, want.ReasoningNote)
+			}
+			if got.ReasoningShaped != want.ReasoningShaped {
+				t.Errorf("%s read back reasoning_shaped %v, want %v", row.TraceID, got.ReasoningShaped, want.ReasoningShaped)
 			}
 		}
 	}
@@ -944,5 +972,61 @@ func TestTTFTRoundTrips(t *testing.T) {
 		if err != nil || !ok || d.TTFTMs != want {
 			t.Errorf("%s detail ttft = %d (%v, %v), want %d", row.TraceID, d.TTFTMs, ok, err, want)
 		}
+	}
+}
+
+// #112: route_source and pin_origin_json are written and read back through
+// every projection that shares requestRowColumns — the list, the detail
+// lookup and the discovery drill-down's CTE — and a row without them reads
+// back empty.
+func TestRouteSourceColumnsRoundTrip(t *testing.T) {
+	w, r := captureFixture(t)
+	ctx := context.Background()
+	const origin = `{"trace_id":"t1","source":"rule","rationale":"policy router"}`
+	const body = "a shared block long enough to be captured and drilled into"
+	block := func() *CapturedContent {
+		return &CapturedContent{Request: []Block{textBlock("user", 0, 0, body)}}
+	}
+	w.Record(Event{TraceID: "pinned", SessionKey: "s1", Format: "openai", Provider: "p", Model: "m", StatusCode: 200,
+		RouteSource: "pin", PinOriginJSON: origin, UserTurn: 3, Content: block()})
+	w.Record(Event{TraceID: "plain", SessionKey: "s2", Format: "openai", Provider: "p", Model: "m", StatusCode: 200,
+		Content: block()})
+	if err := w.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	want := map[string][2]string{"pinned": {"pin", origin}, "plain": {"", ""}}
+	check := func(where string, got RequestRow) {
+		t.Helper()
+		if w := want[got.TraceID]; got.RouteSource != w[0] || got.PinOriginJSON != w[1] {
+			t.Errorf("%s %s: source %q origin %q, want %q %q", where, got.TraceID, got.RouteSource, got.PinOriginJSON, w[0], w[1])
+		}
+		// #123's user_turn rides the same projection; 0 (NULL) when unset.
+		if wantTurn := map[string]int64{"pinned": 3}[got.TraceID]; got.UserTurn != wantTurn {
+			t.Errorf("%s %s: user_turn %d, want %d", where, got.TraceID, got.UserTurn, wantTurn)
+		}
+	}
+
+	rows, err := r.ListRequests(ctx, RequestFilter{})
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("ListRequests = %d rows, %v", len(rows), err)
+	}
+	for _, row := range rows {
+		check("list", row)
+		d, ok, err := r.GetRequest(ctx, row.ID)
+		if err != nil || !ok {
+			t.Fatalf("GetRequest: %v %v", ok, err)
+		}
+		check("detail", d.RequestRow)
+	}
+	repeated, err := r.RepeatedContent(ctx, WindowFrom(time.Hour), 2, 0, 50)
+	if err != nil || len(repeated) != 1 {
+		t.Fatalf("RepeatedContent = %+v, %v", repeated, err)
+	}
+	drill, err := r.SessionsForContent(ctx, repeated[0].Hash, 50)
+	if err != nil || len(drill) != 2 {
+		t.Fatalf("SessionsForContent = %d rows, %v", len(drill), err)
+	}
+	for _, row := range drill {
+		check("discovery", row)
 	}
 }

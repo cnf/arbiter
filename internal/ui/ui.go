@@ -18,11 +18,14 @@ import (
 	"io/fs"
 	"net/http"
 	"strconv"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/cnf/arbiter/internal/config"
 	"github.com/cnf/arbiter/internal/logging"
+	"github.com/cnf/arbiter/internal/pipeline"
 	"github.com/cnf/arbiter/internal/quota"
 	"github.com/cnf/arbiter/internal/store"
 )
@@ -84,6 +87,13 @@ type Handler struct {
 	// quota feeds the Overview's quota card (#90); nil hides it.
 	quota QuotaSource
 
+	// cooldowns feeds the Models page's cooling marker (#134); nil shows none.
+	cooldowns CooldownSource
+
+	// tracer runs a dry run of a request against the live config (#106);
+	// nil hides the dry-run form.
+	tracer TraceFunc
+
 	// cfg is the live config, shown read-only by the config page (#77 phase
 	// 1). Same reasoning as captureContent: it is written once at wiring
 	// time and again on every reload, and read concurrently by request
@@ -91,6 +101,28 @@ type Handler struct {
 	// plain field. A nil value (only possible before the first SetConfig
 	// call) means the page has nothing to show yet.
 	cfg atomic.Pointer[config.Config]
+
+	// rejected is the last config load that failed (#107): shown as a banner
+	// on every page and in detail on the config page, until a load succeeds.
+	// Same concurrency as cfg: written by a reload, read by every render.
+	rejected atomic.Pointer[RejectedConfig]
+
+	// shellGen counts changes to the in-memory state the shell shows on
+	// every page (the rejected-config banner, the Models nav stat): bumped
+	// by SetConfig and SetRejected. shell.js polls with the generation its
+	// page was rendered at and gets a 204 until it moves (#113), so a check
+	// costs one atomic load and no store query.
+	shellGen atomic.Uint64
+
+	// discoveryUnseen is the nav's Discovery "N new" count, kept in memory
+	// rather than queried per page load (#113): it changes only when the
+	// rollup folds new content in (DiscoveryChanged) or a pattern is marked
+	// (DiscoverySetStateHandler), never with the passage of time. -1 means
+	// not yet known (or the last count failed), and the next read computes
+	// it. discoveryMu serialises recounts so a slow stale one cannot
+	// overwrite a newer result.
+	discoveryUnseen atomic.Int64
+	discoveryMu     sync.Mutex
 
 	// discoveryCache holds the Discovery ledger's expensive query result
 	// per parameter combination — see discovery.go's discoveryCache doc
@@ -100,6 +132,11 @@ type Handler struct {
 	// version is the build identity shown in the footer, set once at wiring
 	// time (see SetVersion). Empty renders as "unknown build".
 	version string
+
+	// basePath is admin.base_path (#129): the subpath a reverse proxy serves
+	// Arbiter under, "" at the root. Set once at wiring time (see
+	// SetBasePath) and read by the templates' base func.
+	basePath string
 }
 
 // New builds the UI around an already-open Reader. A nil reader is the
@@ -109,15 +146,31 @@ func New(reader *store.Reader, l logging.Logger) *Handler {
 	if err != nil {
 		panic("ui: embedded static tree: " + err.Error())
 	}
-	return &Handler{
+	h := &Handler{
 		reader:         reader,
 		logger:         l,
-		pages:          parseTemplates(),
-		fragments:      parsePartials(),
 		assetsFS:       sub,
 		assetVersion:   versionOf(assets),
 		discoveryCache: newDiscoveryCache(),
 	}
+	fm := h.templateFuncs()
+	h.pages, h.fragments = parseTemplates(fm), parsePartials(fm)
+	h.discoveryUnseen.Store(-1)
+	return h
+}
+
+// templateFuncs is funcs plus base, the one helper that reads the handler:
+// templates write every URL as {{base}}/admin/ui/..., so a reverse proxy can
+// serve the UI under a subpath (#129). Go code builds app paths ("/admin/ui/
+// session?…") and leaves the prefix to the template that emits them, so there
+// is one place a URL gets its prefix rather than one per builder.
+func (h *Handler) templateFuncs() stdhtml.FuncMap {
+	fm := make(stdhtml.FuncMap, len(funcs)+1)
+	for k, v := range funcs {
+		fm[k] = v
+	}
+	fm["base"] = func() string { return h.basePath }
+	return fm
 }
 
 // SetCaptureContent records whether storage.capture_content is on, so the
@@ -137,22 +190,102 @@ func (h *Handler) SetVersion(v string) {
 	h.version = v
 }
 
+// SetBasePath records admin.base_path, the subpath every UI URL is prefixed
+// with (#129). Called once, before the handler serves anything, so it needs no
+// synchronisation; config validation has already checked its shape.
+func (h *Handler) SetBasePath(p string) {
+	h.basePath = p
+}
+
 // SetConfig records the live config for the read-only config page. Called
 // once at wiring time and again on every reload — see cfg's field comment.
 func (h *Handler) SetConfig(cfg *config.Config) {
 	h.cfg.Store(cfg)
+	h.shellGen.Add(1)
 }
 
 // QuotaSource is what the Overview reads quota windows from (#90);
 // *quota.Tracker in production.
 type QuotaSource interface {
 	Snapshots() []quota.Snapshot
+	// Gen moves whenever Snapshots may return something new, so the
+	// Overview's live refresh (#113) can skip re-rendering an unchanged card.
+	Gen() uint64
 }
 
 // SetQuota installs the quota source. Called once at wiring time; nil (the
 // default) hides the quota card.
 func (h *Handler) SetQuota(q QuotaSource) {
 	h.quota = q
+}
+
+// CooldownSource is what the Models page reads cooling providers from (#134);
+// *pipeline.CooldownStore in production. An entry is one provider and the
+// instant its 429 backoff ends; expired entries are not returned.
+type CooldownSource interface {
+	Active() []pipeline.Cooling
+}
+
+// SetCooldowns installs the cooldown source. Called once at wiring time; nil
+// (the default) shows no cooling marker on the Models page.
+func (h *Handler) SetCooldowns(c CooldownSource) {
+	h.cooldowns = c
+}
+
+// RejectedConfig is a config load that failed (#107): the previous config
+// keeps serving, and this says why the new one did not.
+type RejectedConfig struct {
+	At      time.Time
+	Path    string
+	Message string
+	// Hint is the loader's indentation hint (#109), split out of Message so
+	// it can be shown on its own line; empty when there is none.
+	Hint string
+	// Line is the 1-based line the error is about, 0 when unknown.
+	Line int
+	// Snippet is a few lines of the file around Line, numbered.
+	Snippet []SnippetLine
+}
+
+// SnippetLine is one numbered line of a rejected config.
+type SnippetLine struct {
+	N    int
+	Text string
+	Hit  bool
+}
+
+// NewRejectedConfig describes a failed load of the config at path: raw is
+// the file as read (nil if it could not be read), line the located line (0
+// if unknown). A few lines around line become the snippet.
+func NewRejectedConfig(path string, raw []byte, msg string, line int) *RejectedConfig {
+	rc := &RejectedConfig{At: time.Now().UTC(), Path: path, Message: msg, Line: line}
+	if i := strings.Index(msg, " — `"); i >= 0 {
+		rc.Message, rc.Hint = msg[:i], strings.TrimSpace(msg[i+len(" — "):])
+	}
+	if line <= 0 || raw == nil {
+		return rc
+	}
+	lines := strings.Split(string(raw), "\n")
+	for n := line - 3; n <= line+3; n++ {
+		if n < 1 || n > len(lines) {
+			continue
+		}
+		rc.Snippet = append(rc.Snippet, SnippetLine{N: n, Text: lines[n-1], Hit: n == line})
+	}
+	return rc
+}
+
+// SetRejected records (or, with nil, clears) a failed config load.
+func (h *Handler) SetRejected(r *RejectedConfig) {
+	h.rejected.Store(r)
+	h.shellGen.Add(1)
+}
+
+// SetTracer installs the dry-run function (#106). Called once at wiring
+// time; it builds from whatever config is live when it runs, so a reload
+// needs no second call. nil (the default) hides the dry-run form.
+func (h *Handler) SetTracer(t TraceFunc) {
+	h.tracer = t
 }
 
 // versionOf hashes the whole embedded tree. Hashing everything rather than per
@@ -191,7 +324,7 @@ func versionOf(fsys fs.FS) string {
 // "requests"/"request" have no template and no longer have handlers either —
 // the merged Sessions page (#52) replaced that split, and #54's rip-out removed
 // the dead handlers rather than leaving them to 500.
-var pageFiles = []string{"sessions", "session", "discovery", "block", "overview", "config"}
+var pageFiles = []string{"sessions", "session", "discovery", "block", "overview", "config", "models", "endpoints"}
 
 // parseTemplates builds one template set per page, each from the layout, every
 // partial, and that one page. Go's html/template cannot redefine a block name
@@ -199,7 +332,7 @@ var pageFiles = []string{"sessions", "session", "discovery", "block", "overview"
 // reachable with a set per page. Parsing happens here, at construction, so a
 // broken template fails at process start and in every test that builds a
 // Handler.
-func parseTemplates() map[string]*stdhtml.Template {
+func parseTemplates(fm stdhtml.FuncMap) map[string]*stdhtml.Template {
 	shared := globFiles("templates/partials/*.html")
 	layout := readFile("templates/layout.html")
 
@@ -209,7 +342,7 @@ func parseTemplates() map[string]*stdhtml.Template {
 		for _, s := range shared {
 			src += s
 		}
-		out[page] = stdhtml.Must(stdhtml.New(page).Funcs(funcs).Parse(src))
+		out[page] = stdhtml.Must(stdhtml.New(page).Funcs(fm).Parse(src))
 	}
 	return out
 }
@@ -217,13 +350,13 @@ func parseTemplates() map[string]*stdhtml.Template {
 // parsePartials builds the one set the partials are rendered from, for the
 // htmx fragment responses. The layout is deliberately absent: a fragment is
 // swapped into an existing page and must not carry a second <html> element.
-func parsePartials() map[string]*stdhtml.Template {
+func parsePartials(fm stdhtml.FuncMap) map[string]*stdhtml.Template {
 	var src string
 	for _, s := range globFiles("templates/partials/*.html") {
 		src += s
 	}
 	return map[string]*stdhtml.Template{
-		"fragments": stdhtml.Must(stdhtml.New("fragments").Funcs(funcs).Parse(src)),
+		"fragments": stdhtml.Must(stdhtml.New("fragments").Funcs(fm).Parse(src)),
 	}
 }
 
@@ -306,7 +439,7 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, code int, msg str
 	body := `<p class="error">` + stdhtml.HTMLEscapeString(msg) + `</p>`
 	if !fragmentsRequested(r) {
 		body = `<!doctype html><meta charset="utf-8"><title>Arbiter</title>` +
-			`<link rel="stylesheet" href="/admin/ui/static/app.css"><body class="fail"><h1>` +
+			`<link rel="stylesheet" href="` + h.basePath + `/admin/ui/static/app.css"><body class="fail"><h1>` +
 			fmt.Sprint(code) + `</h1>` + body + `</body>`
 	}
 	if _, err := w.Write([]byte(body)); err != nil {
@@ -350,7 +483,12 @@ type viewBase struct {
 	Version             string
 	StoreDisabled       bool
 	StoreDisabledReason string
-	Now                 time.Time
+	// Rejected is the last failed config load, if any (#107).
+	Rejected *RejectedConfig
+	// ShellGen is the shell-state generation this page was rendered at;
+	// shell.js polls from it (#113).
+	ShellGen uint64
+	Now      time.Time
 }
 
 // navItem is one entry in the header navigation.
@@ -361,17 +499,23 @@ type viewBase struct {
 // placeholder-but-intentional value the accepted mockups carry, not a live
 // query: see design/REDESIGN.md §8 item 5.
 type navItem struct {
+	// Key names the stat for scripts that refresh it (data-nav-stat).
+	Key    string
 	Name   string
 	Href   string
 	Stat   string
 	Unit   string
 	ErrVal bool
+	// StatHref, when set, makes the stat value (and the nav label) link to a
+	// view of exactly what it counts rather than to the plain destination.
+	StatHref string
 }
 
 // base builds the common view state for a page.
 //
 // Three nav items — Overview, Sessions, Discovery — matching the accepted
-// shell mockups (transcript-D-merged.html, f3-overview-styled.html). Sessions
+// shell mockups (transcript-D-merged.html, f3-overview-styled.html), plus
+// Models, added after the mockups. Sessions
 // already covers what used to be a separate Requests page (#52).
 //
 // All three stats are real queries: Sessions' active count, Overview's 24h
@@ -379,6 +523,10 @@ type navItem struct {
 // absent" rule for the other two — the mockup's "$18/24h"/"2 gaps" were
 // placeholders that are no longer needed once every stat has a query.
 func (h *Handler) base(ctx context.Context, active string) viewBase {
+	// Read the generation before the state it covers: a change landing in
+	// between then shows as a newer generation on the next poll, never as
+	// a stale page that claims to be current.
+	gen := h.shellGen.Load()
 	sessionsStat := "—"
 	if h.reader != nil {
 		n, err := h.reader.ActiveSessionCount(ctx)
@@ -392,23 +540,31 @@ func (h *Handler) base(ctx context.Context, active string) viewBase {
 	if cost, ok := h.overviewCostFor24h(ctx); ok {
 		overviewStat, overviewUnit = cost, "/24h"
 	}
+	endpointsStat := "—"
+	if n, ok := h.endpointsCallsFor24h(ctx); ok {
+		endpointsStat = n
+	}
 	discoveryStat, discoveryErrVal := "—", false
-	if h.reader != nil {
-		n, err := h.reader.UnseenDiscoveryCount(ctx, discoveryDefaultMinSessions)
-		if err != nil {
-			h.logger.LogError(ctx, "warn", err, map[string]interface{}{"phase": "admin_ui_nav_discovery_unseen"})
-		} else {
-			discoveryStat = strconv.FormatInt(n, 10)
-			discoveryErrVal = n > 0
-		}
+	if n, ok := h.discoveryCount(ctx); ok {
+		discoveryStat = strconv.FormatInt(n, 10)
+		discoveryErrVal = n > 0
 	}
 	return viewBase{
 		Nav: []navItem{
-			{Name: "Overview", Href: "/admin/ui/overview", Stat: overviewStat, Unit: overviewUnit},
-			{Name: "Sessions", Href: "/admin/ui/sessions", Stat: sessionsStat, Unit: "active"},
-			{Name: "Discovery", Href: "/admin/ui/content/repeated", Stat: discoveryStat, Unit: "new", ErrVal: discoveryErrVal},
+			{Name: "Overview", Key: "overview", Href: "/admin/ui/overview", Stat: overviewStat, Unit: overviewUnit},
+			{Name: "Sessions", Key: "sessions", Href: "/admin/ui/sessions", Stat: sessionsStat, Unit: "active"},
+			{Name: "Discovery", Key: "discovery", Href: "/admin/ui/content/repeated", Stat: discoveryStat, Unit: "new", ErrVal: discoveryErrVal,
+				StatHref: "/admin/ui/content/repeated?unseen=1"},
+			// Models reads the config, not the store, so its stat is always
+			// available: how many models the providers declare.
+			{Name: "Models", Key: "models", Href: "/admin/ui/models", Stat: strconv.Itoa(configuredModelCount(h.cfg.Load())), Unit: "declared"},
+			// Endpoints (#127): the one-shot calls (embeddings, rerank), which
+			// have no session lane. Its stat is their count over the last day.
+			{Name: "Endpoints", Key: "endpoints", Href: "/admin/ui/endpoints", Stat: endpointsStat, Unit: "/24h"},
 		},
 		Active:        active,
+		Rejected:      h.rejected.Load(),
+		ShellGen:      gen,
 		AssetVersion:  h.assetVersion,
 		Version:       h.version,
 		Now:           time.Now().UTC(),

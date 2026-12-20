@@ -18,6 +18,14 @@
 # itself be another alias; resolution is depth-limited and a cycle is
 # rejected at config load.
 #
+# Model variant suffixes (OpenRouter's `:free`, `:nitro`, `:exacto`, ...,
+# stackable): declare the BASE model under the provider, and any `model:`
+# naming it with suffixes appended is accepted and sent upstream unchanged
+# (see `cheap-free` below). Suffixes apply to MODELS only — a client asking for
+# `auto:free` or `cheap-claude:exacto` gets a 400, since dropping `:free`
+# could send it to a paid model. Want a variant behind an alias? Declare it
+# as its own pinned alias, as below. See docs/routing.md#model-variant-suffixes.
+#
 # Load this file directly to see it work:
 #   go run ./cmd/arbiter --config docs/examples/router-alias-shapes.yaml
 
@@ -33,6 +41,11 @@ providers:
     type: "ollama"
     endpoint: "http://localhost:11434/v1"
     models: ["llama2"]
+  openrouter:
+    type: "openai"
+    endpoint: "https://openrouter.ai/api/v1"
+    key: "${OPENROUTER_API_KEY}"
+    models: ["meta-llama/llama-3.3-70b-instruct"]   # the base model only
 
 aliases:
   auto:                               # force: full auto — classify + rules, nothing locked in
@@ -46,6 +59,11 @@ aliases:
     type: "pinned"
     provider: "claude"
     model: "claude-3-haiku-20250307"
+
+  cheap-free:                         # pinned to a variant: base model + `:free` suffix
+    type: "pinned"
+    provider: "openrouter"
+    model: "meta-llama/llama-3.3-70b-instruct:free"
 
   free-search:                        # group: ordered candidates + fallback chain
     type: "group"

@@ -3,6 +3,7 @@ package router
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 
 	arbitererrors "github.com/cnf/arbiter/pkg/errors"
@@ -17,7 +18,7 @@ type PolicyCondition struct {
 	Domain       string
 	Difficulty   string
 	Capabilities []string // every entry must appear in signals.RequiredCapabilities
-	CostClass    string
+	Workload     string   // one of types.KnownWorkloads (or types.UnmatchedValue)
 
 	// Tags matches signals.Tags as a SUBSET requirement, exactly like
 	// Capabilities: every listed tag must be present. An unset Tags is a
@@ -29,7 +30,7 @@ type PolicyCondition struct {
 	Tags []string
 
 	// RequestKind matches types.Signals.RequestKind exactly ("title", later
-	// "subagent"). Unlike Domain/Difficulty/CostClass this is not a contested
+	// "subagent"). Unlike Domain/Difficulty/Workload this is not a contested
 	// routing axis — it carries no confidence and no force-alias can
 	// override it — but it is still a legitimate thing to route ON: a
 	// title-generation call is who's asking, not what the request is about,
@@ -61,6 +62,32 @@ type PolicyCondition struct {
 	// ACCEPTS — and folding them together would silently change what every
 	// existing `when: {capabilities: ...}` rule means.
 	RequiresInputModalities []string
+
+	// QuotaUsedBelow guards the rule's TARGET provider against its
+	// subscription quota windows (#90 phase 3): key is a window name ("5h",
+	// "7d"), value a used fraction (0..1) that must be strictly BELOW the
+	// threshold for the rule to apply. Like RequiresInputModalities it is a
+	// target guard evaluated after the target resolves, so a rule over
+	// threshold is skipped and matching continues to the next rule.
+	//
+	// Only positive evidence skips: a reading OVER the threshold. An unknown
+	// reading (nothing observed yet, or a window that has already reset) lets
+	// the rule apply — skipping on unknown would stop the very traffic that
+	// refreshes the reading, locking the provider out of routing for good.
+	// Every skip is bounded: the reading that caused it expires at its
+	// window's reset, so nothing can be locked out past the window it was
+	// measured in. A request that then really is over gets a 429, which the
+	// cooldown store records (also timed).
+	QuotaUsedBelow map[string]float64
+}
+
+// QuotaLookup answers how much of a subscription window the provider's traffic
+// has used (#90 phase 3). ok=false means no evidence: no reading, or a window
+// that has already reset (so the new window is empty). A caller deciding
+// whether to route on this must read !ok as "no reason to block", never as
+// "full".
+type QuotaLookup interface {
+	WindowUtilization(provider, window string) (utilization float64, ok bool)
 }
 
 // Matches reports whether signals satisfy this condition.
@@ -71,7 +98,7 @@ func (c PolicyCondition) Matches(sig types.Signals) bool {
 	if c.Difficulty != "" && c.Difficulty != sig.Difficulty {
 		return false
 	}
-	if c.CostClass != "" && c.CostClass != sig.CostClass {
+	if c.Workload != "" && c.Workload != sig.Workload {
 		return false
 	}
 	if c.RequestKind != "" && c.RequestKind != sig.RequestKind {
@@ -127,8 +154,8 @@ func (c PolicyCondition) String() string {
 	if len(c.Tags) > 0 {
 		parts = append(parts, fmt.Sprintf("tags=%v", c.Tags))
 	}
-	if c.CostClass != "" {
-		parts = append(parts, fmt.Sprintf("cost_class=%q", c.CostClass))
+	if c.Workload != "" {
+		parts = append(parts, fmt.Sprintf("workload=%q", c.Workload))
 	}
 	if c.RequestKind != "" {
 		parts = append(parts, fmt.Sprintf("request_kind=%q", c.RequestKind))
@@ -138,6 +165,18 @@ func (c PolicyCondition) String() string {
 	}
 	if len(c.RequiresInputModalities) > 0 {
 		parts = append(parts, fmt.Sprintf("requires_input_modalities=%v", c.RequiresInputModalities))
+	}
+	if len(c.QuotaUsedBelow) > 0 {
+		// Sorted so the description is stable between renders (a map's order
+		// is random) and matches the recorded rationale.
+		windows := make([]string, 0, len(c.QuotaUsedBelow))
+		for w := range c.QuotaUsedBelow {
+			windows = append(windows, w)
+		}
+		sort.Strings(windows)
+		for _, w := range windows {
+			parts = append(parts, fmt.Sprintf("quota:%s<%.2g", w, c.QuotaUsedBelow[w]))
+		}
 	}
 	if len(parts) == 0 {
 		return "match all"
@@ -217,20 +256,28 @@ type PolicyRouter struct {
 	// assumed to pass — an unverifiable claim must not route a request to a
 	// model that may reject it.
 	catalog CostLatencyLookup
+
+	// quota answers how full a provider's subscription windows are (#90 phase
+	// 3), for rules guarding on `quota_used_below`. nil when no quota source
+	// is configured: a guards rule cannot be verified then, and is skipped
+	// rather than assumed to pass, same as a missing catalog row above.
+	quota QuotaLookup
 }
 
 // NewPolicyRouter creates a signals-driven router. resolver may be nil when
 // the config declares no aliases, in which case rules must use the literal
 // provider/model form. catalog may be nil when no cost/latency catalog is
 // configured; it is only consulted by rules that set
-// RequiresInputModalities.
-func NewPolicyRouter(name string, rules []PolicyRule, providerConfig map[string]types.ProviderConfig, resolver *AliasResolver, catalog CostLatencyLookup) *PolicyRouter {
+// RequiresInputModalities. quota may be nil when no quota source is
+// configured; it is only consulted by rules that set QuotaUsedBelow.
+func NewPolicyRouter(name string, rules []PolicyRule, providerConfig map[string]types.ProviderConfig, resolver *AliasResolver, catalog CostLatencyLookup, quota QuotaLookup) *PolicyRouter {
 	return &PolicyRouter{
 		name:           name,
 		rules:          rules,
 		providerConfig: providerConfig,
 		resolver:       resolver,
 		catalog:        catalog,
+		quota:          quota,
 	}
 }
 
@@ -277,11 +324,24 @@ func (pr *PolicyRouter) Route(ctx context.Context, req *types.NormalizedRequest,
 		if unmet := pr.unmetModalities(rule.When, route); len(unmet) > 0 {
 			continue
 		}
+		// Same for what the target IS (#127): an embeddings request skips a
+		// rule naming a chat model, and a chat request one naming a model
+		// that only embeds — a rule matching on tags alone could otherwise
+		// send either to the wrong endpoint.
+		if types.WrongModeTarget(route.Config, route.Model, signals.RequestKind) != "" {
+			continue
+		}
 		// Same for size (#91): a target whose context window cannot take this
 		// request, or cannot back the window the client's alias promises, is
 		// skipped so the next rule can name a bigger model.
 		if why := pr.windowMiss(req, route); why != "" {
 			sizeMisses = append(sizeMisses, fmt.Sprintf("rule %d (%s) -> %s/%s: %s", i, rule.When, route.Provider, route.Model, why))
+			continue
+		}
+		// And for quota (#90 phase 3): a target provider whose subscription
+		// window is at or over the rule's threshold — or whose reading is
+		// unknown — is skipped, so the rule after it takes the traffic.
+		if pr.quotaMiss(rule.When, route) {
 			continue
 		}
 
@@ -353,6 +413,28 @@ func (pr *PolicyRouter) unmetModalities(when PolicyCondition, route types.Route)
 	return unmet
 }
 
+// quotaMiss reports whether route's provider fails the rule's quota guard: a
+// window whose reading is at or over its threshold. Only positive evidence
+// skips — an unknown reading (no reading, or a window that has already reset)
+// lets the rule apply, because skipping on unknown stops the traffic that is
+// the only way the reading ever gets refreshed.
+//
+// Strictly below is the bar: `quota_used_below: {"5h": 0.9}` applies at 0.899
+// and stops at 0.9, so the number an operator reads in the config is the
+// number the window stops at.
+func (pr *PolicyRouter) quotaMiss(when PolicyCondition, route types.Route) bool {
+	if len(when.QuotaUsedBelow) == 0 || pr.quota == nil {
+		return false
+	}
+	for window, threshold := range when.QuotaUsedBelow {
+		used, ok := pr.quota.WindowUtilization(route.Provider, window)
+		if ok && used >= threshold {
+			return true
+		}
+	}
+	return false
+}
+
 // windowMiss says why route's model cannot take req, or "" when it can. See
 // types.WindowFit for how an unstated window is treated.
 func (pr *PolicyRouter) windowMiss(req *types.NormalizedRequest, route types.Route) string {
@@ -378,6 +460,9 @@ func (pr *PolicyRouter) routeFor(rule PolicyRule, req *types.NormalizedRequest, 
 		return types.Route{}, fmt.Errorf("rule matched but provider %q is not configured", rule.Provider)
 	}
 
+	// An embeddings request defaults to the provider's first embedding
+	// model; everything else to its first chat model (#127).
+	models := cfg.ModelsFor(signals.RequestKind)
 	model := rule.Model
 	if model == "" {
 		model = req.Model
@@ -387,12 +472,12 @@ func (pr *PolicyRouter) routeFor(rule PolicyRule, req *types.NormalizedRequest, 
 		// provider declares. Forwarding it verbatim would send an undeclared
 		// model upstream, so drop it and fall through to the provider default
 		// below, same as an empty model.
-		if model != "" && len(cfg.Models) > 0 && !containsModel(cfg.Models, model) {
+		if model != "" && len(models) > 0 && !containsModel(models, model) {
 			model = ""
 		}
 	}
-	if model == "" && len(cfg.Models) > 0 {
-		model = cfg.Models[0]
+	if model == "" && len(models) > 0 {
+		model = models[0]
 	}
 
 	return types.Route{
@@ -400,6 +485,7 @@ func (pr *PolicyRouter) routeFor(rule PolicyRule, req *types.NormalizedRequest, 
 		Model:     model,
 		Config:    cfg,
 		Rationale: fmt.Sprintf("policy router %q: %s -> provider %q", pr.name, rule.When, rule.Provider),
+		Source:    "rule",
 	}, nil
 }
 
@@ -422,8 +508,10 @@ func (pr *PolicyRouter) routeViaAlias(rule PolicyRule, req *types.NormalizedRequ
 	if !ok {
 		return types.Route{}, fmt.Errorf("alias %q resolved to provider %q, which is not configured", rule.Target, provider)
 	}
-	if model == "" && len(cfg.Models) > 0 {
-		model = cfg.Models[0]
+	if model == "" {
+		if models := cfg.ModelsFor(signals.RequestKind); len(models) > 0 {
+			model = models[0]
+		}
 	}
 
 	route := types.Route{
@@ -431,6 +519,7 @@ func (pr *PolicyRouter) routeViaAlias(rule PolicyRule, req *types.NormalizedRequ
 		Model:     model,
 		Config:    cfg,
 		Rationale: fmt.Sprintf("policy router %q: %s -> alias %q -> %s/%s", pr.name, rule.When, rule.Target, provider, model),
+		Source:    "rule",
 	}
 	route.Fallbacks = pr.resolver.GroupFallbacks(rule.Target, AliasMember{Provider: provider, Model: model})
 	return route, nil
@@ -439,5 +528,5 @@ func (pr *PolicyRouter) routeViaAlias(rule PolicyRule, req *types.NormalizedRequ
 // signalsDescription renders the signal axes routing matches on, for log
 // lines and error messages.
 func signalsDescription(sig types.Signals) string {
-	return fmt.Sprintf("domain=%q difficulty=%q capabilities=%v cost_class=%q effort=%q", sig.Domain, sig.Difficulty, sig.RequiredCapabilities, sig.CostClass, sig.ClientEffort)
+	return fmt.Sprintf("domain=%q difficulty=%q capabilities=%v workload=%q effort=%q", sig.Domain, sig.Difficulty, sig.RequiredCapabilities, sig.Workload, sig.ClientEffort)
 }

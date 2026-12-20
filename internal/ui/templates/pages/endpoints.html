@@ -1,0 +1,9 @@
+{{/* endpoints.html — the Endpoints page: the one-shot endpoints
+(/v1/embeddings, /v1/rerank) seen from the store. The markup lives in
+partials/endpointsBody.html's "endpoints-body" so the full page and the htmx
+fragment render from the same block (see models.html). */}}
+{{define "content"}}
+<div class="main endpoints">
+  {{template "endpoints-body" .}}
+</div>
+{{end}}

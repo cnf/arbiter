@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -83,6 +84,29 @@ func TestFetchCLIProxyAPIRejectsBadKey(t *testing.T) {
 	}
 }
 
+// A reachable CPA that reports no signals (e.g. restarted and nothing has
+// re-seeded its in-memory snapshot) still shows the provider as tracked, so a
+// configured-but-idle source is not indistinguishable from no source at all.
+func TestTrackerEmitsPlaceholderWithoutSignals(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"files":[{"name":"claude-main.json","provider":"claude","quota":{"signals":{}}}]}`))
+	}))
+	defer srv.Close()
+
+	tr := NewTracker(nil)
+	defer tr.Stop()
+	tr.Configure([]Source{{Provider: "claude", URL: srv.URL, ManagementKey: "k", PollEvery: time.Hour}})
+
+	waitFor(t, func() bool { return len(tr.Snapshots()) == 1 })
+	s := tr.Snapshots()[0]
+	if s.Provider != "claude" || s.Upstream != "claude" || s.Credential != "" {
+		t.Errorf("placeholder snapshot = %+v, want provider claude with no credential", s)
+	}
+	if len(s.Windows) != 0 || s.Err != "" {
+		t.Errorf("placeholder should carry no windows and no error: %+v", s)
+	}
+}
+
 // The tracker polls at once on Configure, keeps the last good values (marked)
 // when a poll fails, and drops a provider that is no longer configured.
 func TestTrackerPollsKeepsLastGoodAndReconfigures(t *testing.T) {
@@ -123,6 +147,95 @@ func TestWindowExpired(t *testing.T) {
 	}
 	if (Window{}).Expired(reset) {
 		t.Error("a window with no reset time never expires")
+	}
+}
+
+// The sample recorder (#133) is told each successful poll's snapshots, with
+// PolledAt filled, and is NOT told a failed poll (there is nothing new to
+// record, and the kept values are the previous ones, already sampled).
+func TestTrackerRecordsSuccessfulPollsOnly(t *testing.T) {
+	srv := fakeCPA(t, "k", nil)
+	defer srv.Close()
+
+	var mu sync.Mutex
+	var got [][]Snapshot
+	tr := NewTracker(nil)
+	defer tr.Stop()
+	tr.SetSampleRecorder(func(snaps []Snapshot) {
+		mu.Lock()
+		defer mu.Unlock()
+		got = append(got, snaps)
+	})
+	tr.Configure([]Source{{Provider: "claude", URL: srv.URL, ManagementKey: "k", PollEvery: time.Hour}})
+	waitFor(t, func() bool { mu.Lock(); defer mu.Unlock(); return len(got) == 1 })
+
+	mu.Lock()
+	first := got[0]
+	mu.Unlock()
+	if len(first) != 1 || first[0].Provider != "claude" || len(first[0].Windows) != 2 {
+		t.Fatalf("recorder got %+v, want the one claude snapshot with two windows", first)
+	}
+	if first[0].PolledAt.IsZero() {
+		t.Error("recorded snapshot has no PolledAt")
+	}
+
+	// A failing poll must not record: the kept snapshots are the last good
+	// ones, which were already recorded when they arrived.
+	tr.Configure([]Source{{Provider: "claude", URL: srv.URL, ManagementKey: "wrong", PollEvery: time.Hour}})
+	waitFor(t, func() bool { s := tr.Snapshots(); return len(s) == 1 && s[0].Err != "" })
+	mu.Lock()
+	n := len(got)
+	mu.Unlock()
+	if n != 1 {
+		t.Errorf("recorder called %d times, want 1 (a failed poll records nothing)", n)
+	}
+}
+
+// #90 phase 3: WindowUtilization is what a policy rule's quota guard reads.
+// The fullest credential is the binding one; no reading or a window past its
+// reset is ok=false ("no evidence", which routing must read as no reason to
+// block). An aged reading still counts — only traffic moves utilisation, and
+// traffic refreshes ObservedAt.
+func TestTrackerWindowUtilization(t *testing.T) {
+	now := time.Now()
+	fresh, stale := now.Add(-time.Minute), now.Add(-2*time.Hour)
+	tr := NewTracker(nil)
+	tr.snapshots = map[string][]Snapshot{
+		"claude": {
+			{Provider: "claude", Credential: "a", ObservedAt: fresh,
+				Windows: []Window{{Name: "5h", Utilization: 0.40, ResetAt: now.Add(time.Hour)}}},
+			// The fuller credential is the one that binds.
+			{Provider: "claude", Credential: "b", ObservedAt: fresh,
+				Windows: []Window{{Name: "5h", Utilization: 0.70, ResetAt: now.Add(time.Hour)}}},
+			// An aged reading still counts: utilisation only moves when a
+			// request goes through the credential, which refreshes ObservedAt.
+			// So this is the last word on the window, and the fullest one.
+			{Provider: "claude", Credential: "c", ObservedAt: stale,
+				Windows: []Window{{Name: "5h", Utilization: 0.99, ResetAt: now.Add(time.Hour)}}},
+			// A window that has already reset describes a period that is over.
+			{Provider: "claude", Credential: "d", ObservedAt: fresh,
+				Windows: []Window{{Name: "7d", Utilization: 0.95, ResetAt: now.Add(-time.Minute)}}},
+		},
+		"openrouter": {
+			// Metered credit is not a subscription window.
+			{Provider: "openrouter", Credential: "k", Metered: true, ObservedAt: fresh,
+				Windows: []Window{{Name: "5h", Utilization: 0.99}}},
+		},
+	}
+	if u, ok := tr.WindowUtilization("claude", "5h"); !ok || u != 0.99 {
+		t.Errorf("claude 5h = (%v, %v), want (0.99, true): the fullest credential, aged or not", u, ok)
+	}
+	if _, ok := tr.WindowUtilization("claude", "7d"); ok {
+		t.Error("a window past its reset must read as unknown")
+	}
+	if _, ok := tr.WindowUtilization("claude", "1d"); ok {
+		t.Error("a window nobody reports must read as unknown")
+	}
+	if _, ok := tr.WindowUtilization("openrouter", "5h"); ok {
+		t.Error("metered credit must not answer as a subscription window")
+	}
+	if _, ok := tr.WindowUtilization("nobody", "5h"); ok {
+		t.Error("an unknown provider must read as unknown")
 	}
 }
 

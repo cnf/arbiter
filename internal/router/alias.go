@@ -220,7 +220,11 @@ func (r *AliasResolver) GroupFallbacks(name string, selected AliasMember) []type
 		if !ok {
 			continue // nested alias or unconfigured; resolved elsewhere
 		}
-		routes = append(routes, types.Route{Provider: m.Provider, Model: m.Model, Config: cfg})
+		// Tried only after the selected member failed, so it is a fallback.
+		// Without a rationale, a row served here recorded an empty reason.
+		routes = append(routes, types.Route{Provider: m.Provider, Model: m.Model, Config: cfg,
+			Rationale: fmt.Sprintf("group alias %q member, after the selected member failed", name),
+			Source:    "fallback"})
 	}
 	return routes
 }

@@ -2,7 +2,7 @@
 #
 # Classifiers declare whatever strings an operator wants (python, french,
 # user_is_angry) and a rule matches them by set membership. Like
-# `capabilities` (and unlike domain/difficulty/cost_class), tags are
+# `capabilities` (and unlike domain/difficulty/workload), tags are
 # ADDITIVE: several classifiers may each contribute tags and the results
 # union; there is no confidence contest and no `unmatched` sentinel. A tag
 # rule requires EVERY listed tag to be present (a subset requirement), and an

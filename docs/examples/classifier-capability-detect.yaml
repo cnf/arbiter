@@ -2,8 +2,16 @@
 # request's SHAPE rather than guessing from its words.
 #
 #   detect:               tool_use | attachment | long_context
+#                         (not vision: that is a keyword guess with no
+#                         structural test — `attachment` is its proven form —
+#                         so `detect: [vision]` is rejected at load)
 #   long_context_tokens:  required when long_context is detected — without a
-#                         threshold it could never fire.
+#                         threshold it could never fire. It is compared with
+#                         the request's ESTIMATED size: characters ÷ 4 on a
+#                         conversation's first turn; from the second turn, the
+#                         input size the upstream reported for the previous
+#                         turn plus characters ÷ 4 of what was added since
+#                         (the same estimate context-window routing uses).
 #
 # These are facts about the request, not inferences from its text: whether a
 # request carries an attachment is countable, whereas the keyword detector

@@ -154,7 +154,7 @@ func TestRecordPersistsFullEvent(t *testing.T) {
 		RoutingRationale: "policy rule matched domain=code_generation",
 		Domain:           "code_generation",
 		Difficulty:       "easy",
-		CostClass:        "budget",
+		Workload:         "agentic",
 		Confidence:       0.82,
 		Usage:            types.Usage{InputTokens: 1200, OutputTokens: 340, CacheRead: 100, CostUSD: 0.000725},
 		LatencyMs:        910,
@@ -162,6 +162,7 @@ func TestRecordPersistsFullEvent(t *testing.T) {
 		Stream:           true,
 		ToolCalls:        []string{"read_file", "grep"},
 		ConfigEpoch:      "abc123def456",
+		StopReason:       "max_tokens",
 	})
 
 	if err := w.Close(); err != nil {
@@ -184,6 +185,9 @@ func TestRecordPersistsFullEvent(t *testing.T) {
 	}
 	if got.ConfigEpoch != "abc123def456" {
 		t.Errorf("config_epoch = %q, want abc123def456", got.ConfigEpoch)
+	}
+	if got.StopReason != "max_tokens" {
+		t.Errorf("stop_reason = %q, want max_tokens", got.StopReason)
 	}
 }
 

@@ -14,25 +14,44 @@ server-side, so nothing is lost and the browser can reveal it without a round
 trip (transcript.js moves the full text into the content modal). */}}
 {{define "transcript-inspector"}}
 <div class="inspector" data-id="{{.ID}}" hidden>
+  {{/* Two columns: the title line with the time/cost line directly under
+  it on the left, the identifier stack on the right. Keeping them apart is
+  what stops the taller id stack from pushing the time line down. */}}
+  <div class="f-head-wrap">
+  <div class="f-main">
   <div class="f-head">
-    <h2>{{if .Seq}}#{{.Seq}} — {{end}}request {{.ID}}</h2>
-    <span class="chip">{{.Provider}}/{{.Model}}</span>
-    {{if ge .StatusCode 400}}<span class="chip err">HTTP {{.StatusCode}}</span>{{end}}
-    {{if eq .Kind "client"}}{{if .RequestKind}}<span class="chip kind">{{.RequestKind}}</span>{{end}}
-    {{else}}<span class="chip kind">{{.Kind}}</span>{{end}}
+    <h2>{{if .Seq}}#{{.Seq}}{{else}}request{{end}}</h2>
+    {{/* The model that answered: the upstream-reported one when it names a
+    different model than was asked for (see sameModel), in amber; the
+    served provider/model otherwise. What was requested is in the routing
+    card below, so the header does not repeat it. */}}
+    {{if .Inspector.Route.Actual}}<span class="chip actual" title="model the upstream reported answering with; Arbiter asked for {{.Inspector.Route.Served}}">{{.Inspector.Route.Actual}}</span>
+    {{else}}<span class="chip">{{.Provider}}/{{.Model}}</span>{{end}}
+    {{if eq .StatusCode 499}}<span class="chip cancel">{{outcome .StatusCode .Error .ErrorOrigin}}</span>
+    {{else if ge .StatusCode 400}}<span class="chip err">HTTP {{.StatusCode}}{{with outcome .StatusCode .Error .ErrorOrigin}} · {{.}}{{end}}</span>{{end}}
+    {{if eq .Kind "client"}}{{if .RequestKind}}<span class="chip kind k-{{.RequestKind}}">{{.RequestKind}}</span>{{end}}
+    {{else}}<span class="chip kind k-{{.Kind}}">{{.Kind}}</span>{{end}}
     {{if .Inspector.SystemPrompt.Present}}
     <button class="preamble-btn{{if .Inspector.SystemPrompt.Guardrailed}} touched{{end}}" type="button"
-            data-preamble-trigger
+            data-preamble-trigger{{with .Inspector.SystemPrompt.Hash}} data-hash="{{.}}"{{end}}
             title="{{if .Inspector.SystemPrompt.Guardrailed}}a pre-guardrail rewrote this before it went upstream{{else}}sent unmodified{{end}}">
       <span class="touched-dot"></span>preamble
     </button>
     {{end}}
-    {{/* Config epoch is context, not a headline: a dim mention pushed to the
-    right of the header line keeps it available without the prominence it had
-    as its own meta-grid tile. */}}
-    <span class="f-epoch" title="the resolved config that served this request">{{if .ConfigEpoch}}{{.ConfigEpoch}}{{else}}no epoch{{end}}</span>
+    {{if eq .Kind "client"}}<button class="preamble-btn" type="button" data-json-trigger hx-get="{{base}}/admin/ui/requests/{{.ID}}/json" hx-target="#json-dock" title="the request and reply as JSON, rebuilt from what was stored, docked beside this inspector">JSON</button>{{end}}
+    {{if eq .Kind "client"}}<a class="tryit-link" href="{{base}}/admin/ui/config?from={{.ID}}#tryit" title="trace this request against the current config, without sending it">try in dry run</a>{{end}}
   </div>
-  <div class="f-sub"><span title="{{ts .Ts}}">{{clock .Ts}} UTC</span> · trace <span title="{{.TraceID}}">{{trace8 .TraceID}}</span> · {{usd .CostUSD}} · {{dur .LatencyMs}}</div>
+  <div class="f-sub"><span title="{{ts .Ts}}">{{clock .Ts}} UTC</span> · {{if eq .Billing "subscription"}}{{vusd .CostUSD}}{{else}}{{usd .CostUSD}}{{end}} · {{dur .LatencyMs}}</div>
+  </div>
+  {{/* Identifiers are lookup handles, not something read at a glance:
+  config epoch, request id and trace id stack dim at the right of the
+  header so they stay copyable without pulling the eye. */}}
+  <div class="f-ids">
+    <span class="f-epoch" title="the resolved config that served this request">{{if .ConfigEpoch}}{{.ConfigEpoch}}{{else}}no epoch{{end}}</span>
+    <span title="request id">request {{.ID}}</span>
+    <span title="{{.TraceID}}">trace {{trace8 .TraceID}}</span>
+  </div>
+  </div>
 
   {{if .Inspector.ParentSeq}}
   <div class="f-section">
@@ -40,7 +59,7 @@ trip (transcript.js moves the full text into the content modal). */}}
   </div>
   {{end}}
 
-  {{if .Error}}<div class="error-block"><b>request-level error</b><br>{{.Error}}</div>{{end}}
+  {{if .Error}}<div class="error-block{{if eq .StatusCode 499}} cancel{{end}}"><b>{{or (outcome .StatusCode .Error .ErrorOrigin) "request-level error"}}</b><br>{{.Error}}</div>{{end}}
 
   {{/* ShowSignals and Signals are both derived once in buildTurn (see
   signalStateFor) rather than re-derived here from the row's fields. */}}
@@ -52,7 +71,7 @@ trip (transcript.js moves the full text into the content modal). */}}
         {{if .Inspector.Signals.HasValues}}
           {{if .Domain}}<span class="axis">domain={{.Domain}}</span>{{end}}
           {{if .Difficulty}}<span class="axis">difficulty={{.Difficulty}}</span>{{end}}
-          {{if .CostClass}}<span class="axis">cost_class={{.CostClass}}</span>{{end}}
+          {{if .Workload}}<span class="axis">workload={{.Workload}}</span>{{end}}
           {{if .RequiredCapabilities}}<span class="axis">capabilities={{range $i, $cap := .RequiredCapabilities}}{{if $i}}, {{end}}{{$cap}}{{end}}</span>{{end}}
           {{if .Tags}}<span class="axis">tags={{range $i, $t := .Tags}}{{if $i}}, {{end}}{{$t}}{{end}}</span>{{end}}
         {{else}}
@@ -63,38 +82,61 @@ trip (transcript.js moves the full text into the content modal). */}}
         is rather than folded into the value list. */}}
         {{if gt .Inspector.Confidence 0.0}}<span class="axis">confidence={{pct .Inspector.Confidence}}</span>{{end}}
       </div>
-      <div class="rationale">{{if .RoutingRationale}}{{.RoutingRationale}}{{else}}(no rationale captured){{end}}</div>
+      {{/* A classifier call's rationale is its verdict, so it stays here; a
+      client turn's rationale is a routing reason and lives in the routing
+      card, not twice. */}}
+      {{if .Inspector.IsClassifier}}<div class="rationale">{{if .RoutingRationale}}{{.RoutingRationale}}{{else}}(no rationale captured){{end}}</div>{{end}}
     </div>
   </div>
   {{end}}
 
-  <div class="f-section">
+  {{/* Routing & model (#112): requested → why → served → reasoning, read
+  top to bottom, with every reason on screen rather than behind a hover. The
+  hops come from buildRouteView; reasoning reads the row's own #88 fields. */}}
+  {{with .Inspector.Route}}
+  <div class="f-section route-section">
     <div class="label">routing &amp; model</div>
-    <div class="meta-grid">
-      <div class="kv"><span class="k">alias requested</span><span class="v">{{if .AliasUsed}}{{.AliasUsed}}{{else}}(literal model){{end}}</span></div>
-      <div class="kv"><span class="k">model served</span><span class="v">{{.Model}}</span></div>
-      <div class="kv"><span class="k">actual model (upstream-reported)</span><span class="v{{if and .ActualModel (ne .ActualModel .Model)}} changed{{end}}">{{if .ActualModel}}{{.ActualModel}}{{else}}same as served{{end}}</span></div>
-      <div class="kv"><span class="k">provider</span><span class="v">{{.Provider}}</span></div>
-      {{/* The client's requested reasoning effort is a request FACT, shown
-      here beside model/provider/alias — never in the classifier-verdict
-      `axes` span above, which is classification output only (#79). It took
-      the slot config epoch vacated in the header. */}}
-      <div class="kv"><span class="k">client effort</span><span class="v">{{if .ClientEffort}}{{.ClientEffort}}{{else}}(not requested){{end}}</span></div>
-      {{if .ClientThinking}}<div class="kv"><span class="k">client thinking</span><span class="v">{{.ClientThinking}}</span></div>{{end}}
-      {{/* What the upstream was actually asked for (#88). Marked as changed
-      only when Arbiter altered it; the note says what and why, so a mapped
-      or dropped reasoning field is never silent. */}}
-      {{if .ReasoningNote}}
-      <div class="kv"><span class="k">sent upstream</span><span class="v changed">effort {{if .SentEffort}}{{.SentEffort}}{{else}}(none){{end}} · thinking {{if .SentThinking}}{{.SentThinking}}{{else}}(none){{end}}</span></div>
-      <div class="kv"><span class="k">reasoning changed</span><span class="v changed">{{.ReasoningNote}}</span></div>
+    <div class="route">
+      {{if not .Internal}}
+      <span class="k">requested</span>
+      <span class="v">{{if .Requested}}{{.Requested}}<span class="sub">alias</span>{{else}}<span class="lit">{{$.Model}}</span><span class="sub">literal model</span>{{end}}</span>
+      {{end}}
+      {{range .Hops}}
+      <div class="hop{{if .Failed}} failed{{end}}"><span class="badge {{.Kind}}">{{.Kind}}</span><span class="why">{{.Text}}{{with .Origin}}<span class="origin"> · pinned {{if .Turn}}on <a class="jump-link" href="{{base}}{{.Href}}" data-jump="{{.ID}}">#{{.Turn}}</a>{{else}}earlier{{end}}{{if .Text}} by <span class="badge {{.Kind}}">{{.Kind}}</span> {{.Text}}{{end}}</span>{{end}}</span></div>
+      {{else}}
+      <div class="hop"><span class="why none">(no routing reason recorded)</span></div>
+      {{end}}
+      <span class="k">served</span>
+      <span class="v">{{.Served}}{{if .Actual}}<span class="sub">upstream reported <span class="changed">{{.Actual}}</span></span>{{end}}</span>
+      {{/* Reasoning is a request fact (#79), never a classifier axis. When
+      Arbiter changed what went upstream (#88) the row shows client → sent,
+      with the note saying what and why inline; otherwise just what the
+      client asked for. No row when the client asked for nothing. */}}
+      {{if $.ReasoningNote}}
+      <div class="sep"></div>
+      <span class="k">reasoning</span>
+      <span class="v">client {{if $.ClientEffort}}effort {{$.ClientEffort}}{{end}}{{if and $.ClientEffort $.ClientThinking}} · {{end}}{{if $.ClientThinking}}thinking {{$.ClientThinking}}{{end}}{{if not (or $.ClientEffort $.ClientThinking)}}(none){{end}} → sent <span class="changed">effort {{if $.SentEffort}}{{$.SentEffort}}{{else}}(none){{end}} · thinking {{if $.SentThinking}}{{$.SentThinking}}{{else}}(none){{end}}</span>{{if $.ReasoningShaped}} <span class="shaped-glyph" aria-label="reasoning changed by a rule">↯</span>{{end}}<span class="note">{{$.ReasoningNote}}</span></span>
+      {{else if or $.ClientEffort $.ClientThinking}}
+      <div class="sep"></div>
+      <span class="k">reasoning</span>
+      <span class="v">{{if $.ClientEffort}}effort {{$.ClientEffort}}{{end}}{{if and $.ClientEffort $.ClientThinking}} · {{end}}{{if $.ClientThinking}}thinking {{$.ClientThinking}}{{end}}<span class="sub">as requested</span></span>
       {{end}}
     </div>
   </div>
+  {{end}}
 
-  {{if and .RoutingRationale (not .Inspector.ShowSignals)}}
-  <div class="f-section">
-    <div class="label">routing rationale</div>
-    <div class="rationale-box">{{.RoutingRationale}}</div>
+  {{/* One request's own SSE reply (#117). A stream never spans requests:
+      the next turn is a new request with a new stream, which is why each
+      turn carries its own client headers. */}}
+  {{with .Inspector.Stream}}
+  <div class="f-section stream-span">
+    <div class="label">{{if .NeverStarted}}stream (never started){{else}}stream — this request is reply only{{end}}</div>
+    <div class="meta-grid">
+      <div class="kv"><span class="k" title="when the request reached Arbiter; includes routing">started</span><span class="v">{{clock .Start}}</span></div>
+      <div class="kv"><span class="k" title="when the stream ended and the row was recorded">ended</span><span class="v">{{clock .End}} ({{dur .DurationMs}})</span></div>
+      {{if .FirstTokenMs}}<div class="kv"><span class="k" title="from sending upstream to the first generated content">first data</span><span class="v">+{{dur .FirstTokenMs}}</span></div>{{end}}
+      <div class="kv"><span class="k">ended by</span><span class="v">{{.EndedBy}}</span></div>
+    </div>
   </div>
   {{end}}
 
@@ -103,9 +145,10 @@ trip (transcript.js moves the full text into the content modal). */}}
     <div class="meta-grid">
       <div class="kv"><span class="k">input</span><span class="v">{{tokens .InputTokens}}</span></div>
       <div class="kv"><span class="k">output</span><span class="v">{{tokens .OutputTokens}}</span></div>
-      <div class="kv"><span class="k">cost</span><span class="v">{{usd .CostUSD}}{{if eq .Billing "subscription"}} <span class="qual" title="served under a subscription: list price, not paid">virtual</span>{{end}}</span></div>
+      <div class="kv"><span class="k">cost</span><span class="v">{{if eq .Billing "subscription"}}<span title="virtual: served under a subscription, list price, not paid">{{vusd .CostUSD}}</span>{{else}}{{usd .CostUSD}}{{end}}</span></div>
       <div class="kv"><span class="k">latency</span><span class="v">{{dur .LatencyMs}}</span></div>
       {{if .TTFTMs}}<div class="kv"><span class="k" title="time to first token: from sending upstream to the first generated content">first token</span><span class="v">{{dur .TTFTMs}}</span></div>{{end}}
+      {{if .StopReason}}<div class="kv"><span class="k" title="upstream stop reason, normalized to Anthropic's vocabulary (end_turn, max_tokens, tool_use, ...)">stop reason</span><span class="v">{{.StopReason}}</span></div>{{end}}
     </div>
   </div>
 
@@ -166,14 +209,14 @@ trip (transcript.js moves the full text into the content modal). */}}
   {{if .Inspector.UserMessages}}
   <div class="f-section">
     <div class="label">{{if .Inspector.IsClassifier}}text classified{{else}}user message{{end}}</div>
-    {{range .Inspector.UserMessages}}{{template "transcript-user-clamped" .Body}}{{end}}
+    {{range .Inspector.UserMessages}}<div data-hash="{{.Hash}}">{{template "transcript-user-clamped" .Body}}</div>{{end}}
   </div>
   {{end}}
 
   {{if .Inspector.Reasoning}}
   <div class="f-section">
     <div class="label">assistant reasoning</div>
-    {{range .Inspector.Reasoning}}{{template "transcript-narration-clamped" .Body}}{{end}}
+    {{range .Inspector.Reasoning}}<div data-hash="{{.Hash}}">{{template "transcript-narration-clamped" .Body}}</div>{{end}}
   </div>
   {{end}}
 
@@ -181,7 +224,7 @@ trip (transcript.js moves the full text into the content modal). */}}
   <div class="f-section">
     <div class="label">tool calls</div>
     {{range .Inspector.Calls}}
-    <div class="call-block">
+    <div class="call-block" data-hash="{{.CallHash}}"{{with .ResultHash}} data-hash-alt="{{.}}"{{end}}>
       <div class="call-head">
         <span class="name">{{if .Call.Name}}{{.Call.Name}}{{else}}tool result{{end}}</span>
         {{if and .Result .Result.IsError}}<span class="err-tag">tool error</span>
@@ -212,7 +255,7 @@ trip (transcript.js moves the full text into the content modal). */}}
     <button class="headers-toggle" type="button" data-headers-toggle>tools offered ({{len .Inspector.ToolDefs}}, {{bytes .Inspector.ToolDefsBytes}})</button>
     <div class="headers-box tooldefs-box">
       {{range .Inspector.ToolDefs}}
-      <div class="tooldef-row">
+      <div class="tooldef-row" data-hash="{{.Hash}}">
         <div class="tooldef-head"><span class="name">{{if .Name}}{{.Name}}{{else}}(unnamed tool){{end}}</span></div>
         {{if .Description}}<div class="tooldef-desc">{{.Description}}</div>{{end}}
         {{if .SchemaJSON}}{{template "transcript-snippet" .SchemaJSON}}{{end}}
@@ -226,8 +269,7 @@ trip (transcript.js moves the full text into the content modal). */}}
   <div class="f-section">
     <button class="headers-toggle" type="button" data-headers-toggle>context usage ({{tokens .TotalTokens}} tokens, {{bytes .TotalBytes}})</button>
     <div class="headers-box ctxuse-box">
-      <div class="ctxuse-bar">{{range .Rows}}<span class="ctxuse-seg ctxuse-{{.Class}}" style="width: {{pctWidth .Share}}" title="{{.Label}} {{pct .Share}}"></span>{{end}}</div>
-      {{range .Rows}}<div class="h-row"><span class="hk"><span class="ctxuse-key ctxuse-{{.Class}}"></span>{{.Label}}</span><span class="ctxuse-num">~{{tokens .Tokens}}</span><span class="ctxuse-num">{{bytes .Bytes}}</span><span class="ctxuse-num">{{pct .Share}}</span></div>{{end}}
+      {{template "ctxuse-rows" .}}
       <div class="f-note">Token split is estimated from byte share of the {{tokens .TotalTokens}} prompt tokens the upstream reported; the whole resent conversation is counted.{{if .Uncaptured}} {{.Uncaptured}} block(s) without a stored body (images, documents) are in the total but not split out.{{end}}</div>
     </div>
   </div>
@@ -242,6 +284,19 @@ trip (transcript.js moves the full text into the content modal). */}}
   </div>
   {{else}}
   <div class="f-section"><span class="f-note">no client headers on this request{{if .Inspector.IsClassifier}} — internal call, not client-initiated{{end}}</span></div>
+  {{end}}
+  {{/* Upstream reply headers (#117): what the provider answered with, for
+      the attempt that decided the outcome. Absent on rows recorded before
+      the capture existed, and on requests no upstream answered. */}}
+  {{if .Inspector.ReplyHeaders}}
+  <div class="f-section">
+    <button class="headers-toggle" type="button" data-headers-toggle>server reply headers ({{len .Inspector.ReplyHeaders}})</button>
+    <div class="headers-box">
+      {{range $k, $v := .Inspector.ReplyHeaders}}<div class="h-row"><span class="hk">{{$k}}</span><span>{{$v}}</span></div>{{end}}
+    </div>
+  </div>
+  {{else if not .Inspector.IsClassifier}}
+  <div class="f-section"><span class="f-note">no server reply headers recorded — no upstream answered, or the request predates reply-header capture</span></div>
   {{end}}
 </div>
 {{end}}

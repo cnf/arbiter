@@ -215,35 +215,35 @@ func TestMergedClassifierZeroConfidenceFillsNoAxis(t *testing.T) {
 // fakeAxisClassifier reports fixed axis values with fixed confidences, so a
 // merge can be tested without an upstream call.
 type fakeAxisClassifier struct {
-	domain, costClass string
-	confidence        float64
-	axisConfidence    map[string]float64
+	domain, workload string
+	confidence       float64
+	axisConfidence   map[string]float64
 }
 
 func (f fakeAxisClassifier) Classify(context.Context, *types.NormalizedRequest) (types.Signals, error) {
 	return types.Signals{
-		Domain: f.domain, CostClass: f.costClass,
+		Domain: f.domain, Workload: f.workload,
 		Confidence: f.confidence, AxisConfidence: f.axisConfidence,
 	}, nil
 }
 
 // The whole point of AxisConfidence: a classifier that fills two axes from one
 // call must be scored on each axis's OWN confidence. Without this, a 0.98
-// domain verdict would also win cost_class at 0.98 and beat a legitimate
-// 0.70 classifier that actually looked at cost_class.
+// domain verdict would also win workload at 0.98 and beat a legitimate
+// 0.70 classifier that actually looked at workload.
 func TestMergedClassifierScoresEachAxisOnItsOwnConfidence(t *testing.T) {
 	// One call, two answers: very sure about domain, much less sure about
-	// cost_class.
+	// workload.
 	multi := fakeAxisClassifier{
-		domain: "code_generation", costClass: "budget",
+		domain: "code_generation", workload: "one-shot",
 		confidence:     0.98, // the highest per-axis value
-		axisConfidence: map[string]float64{AxisDomain: 0.98, AxisCostClass: 0.61},
+		axisConfidence: map[string]float64{AxisDomain: 0.98, AxisWorkload: 0.61},
 	}
-	// A dedicated cost_class classifier, less sure overall but surer than the
-	// multi-axis call's cost_class answer.
-	costOnly := fakeAxisClassifier{costClass: "quality_first", confidence: 0.70}
+	// A dedicated workload classifier, less sure overall but surer than the
+	// multi-axis call's workload answer.
+	workloadOnly := fakeAxisClassifier{workload: "agentic", confidence: 0.70}
 
-	merged := NewMergedClassifier("merged", []Classifier{multi, costOnly})
+	merged := NewMergedClassifier("merged", []Classifier{multi, workloadOnly})
 	sig, err := merged.Classify(context.Background(), req("anything"))
 	if err != nil {
 		t.Fatalf("Classify: %v", err)
@@ -254,13 +254,13 @@ func TestMergedClassifierScoresEachAxisOnItsOwnConfidence(t *testing.T) {
 	}
 	// 0.70 must beat the multi-axis call's 0.61 on that axis — even though the
 	// multi-axis call reports 0.98 overall.
-	if sig.CostClass != "quality_first" {
-		t.Fatalf("CostClass = %q, want quality_first (0.70 must beat 0.61 on that axis, not 0.98)", sig.CostClass)
+	if sig.Workload != "agentic" {
+		t.Fatalf("Workload = %q, want agentic (0.70 must beat 0.61 on that axis, not 0.98)", sig.Workload)
 	}
 	// The deciding scores are carried forward so a reader can see how sure each
 	// axis's winner was.
-	if sig.AxisConfidence[AxisCostClass] != 0.70 {
-		t.Fatalf("AxisConfidence[cost_class] = %v, want the winning 0.70", sig.AxisConfidence[AxisCostClass])
+	if sig.AxisConfidence[AxisWorkload] != 0.70 {
+		t.Fatalf("AxisConfidence[workload] = %v, want the winning 0.70", sig.AxisConfidence[AxisWorkload])
 	}
 }
 
@@ -411,7 +411,7 @@ func TestMergedClassifierUngatedStillRuns(t *testing.T) {
 // silent change to what every existing classifier reports.
 func TestMergedClassifierLeavesAxisConfidenceNilWhenUnused(t *testing.T) {
 	a := fakeAxisClassifier{domain: "chat", confidence: 0.5}
-	b := fakeAxisClassifier{costClass: "budget", confidence: 0.5}
+	b := fakeAxisClassifier{workload: "one-shot", confidence: 0.5}
 
 	merged := NewMergedClassifier("merged", []Classifier{a, b})
 	sig, err := merged.Classify(context.Background(), req("anything"))

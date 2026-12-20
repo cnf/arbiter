@@ -108,3 +108,59 @@ func TestStreamedToolCallIsRecorded(t *testing.T) {
 		t.Errorf("response blocks = %+v, want the text block alongside the tool call", ev.Content.Response)
 	}
 }
+
+func TestStreamedReasoningAndStopReasonAreRecorded(t *testing.T) {
+	u := &sequenceUpstream{events: []*types.NormalizedStreamEvent{
+		{Type: "message_start"},
+		{Type: "content_block_start", BlockIndex: 0, BlockType: "thinking"},
+		{Type: "content_block_delta", BlockIndex: 0, DeltaType: "reasoning_delta", Reasoning: "private "},
+		{Type: "content_block_delta", BlockIndex: 0, DeltaType: "reasoning_delta", Reasoning: "reasoning"},
+		{Type: "content_block_start", BlockIndex: 1, BlockType: "text"},
+		{Type: "content_block_delta", BlockIndex: 1, DeltaType: "text_delta", TextDelta: "visible answer"},
+		{Type: "message_delta", OutputTokens: 8, MessageStopReason: "max_tokens"},
+		{Type: "message_stop"},
+	}}
+	w := &capturingWriter{}
+	p := NewPipeline(
+		nil, streamingNormalizer{model: "m-primary"}, fakeDenormalizer{},
+		nil, &fakeRouter{}, u, testProviders(), nil, nil, nil,
+		fakeLogger{}, time.Minute, nil, w, nil, nil, nil)
+	p.SetCaptureContent(true)
+
+	out, err := p.Execute(context.Background(), []byte("stream please"), "openai", "t1", "")
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	sr, ok := out.(*upstream.StreamResponse)
+	if !ok {
+		t.Fatalf("stream Execute returned %T, want *upstream.StreamResponse", out)
+	}
+	for range sr.EventChan {
+	}
+	ev, ok := waitForEvent(w)
+	if !ok {
+		t.Fatal("streamed request was not recorded")
+	}
+	if ev.Content == nil {
+		t.Fatal("no content captured on the streaming path")
+	}
+
+	var reasoning, answer string
+	for _, block := range ev.Content.Response {
+		switch block.Kind {
+		case "thinking":
+			reasoning = string(block.Body)
+		case "text":
+			answer = string(block.Body)
+		}
+	}
+	if reasoning != "private reasoning" {
+		t.Errorf("captured reasoning = %q, want concatenated reasoning deltas", reasoning)
+	}
+	if answer != "visible answer" {
+		t.Errorf("captured answer = %q, want visible answer alongside reasoning", answer)
+	}
+	if ev.StopReason != "max_tokens" {
+		t.Errorf("StopReason = %q, want max_tokens", ev.StopReason)
+	}
+}

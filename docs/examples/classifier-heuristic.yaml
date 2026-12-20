@@ -6,7 +6,7 @@
 # high-confidence domain match can't starve the difficulty axis.
 #
 # `axis` may be omitted (defaults to "domain", matching older configs). The
-# known axes are domain | difficulty | cost_class | capabilities | tags.
+# known axes are domain | difficulty | workload | capabilities | tags.
 #
 # Load this file directly to see it work:
 #   go run ./cmd/arbiter --config docs/examples/classifier-heuristic.yaml

@@ -197,7 +197,7 @@ func (c *DecisionsClassifier) Classify(ctx context.Context, req *types.Normalize
 
 // fillAxis writes one answered axis onto Signals.
 //
-// A CONTESTED axis (domain/difficulty/cost_class) is scalar: an escape verdict
+// A CONTESTED axis (domain/difficulty/workload) is scalar: an escape verdict
 // arrives here as an empty value and is filled with the reserved sentinel
 // types.UnmatchedValue, so a policy router's `when: {domain: unmatched}` rule
 // can match it explicitly instead of every wildcard rule matching a silently
@@ -233,8 +233,8 @@ func fillAxis(sig *types.Signals, axis, value string) {
 	switch axis {
 	case AxisDifficulty:
 		sig.Difficulty = value
-	case AxisCostClass:
-		sig.CostClass = value
+	case AxisWorkload:
+		sig.Workload = value
 	default:
 		sig.Domain = value
 	}
@@ -609,7 +609,7 @@ func (c *DecisionsClassifier) promptSummary() string {
 }
 
 // verdictSummary renders every answered axis with its probability, e.g.
-// `domain="code_generation" (0.98), cost_class="budget" (0.81)`. Sorted so two
+// `domain="code_generation" (0.98), workload="agentic" (0.81)`. Sorted so two
 // identical verdicts render identically — the rationale is diffed between
 // calls.
 func (c *DecisionsClassifier) verdictSummary(verdicts []axisVerdict) string {

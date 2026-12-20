@@ -67,6 +67,7 @@ func ReasoningFor(req *types.NormalizedRequest, dest string) types.OutboundReaso
 	shaped.OutputEffort, shaped.Thinking = effort, thinking
 	out := mapReasoning(&shaped, dest)
 	out.Note = joinNotes(shapeNote, out.Note)
+	out.Shaped = shapeNote != ""
 	return out
 }
 

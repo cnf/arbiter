@@ -65,6 +65,9 @@ func TestTranscriptRendersTurnsWithNestedInternalCalls(t *testing.T) {
 	for _, want := range []string{
 		// Numbering is the page's own (its conversation order), not the store's.
 		"#1", "#2", "#3",
+		// The number rides on the git-graph gutter's tooltip, not as a
+		// column of its own.
+		`class="graph" title="#1"`,
 		// The user message reaches the list as a preview and the inspector
 		// as a rendered body.
 		"list the files in the repo",
@@ -93,6 +96,28 @@ func TestTranscriptRendersTurnsWithNestedInternalCalls(t *testing.T) {
 	// selecting that turn would empty the pane.
 	if n := strings.Count(body, `class="inspector"`); n != 3+1 {
 		t.Errorf("got %d inspectors on the page, want 3 client turns + 1 classifier child", n)
+	}
+}
+
+func TestTranscriptShowsCapturedStreamReasoningAndStopReason(t *testing.T) {
+	now := time.Now().UTC()
+	key := "sess-stream-capture"
+	h, _ := newSeededHandler(t, store.Event{
+		TraceID: "tr-stream", SessionKey: key, Kind: "client", Provider: "claude", Model: "opus",
+		StatusCode: 200, Ts: now, LatencyMs: 46_100, Stream: true, StopReason: "max_tokens",
+		Content: &store.CapturedContent{
+			Request: []store.Block{{MsgIndex: 0, Position: 0, Role: "user", Kind: "text", Body: []byte("continue pls")}},
+			Response: []store.Block{
+				{MsgIndex: 0, Position: 0, Role: "assistant", Kind: "thinking", Body: []byte("captured reasoning delta")},
+				{MsgIndex: 0, Position: 1, Role: "assistant", Kind: "text", Body: []byte("visible answer")},
+			},
+		},
+	})
+	body := serve(t, h, "GET", "/admin/ui/session?key="+key, false).Body.String()
+	for _, want := range []string{"assistant reasoning", "captured reasoning delta", "visible answer", ">stop reason</span>", `<span class="v">max_tokens</span>`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("transcript missing %q\n--- body ---\n%s", want, body)
+		}
 	}
 }
 
@@ -293,7 +318,7 @@ func TestTranscriptJumpResolvesTurnToItsPage(t *testing.T) {
 	if !strings.Contains(body, "TRANSCRIPT_SELECTED = ") {
 		t.Errorf("the jump did not hand the page a turn to open on:\n%s", body)
 	}
-	if strings.Contains(body, "#1<") {
+	if strings.Contains(body, `data-seq="1"`) {
 		t.Errorf("the jump rendered an earlier page than the one turn 5 falls on:\n%s", body)
 	}
 
@@ -334,10 +359,10 @@ func TestTranscriptJumpCentersTheWindow(t *testing.T) {
 	// 10 near its middle and offers a "load older" control, since offset 7
 	// is not the start of the conversation.
 	body := serve(t, h, "GET", "/admin/ui/session?key="+key+"&limit=4&seq=10", false).Body.String()
-	if !strings.Contains(body, "#8<") {
+	if !strings.Contains(body, `data-seq="8"`) {
 		t.Errorf("a centered jump to turn 10 (window 4) should include turn 8, the window's start:\n%s", body)
 	}
-	if !strings.Contains(body, "#10<") {
+	if !strings.Contains(body, `data-seq="10"`) {
 		t.Errorf("a centered jump to turn 10 did not land on a window containing it:\n%s", body)
 	}
 	if !strings.Contains(body, `id="older-row"`) {
@@ -348,7 +373,7 @@ func TestTranscriptJumpCentersTheWindow(t *testing.T) {
 	// negative offset, and offers no "load older" control since there is
 	// nothing before turn 1.
 	early := serve(t, h, "GET", "/admin/ui/session?key="+key+"&limit=4&seq=2", false).Body.String()
-	if !strings.Contains(early, "#1<") {
+	if !strings.Contains(early, `data-seq="1"`) {
 		t.Errorf("a jump near the start should still include turn 1:\n%s", early)
 	}
 	if strings.Contains(early, `id="older-row"`) {
@@ -400,7 +425,7 @@ func TestTranscriptLoadOlderPrependsWithInspectors(t *testing.T) {
 	// A reader sitting at offset 4 (having jumped or scrolled there) asks
 	// for what came before.
 	frag := serve(t, h, "GET", "/admin/ui/session?key="+key+"&limit=2&before=4", true).Body.String()
-	if !strings.Contains(frag, "#3<") || !strings.Contains(frag, "#4<") {
+	if !strings.Contains(frag, `data-seq="3"`) || !strings.Contains(frag, `data-seq="4"`) {
 		t.Errorf("load-older did not return the window immediately before position 4:\n%s", frag)
 	}
 	if !strings.Contains(frag, `class="inspector"`) {
@@ -610,6 +635,29 @@ func TestPreambleHiddenAndEscapeRestoresIt(t *testing.T) {
 	}
 }
 
+// Live follow appends turns with its own fetch, which fires no htmx event,
+// so the htmx:afterSettle redraw never runs for them — followed turns
+// arrived with a bare dot and no graph lines. followTick has to redraw the
+// graph itself after it inserts them.
+func TestFollowRedrawsTheGitGraph(t *testing.T) {
+	js, err := assets.ReadFile("static/transcript.js")
+	if err != nil {
+		t.Fatalf("read embedded transcript script: %v", err)
+	}
+	script := string(js)
+	start := strings.Index(script, "function followTick() {")
+	if start < 0 {
+		t.Fatal("followTick not found in transcript.js")
+	}
+	end := strings.Index(script[start:], "\n  function setFollow(")
+	if end < 0 {
+		t.Fatal("end of followTick not found in transcript.js")
+	}
+	if !strings.Contains(script[start:start+end], "drawGraph();") {
+		t.Error("followTick inserts turns without an htmx event, so it must call drawGraph() itself")
+	}
+}
+
 // The preamble modal shows the session's standing instructions in both forms,
 // and only claims a guardrail touched them when the two actually differ.
 func TestTranscriptPreambleModalShowsBothForms(t *testing.T) {
@@ -646,7 +694,7 @@ func TestTranscriptShowsClassifierSignals(t *testing.T) {
 	events := []store.Event{
 		{TraceID: "classified", SessionKey: "classifier-signals", Kind: "client", Provider: "p", Model: "m", StatusCode: 200,
 			Ts: now, RoutingRationale: `policy router "test": domain=discovery -> provider "p"`,
-			Domain: "discovery", Difficulty: "hard", CostClass: "free", Confidence: 0.91,
+			Domain: "discovery", Difficulty: "hard", Workload: "agentic", Confidence: 0.91,
 			RequiredCapabilities: []string{"vision", "tool_use"}},
 		{TraceID: "no-match", SessionKey: "classifier-signals", Kind: "client", Provider: "p", Model: "m", StatusCode: 200,
 			Ts: now.Add(time.Second), RequiredCapabilities: []string{}},
@@ -661,10 +709,11 @@ func TestTranscriptShowsClassifierSignals(t *testing.T) {
 	}
 	h, _ := newSeededHandler(t, events...)
 	body := serve(t, h, "GET", "/admin/ui/session?key=classifier-signals", false).Body.String()
-	if !strings.Contains(body, `policy router &#34;test&#34;: domain=discovery -&gt; provider &#34;p&#34;`) {
-		t.Error("matched routing predicate not found in rationale")
+	// #112: the routing card shows the matched predicate as a rule hop.
+	if !strings.Contains(body, `<span class="badge rule">rule</span><span class="why">policy test: domain=discovery → provider p</span>`) {
+		t.Error("matched routing predicate not found in the routing card")
 	}
-	for _, empty := range []string{`difficulty=""`, `cost_class=""`, "capabilities=[]", "request_kind=\"\""} {
+	for _, empty := range []string{`difficulty=""`, `workload=""`, "capabilities=[]", "request_kind=\"\""} {
 		if strings.Contains(body, empty) {
 			t.Errorf("rationale contains unused predicate %q", empty)
 		}
@@ -710,7 +759,7 @@ func TestTranscriptShowsTagAxis(t *testing.T) {
 
 // #79 phase 4: the effort the CLIENT requested is a request FACT and belongs
 // in the "routing & model" meta-grid next to alias/model/provider — NOT in the
-// classifier-verdict `axes` span (domain=/difficulty=/cost_class=), which is
+// classifier-verdict `axes` span (domain=/difficulty=/workload=), which is
 // classification output only. Both halves are asserted: the value renders in
 // the grid, and `effort=` never appears as an axis on the pane.
 func TestTranscriptShowsClientEffortAsRequestFact(t *testing.T) {
@@ -724,11 +773,13 @@ func TestTranscriptShowsClientEffortAsRequestFact(t *testing.T) {
 	h, _ := newSeededHandler(t, events...)
 	body := serve(t, h, "GET", "/admin/ui/session?key=client-effort", false).Body.String()
 
-	if !strings.Contains(body, `<span class="k">client effort</span><span class="v">high</span>`) {
-		t.Error("requested effort was not rendered in the routing & model grid")
+	// #112: the routing card's reasoning row; a request that asked for no
+	// reasoning gets no row at all rather than a "(not requested)" tile.
+	if !strings.Contains(body, `<span class="v">effort high<span class="sub">as requested</span></span>`) {
+		t.Error("requested effort was not rendered in the routing & model card")
 	}
-	if !strings.Contains(body, `<span class="v">(not requested)</span>`) {
-		t.Error("a request that asked for no effort did not render the (not requested) state")
+	if n := strings.Count(body, `<span class="k">reasoning</span>`); n != 1 {
+		t.Errorf("got %d reasoning rows, want 1: the turn that asked for no effort should have none", n)
 	}
 	// The other half of the placement rule: it must not leak into the axis row.
 	if strings.Contains(body, `<span class="axis">effort=`) {
@@ -1000,6 +1051,15 @@ func TestTranscriptListBadgesInternalRequestKinds(t *testing.T) {
 		t.Errorf("the ordinary user turn lost its plain row class:\n--- body ---\n%s", body)
 	}
 
+	// #116: the whole entry of a sub-query carries the nesting class, so its
+	// own classifier children indent with it; the main-thread turn does not.
+	if n := strings.Count(body, `class="entry sub-entry"`); n != 2 {
+		t.Errorf("got %d entries marked sub-entry, want 2 (title + subagent):\n--- body ---\n%s", n, body)
+	}
+	if !strings.Contains(body, `class="entry" data-thread=`) {
+		t.Errorf("the main-thread turn must stay a plain entry:\n--- body ---\n%s", body)
+	}
+
 	// The content label no longer replaces the kind — the exact regression.
 	// Scoped to the internal rows: an ordinary turn legitimately badges its own
 	// reasoning, so a page-wide Contains would fail on a correct page.
@@ -1015,13 +1075,12 @@ func TestTranscriptListBadgesInternalRequestKinds(t *testing.T) {
 		t.Errorf("an internal row lost its content summary:\n--- body ---\n%s", body)
 	}
 
-	// The inspector header's kind chip: the LABEL is the change (it names the
-	// internal call), and the class records the intent that it is a kind label
-	// rather than a warning. Its colour is a follow-up — see
-	// TestKindChipKeepsKindClassOnWarnColour for why it is still warn.
+	// The inspector header's kind chip names the internal call, and carries a
+	// per-kind class so it takes that kind's dot colour (see
+	// TestKindChipMatchesTranscriptDot).
 	for _, want := range []string{
-		`<span class="chip kind">title</span>`,
-		`<span class="chip kind">subagent</span>`,
+		`<span class="chip kind k-title">title</span>`,
+		`<span class="chip kind k-subagent">subagent</span>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("inspector header missing %q — the kind must be labelled for a client turn\n--- body ---\n%s", want, body)
@@ -1058,32 +1117,42 @@ func TestInternalRowsCarryNoColourYet(t *testing.T) {
 	}
 }
 
-// The kind chip's CLASS is what says "this is a kind label, not a warning".
-// Its colour is deliberately unchanged for now — it still resolves to the warn
-// token, which reads as a problem indicator on ordinary title/subagent traffic,
-// but repainting it means picking a palette token, and DESIGN.md's drift means
-// that choice has to be made with the rest of the colours, not ahead of it.
-// This pins the class so the intent is recorded; the colour is a follow-up.
-func TestKindChipKeepsKindClassOnWarnColour(t *testing.T) {
+// The kind chip is painted with the same token as that kind's dot in the
+// transcript list, so a kind reads the same in the list and the inspector
+// (it used to be warn amber here and teal/pink there). Pairs each chip rule
+// with the dot rule it must agree with, so changing one without the other
+// fails here.
+func TestKindChipMatchesTranscriptDot(t *testing.T) {
 	css, err := assets.ReadFile("static/app.css")
 	if err != nil {
 		t.Fatalf("read embedded CSS: %v", err)
 	}
 	sheet := string(css)
-
-	at := strings.Index(sheet, ".f-head .chip.kind {")
-	if at < 0 {
-		t.Fatal("the kind chip has no rule of its own")
+	rule := func(sel string) string {
+		at := strings.Index(sheet, sel+" {")
+		if at < 0 {
+			t.Fatalf("no rule for %s", sel)
+		}
+		return sheet[at : strings.Index(sheet[at:], "}")+at]
 	}
-	rule := sheet[at : strings.Index(sheet[at:], "}")+at]
-	// Unchanged on purpose. When the palette is settled, this assertion and
-	// the rule change together — that pairing is the reminder.
-	if !strings.Contains(rule, "var(--warn)") {
-		t.Errorf("the kind chip's colour changed outside the palette decision; it should still\n"+
-			"resolve to the old token until a colour is chosen deliberately, got:\n%s", rule)
+	token := regexp.MustCompile(`var\(--[a-z-]+\)`)
+	for _, p := range []struct{ chip, dot string }{
+		{".f-head .chip.kind.k-title", ".entry .row .dot.title"},
+		{".f-head .chip.kind.k-subagent", ".entry .row .dot.subagent"},
+		{".f-head .chip.kind.k-classifier", ".entry .child-row .dot"},
+	} {
+		want := token.FindString(rule(p.dot))
+		chip := rule(p.chip)
+		for _, prop := range []string{"border-color: " + want, "color: " + want} {
+			if !strings.Contains(chip, prop) {
+				t.Errorf("%s should use its dot's colour %s (%s), got:\n%s", p.chip, want, prop, chip)
+			}
+		}
 	}
-	if strings.Contains(sheet, ".f-head .chip.warn {") {
-		t.Error("the chip rule kept a .warn selector while the markup uses .kind — the class would not apply")
+	// The old shared amber rule must not come back: it would repaint every
+	// kind chip as a warning.
+	if strings.Contains(sheet, ".f-head .chip.kind {") {
+		t.Error("a generic .chip.kind colour rule is back; kind chips take their dot's colour per kind")
 	}
 }
 
@@ -1101,14 +1170,98 @@ func TestTranscriptShowsChangedReasoning(t *testing.T) {
 	}
 	h, _ := newSeededHandler(t, events...)
 	body := serve(t, h, "GET", "/admin/ui/session?key=reasoning", false).Body.String()
-	if !strings.Contains(body, `<span class="v changed">effort (none) · thinking disabled</span>`) {
+	if !strings.Contains(body, `client effort none → sent <span class="changed">effort (none) · thinking disabled</span>`) {
 		t.Error("the sent reasoning was not rendered as changed")
 	}
 	if !strings.Contains(body, "reasoning_effort none → thinking disabled") {
 		t.Error("the reasoning note was not rendered")
 	}
 	plain := serve(t, h, "GET", "/admin/ui/session?key=plain", false).Body.String()
-	if strings.Contains(plain, "sent upstream") {
-		t.Error("an unchanged request rendered a sent-upstream row")
+	if strings.Contains(plain, "→ sent") {
+		t.Error("an unchanged request rendered a client → sent reasoning row")
+	}
+}
+
+// The list column is resizable (#116): the page ships the handle in its own
+// grid track, the layout loads the script that drives it, and the grid reads
+// its width from --list-w so the script never has to rewrite the template.
+func TestTranscriptListColumnIsResizable(t *testing.T) {
+	now := time.Now().UTC()
+	key := "sess-resize"
+	h, _ := newSeededHandler(t, store.Event{
+		TraceID: "tr-r", SessionKey: key, Kind: "client",
+		Provider: "anthropic", Model: "claude-sonnet", StatusCode: 200, Ts: now,
+	})
+	body := serve(t, h, "GET", "/admin/ui/session?key="+key, false).Body.String()
+
+	for _, want := range []string{
+		`id="list-resize" role="separator"`,
+		`/admin/ui/static/listResize.js?v=`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("session page missing %q", want)
+		}
+	}
+	// The handle sits between the two panes, or the grid tracks misalign.
+	list, handle, focus := strings.Index(body, `class="list-pane"`), strings.Index(body, `id="list-resize"`), strings.Index(body, `id="focus-pane"`)
+	if list >= handle || handle >= focus {
+		t.Errorf("resize handle must sit between .list-pane and .focus-pane (got %d, %d, %d)", list, handle, focus)
+	}
+
+	css, err := assets.ReadFile("static/app.css")
+	if err != nil {
+		t.Fatalf("read embedded CSS: %v", err)
+	}
+	if !strings.Contains(string(css), "grid-template-columns: var(--list-w, 420px) 5px 1fr;") {
+		t.Error("the transcript grid must take its list width from --list-w, with a track for the handle")
+	}
+	if _, err := assets.ReadFile("static/listResize.js"); err != nil {
+		t.Errorf("listResize.js is not embedded: %v", err)
+	}
+}
+
+// Received text gets a download glyph, mirroring the upload glyph on sent
+// text (#116) — but only when the summary really is the reply. A turn with
+// no reply content falls back to its own user preview as summary, and a
+// received glyph there would label sent text as received.
+func TestTranscriptListMarksReplyDirection(t *testing.T) {
+	now := time.Now().UTC()
+	key := "sess-dir"
+	replied := store.Event{
+		TraceID: "tr-replied", SessionKey: key, Kind: "client",
+		Provider: "anthropic", Model: "claude-sonnet", StatusCode: 200, Ts: now,
+		Content: &store.CapturedContent{
+			Request:  []store.Block{{MsgIndex: 0, Position: 0, Role: "user", Kind: "text", Body: []byte("what does the router do")}},
+			Response: []store.Block{{MsgIndex: 0, Position: 0, Role: "assistant", Kind: "reasoning", Body: []byte("thinking about routing")}},
+		},
+	}
+	userOnly := store.Event{
+		TraceID: "tr-useronly", SessionKey: key, Kind: "client",
+		Provider: "anthropic", Model: "claude-sonnet", StatusCode: 200, Ts: now.Add(time.Second),
+		Content: &store.CapturedContent{
+			Request: []store.Block{{MsgIndex: 0, Position: 0, Role: "user", Kind: "text", Body: []byte("a question with no captured reply")}},
+		},
+	}
+	h, _ := newSeededHandler(t, replied, userOnly)
+	body := serve(t, h, "GET", "/admin/ui/session?key="+key, false).Body.String()
+
+	chevron := `<svg class="dir-glyph dir-in" viewBox="0 0 24 24" role="img" aria-label="received">`
+	if !regexp.MustCompile(regexp.QuoteMeta(chevron) + `.*?</svg>thinking about routing`).MatchString(body) {
+		t.Errorf("a reply summary lost its received icon:\n--- body ---\n%s", body)
+	}
+	if n := strings.Count(body, chevron); n != 1 {
+		t.Errorf("got %d received icons, want 1: a user-only turn's summary is sent text, not a reply", n)
+	}
+	// Both turns introduced user text, so both previews carry the sent icon.
+	sent := `<svg class="dir-glyph dir-out" viewBox="0 0 24 24" role="img" aria-label="sent">`
+	if n := strings.Count(body, sent); n != 2 {
+		t.Errorf("got %d sent icons, want 2 (one per user preview):\n--- body ---\n%s", n, body)
+	}
+	// The icons are drawn, not typed: neither the old «/» chevrons nor the
+	// Nerd Font codepoints (which render as boxes without that font) remain.
+	for _, gone := range []string{"« ", "» ", "\U000F01DA", "\U000F0552", "&#xF01DA;", "&#xF0552;"} {
+		if strings.Contains(body, gone) {
+			t.Errorf("the list still renders %q as a direction marker", gone)
+		}
 	}
 }

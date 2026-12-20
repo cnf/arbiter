@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	arbitererrors "github.com/cnf/arbiter/pkg/errors"
+	"github.com/cnf/arbiter/pkg/types"
 )
 
 // validateAliases checks the aliases block: names unique and disjoint from
@@ -37,9 +38,19 @@ func (c *Config) validateAliases() error {
 
 	// Since a declared model name takes routing precedence over an alias, an
 	// alias sharing a model's name would be silently unreachable — reject it.
+	// Embedding models count too (#127): /v1/embeddings resolves them by name.
 	declaredModels := make(map[string]string)
 	for provider, pc := range c.Providers {
 		for _, m := range pc.Models {
+			declaredModels[m] = provider
+		}
+		for _, m := range pc.Embeddings {
+			declaredModels[m] = provider
+		}
+		for _, m := range pc.Decisions {
+			declaredModels[m] = provider
+		}
+		for _, m := range pc.Rerank {
 			declaredModels[m] = provider
 		}
 	}
@@ -116,6 +127,9 @@ func (c *Config) validateAliases() error {
 					return err
 				}
 			}
+			if err := c.validateEmbeddingGroup(name, a.Members); err != nil {
+				return err
+			}
 
 		default:
 			return arbitererrors.NewConfigError(fmt.Sprintf("alias %q: must set force, or type \"pinned\"/\"group\"", name), nil)
@@ -166,14 +180,105 @@ func (c *Config) validateModelCatalog() error {
 		if !ok {
 			return arbitererrors.NewConfigError(fmt.Sprintf("model_catalog[%d]: provider %q is not configured", i, e.Provider), nil)
 		}
-		if !modelDeclaredIn(p.Models, e.Model) {
+		if !p.declaresAny(e.Model) {
 			return arbitererrors.NewConfigError(fmt.Sprintf("model_catalog[%d]: model %q is not declared by provider %q", i, e.Model, e.Provider), nil)
+		}
+		if err := checkCatalogMode(i, e, p); err != nil {
+			return err
 		}
 		key := e.Provider + "\x00" + e.Model
 		if prev, dup := seen[key]; dup {
 			return arbitererrors.NewConfigError(fmt.Sprintf("model_catalog[%d]: duplicate row for %s/%s (already at index %d)", i, e.Provider, e.Model, prev), nil)
 		}
 		seen[key] = i
+	}
+	return nil
+}
+
+// checkCatalogMode rejects a catalog row whose mode names a one-shot list
+// ("embedding", "rerank") for a model the provider lists under models but
+// not under that list (#127): the model was filed in the wrong list, and
+// chat requests would be sent to it. Only that direction is checked: a model
+// serving both (common on ollama) is listed in both and passes, and a "chat"
+// row for a model listed only under embeddings is the operator using a chat
+// model as an embedder, which is allowed.
+// It applies to file rows too: a generated catalog is where the mode comes
+// from, and catching a misfiled model is its whole use. An inline row
+// replaces a file row wholesale, so a wrong upstream mode is fixed by
+// restating the row inline.
+func checkCatalogMode(i int, e ModelCatalogEntry, p ProviderConfig) error {
+	var list []string
+	var key string
+	switch e.Mode {
+	case "", ModeChat:
+		return nil
+	case ModeEmbedding:
+		list, key = p.Embeddings, "embeddings"
+	case ModeRerank:
+		list, key = p.Rerank, "rerank"
+	default:
+		return arbitererrors.NewConfigError(fmt.Sprintf("model_catalog[%d]: %s/%s: unknown mode %q (want %q, %q or %q)", i, e.Provider, e.Model, e.Mode, ModeChat, ModeEmbedding, ModeRerank), nil)
+	}
+	if modelDeclaredIn(list, e.Model) {
+		return nil
+	}
+	return arbitererrors.NewConfigError(fmt.Sprintf("model_catalog[%d]: %s/%s is a%s %s model per the catalog, but provider %q does not list it under %s (move it, or restate the row inline without mode if it really serves chat)", i, e.Provider, e.Model, article(e.Mode), e.Mode, e.Provider, key), nil)
+}
+
+func article(word string) string {
+	if strings.ContainsAny(word[:1], "aeiou") {
+		return "n"
+	}
+	return ""
+}
+
+// oneShotLists are the provider lists a one-shot endpoint routes to (#127).
+func oneShotLists(pc ProviderConfig) map[string][]string {
+	return map[string][]string{"embeddings": pc.Embeddings, "rerank": pc.Rerank}
+}
+
+// validateEmbeddingGroup keeps a group alias over one-shot models
+// (embeddings, rerank) to one model (#127): vectors from two embedding
+// models are not comparable, and two rerank models score on different
+// scales, so a group that picks between them (random, cheapest) would mix
+// them. Members may still be the same model on several providers (same last
+// path segment, see types.EmbeddingModelKey). A group mixing one-shot and
+// chat members, or embedding and rerank members, is refused too: it would
+// send a request to the wrong endpoint depending on which member is picked.
+func (c *Config) validateEmbeddingGroup(aliasName string, members []AliasMemberConfig) error {
+	var kind, modelKey, first string
+	chat := false
+	for _, m := range members {
+		pc, ok := c.Providers[m.Provider]
+		if !ok || m.Model == "" {
+			continue // nested alias, or the provider's default model: chat
+		}
+		if modelDeclaredIn(pc.Models, m.Model) {
+			chat = true
+			continue
+		}
+		var mk string
+		for list, models := range oneShotLists(pc) {
+			if modelDeclaredIn(models, m.Model) {
+				mk = list
+			}
+		}
+		if mk == "" {
+			chat = true
+			continue
+		}
+		key := types.EmbeddingModelKey(m.Model)
+		switch {
+		case kind == "":
+			kind, modelKey, first = mk, key, m.Provider+"/"+m.Model
+		case mk != kind:
+			return arbitererrors.NewConfigError(fmt.Sprintf("alias %q: group mixes %s (%s) and %s (%s/%s) members; use separate aliases", aliasName, kind, first, mk, m.Provider, m.Model), nil)
+		case key != modelKey:
+			return arbitererrors.NewConfigError(fmt.Sprintf("alias %q: group mixes %s models %s and %s/%s; their results are not comparable, so a group may only hold one %s model (on several providers)", aliasName, kind, first, m.Provider, m.Model, kind), nil)
+		}
+	}
+	if kind != "" && chat {
+		return arbitererrors.NewConfigError(fmt.Sprintf("alias %q: group mixes the %s model %s with chat members; use separate aliases", aliasName, kind, first), nil)
 	}
 	return nil
 }
@@ -199,7 +304,7 @@ func (c *Config) validateAliasMember(aliasName string, m AliasMemberConfig) erro
 	if !ok {
 		return arbitererrors.NewConfigError(fmt.Sprintf("alias %q: member provider %q is not configured", aliasName, m.Provider), nil)
 	}
-	if m.Model != "" && len(pc.Models) > 0 && !modelDeclaredIn(pc.Models, m.Model) {
+	if m.Model != "" && len(pc.Models)+len(pc.Embeddings)+len(pc.Rerank)+len(pc.Decisions) > 0 && !pc.declaresAny(m.Model) {
 		return arbitererrors.NewConfigError(fmt.Sprintf("alias %q: member model %q is not declared for provider %q", aliasName, m.Model, m.Provider), nil)
 	}
 	return nil

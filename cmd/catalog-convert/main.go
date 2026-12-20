@@ -7,8 +7,9 @@
 // this tool takes a small mapping file stating which litellm_provider each
 // Arbiter provider corresponds to, and it converts the units. Latency is not
 // in LiteLLM's list at all, so it is supplied by hand in that same mapping
-// file. There is no per-model list to maintain: every chat-mode entry under a
-// mapped litellm_provider becomes a catalog row.
+// file. There is no per-model list to maintain: every chat- or embedding-mode
+// entry under a mapped litellm_provider becomes a catalog row (embedding rows
+// carry mode: embedding).
 //
 // The generated file is meant to be referenced from arbiter.yaml as
 // model_catalog_file:.

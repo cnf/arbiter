@@ -74,6 +74,11 @@ type sessionView struct {
 	HasOlder bool
 	OlderURL string
 
+	// Overview is the session-wide inspector (#94), the pane's default.
+	// Built only for a render that includes the pane, never for a load-more
+	// fragment; nil otherwise.
+	Overview *sessionOverview
+
 	// Set only by a jump (?seq=N): the turn the page should open with.
 	SelectedID int64
 
@@ -110,6 +115,14 @@ type transcriptTurnView struct {
 	// Badge/Summary are the list row's one-line description of the turn.
 	Badge   string
 	Summary string
+
+	// SummaryIsReply is true when Summary describes what came back (the
+	// assistant's reasoning or tool calls) rather than echoing the user
+	// preview. The row marks it with a download glyph to mirror the upload
+	// glyph on sent text (#116);
+	// a user-only turn falls back to its own preview, and a chevron there
+	// would label sent text as received.
+	SummaryIsReply bool
 
 	// UserPreview is the first user message's opening text, for the list row.
 	UserPreview string
@@ -167,7 +180,7 @@ func (s signalState) HasValues() bool { return s == signalPresent }
 // was how a capability-only classification rendered as "no signals matched"
 // and hid the capability it had found.
 func signalStateFor(row store.RequestRow, confidence float64) signalState {
-	if row.Domain != "" || row.Difficulty != "" || row.CostClass != "" ||
+	if row.Domain != "" || row.Difficulty != "" || row.Workload != "" ||
 		len(row.RequiredCapabilities) > 0 || len(row.Tags) > 0 {
 		return signalPresent
 	}
@@ -194,7 +207,7 @@ type transcriptInspector struct {
 	// except for the rationale, which every request carries.
 	Domain               string
 	Difficulty           string
-	CostClass            string
+	Workload             string
 	RequiredCapabilities []string
 	// Tags is the freeform operator-owned label set (see types.Signals.Tags).
 	// Rendered in the same axes span as the other classifier verdicts: like
@@ -209,6 +222,10 @@ type transcriptInspector struct {
 	// argument, so "is there a section" cannot be a method on Signals.
 	Signals     signalState
 	ShowSignals bool
+
+	// Route is the "routing & model" card and the header's model chip
+	// (#112), derived once from the row's routing facts in buildRouteView.
+	Route routeView
 
 	// Content, split the way a reader scans it rather than the way it was
 	// stored: the user message(s), the assistant's reasoning, and the tool
@@ -238,6 +255,16 @@ type transcriptInspector struct {
 	// recorded (an internal call never has any).
 	Headers map[string]string
 
+	// Stream is this request's own SSE reply, set only on a streamed row
+	// (#117): where it started and ended and what ended it. One request is
+	// one stream — the section exists so a run of streamed turns is not
+	// read as one long stream.
+	Stream *streamSpanView
+
+	// ReplyHeaders is the upstream's reply headers for the attempt that
+	// decided the outcome (#117); nil when none were recorded.
+	ReplyHeaders map[string]string
+
 	// SystemPrompt is this request's own system prompt, in both forms when a
 	// pre-guardrail touched it — the same shape transcriptPreamble builds for
 	// the session opener (see systemPromptFor), but scoped to this request
@@ -264,6 +291,9 @@ type transcriptInspector struct {
 type toolCallPairView struct {
 	Call   toolCallView
 	Result *toolResultView
+	// CallHash/ResultHash are the two blocks' content hashes, so the JSON
+	// view (#119) can point at this call from either half.
+	CallHash, ResultHash string
 }
 
 // transcriptPreamble is the session's system preamble, in both forms, for the
@@ -280,6 +310,10 @@ type transcriptPreamble struct {
 	AsSent   string
 	Original string
 	Diff     []store.DiffOp
+
+	// Hash is the system block's content hash (#119); empty when the
+	// prompt was not one captured block.
+	Hash string
 }
 
 // SessionHandler handles GET /admin/ui/session?key=…: one conversation, as a
@@ -438,6 +472,9 @@ func (h *Handler) SessionHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if view.Found {
+		view.Overview = h.buildOverview(r, &view)
+	}
 	h.render(w, r, "session", "session-turns", view)
 }
 
@@ -652,7 +689,51 @@ func (h *Handler) buildTurns(r *http.Request, rows []store.RequestRow, offset in
 		}
 		out = append(out, turn)
 	}
+	h.resolvePinOrigins(r, out)
 	return out
+}
+
+// resolvePinOrigins turns each pin hit's origin trace into a turn number and
+// link (#112). A session's pin hits nearly all point at one or two origin
+// turns, so each distinct trace is resolved once: from this page's own rows
+// when the origin is loaded, else with one store lookup. An origin that
+// cannot be found (aged out) keeps its reason and loses only the link.
+func (h *Handler) resolvePinOrigins(r *http.Request, turns []transcriptTurnView) {
+	type found struct {
+		id   int64
+		turn int
+	}
+	onPage := make(map[string]found, len(turns))
+	for _, t := range turns {
+		if t.TraceID != "" {
+			onPage[t.TraceID] = found{t.ID, t.Seq}
+		}
+	}
+	resolved := map[string]found{}
+	for i := range turns {
+		rv := &turns[i].Inspector.Route
+		if rv.originTrace == "" || len(rv.Hops) == 0 {
+			continue
+		}
+		f, ok := resolved[rv.originTrace]
+		if !ok {
+			if f, ok = onPage[rv.originTrace]; !ok {
+				id, n, hit, err := h.reader.ClientTurnForTrace(r.Context(), turns[i].SessionKey, rv.originTrace)
+				if err != nil {
+					h.logger.LogError(r.Context(), "warn", err,
+						map[string]interface{}{"phase": "admin_ui_transcript_pin_origin"})
+				}
+				if hit {
+					f = found{id, n}
+				}
+			}
+			resolved[rv.originTrace] = f
+		}
+		if o := rv.Hops[len(rv.Hops)-1].Origin; o != nil && f.turn > 0 {
+			o.Turn, o.ID = f.turn, f.id
+			o.Href = "/admin/ui/session?key=" + url.QueryEscape(turns[i].SessionKey) + "&id=" + strconv.FormatInt(f.id, 10)
+		}
+	}
 }
 
 // transcriptPageContent is one page's worth of per-request reads, fetched
@@ -669,6 +750,54 @@ type transcriptPageContent struct {
 	contentLoaded  bool
 }
 
+// streamSpanView is one streamed request's span (#117). Start is when the
+// request reached Arbiter (arrival_ts) and End when its row was written (ts),
+// so the span includes routing; FirstTokenMs is measured from the upstream
+// send. EndedBy says in words what closed it.
+type streamSpanView struct {
+	Start, End   string
+	DurationMs   int64
+	FirstTokenMs int64
+	EndedBy      string
+	// NeverStarted marks a streamed request that failed before any data
+	// flowed: there was a request, but no stream.
+	NeverStarted bool
+}
+
+// streamSpanFor builds the span for a streamed row, nil for any other.
+func streamSpanFor(row store.RequestRow) *streamSpanView {
+	if !row.Stream {
+		return nil
+	}
+	v := &streamSpanView{
+		Start:        row.ArrivalTs,
+		End:          row.Ts,
+		DurationMs:   row.LatencyMs,
+		FirstTokenMs: row.TTFTMs,
+	}
+	if v.Start == "" {
+		v.Start = row.Ts
+	}
+	switch {
+	case row.StatusCode == http.StatusOK && row.StopReason != "":
+		v.EndedBy = "upstream finished (" + row.StopReason + ")"
+	case row.StatusCode == http.StatusOK:
+		v.EndedBy = "upstream closed the stream without a stop reason"
+	case outcomeLabel(row.StatusCode, row.Error, row.ErrorOrigin) != "":
+		v.EndedBy = outcomeLabel(row.StatusCode, row.Error, row.ErrorOrigin)
+	case row.ErrorOrigin == "":
+		// A failure with no origin is the synchronous path: it failed
+		// before any SSE data. Who failed it is not recorded there (an
+		// upstream error status, or Arbiter's own cooldown/window refusal),
+		// so the label does not guess.
+		v.NeverStarted = true
+		v.EndedBy = fmt.Sprintf("failed before any data (HTTP %d)", row.StatusCode)
+	default:
+		v.EndedBy = fmt.Sprintf("HTTP %d", row.StatusCode)
+	}
+	return v
+}
+
 // turnDot picks a transcript row's dot. Failure outranks everything (5xx red,
 // 4xx orange, as statusClass colours them on the Sessions page); then an
 // internal call's kind (title teal, subagent pink, as there); then a turn that
@@ -676,6 +805,8 @@ type transcriptPageContent struct {
 // to find; anything else is a plain ok.
 func turnDot(status int64, requestKind string, hasUser bool) string {
 	switch {
+	case status == store.StatusClientClosed:
+		return "cancel"
 	case status >= 500:
 		return "err"
 	case status >= 400:
@@ -704,7 +835,7 @@ func (h *Handler) buildTurn(r *http.Request, row store.RequestRow, seq int, page
 			IsClassifier:         row.Kind != "client",
 			Domain:               row.Domain,
 			Difficulty:           row.Difficulty,
-			CostClass:            row.CostClass,
+			Workload:             row.Workload,
 			RequiredCapabilities: row.RequiredCapabilities,
 			Tags:                 row.Tags,
 		},
@@ -727,6 +858,8 @@ func (h *Handler) buildTurn(r *http.Request, row store.RequestRow, seq int, page
 	extra := page.extras[row.ID]
 	turn.Inspector.Confidence = extra.Confidence
 	turn.Inspector.Headers = extra.Headers
+	turn.Inspector.ReplyHeaders = extra.ReplyHeaders
+	turn.Inspector.Stream = streamSpanFor(row)
 	turn.Inspector.ContextUsage = buildContextUsage(page.usage[row.ID],
 		promptTokens(h.providerType(row.Provider), row.InputTokens, extra.CacheReadTokens, extra.CacheWriteTokens))
 	// Signals/ShowSignals replace what were three overlapping booleans
@@ -737,6 +870,7 @@ func (h *Handler) buildTurn(r *http.Request, row store.RequestRow, seq int, page
 	// reporting.
 	turn.Inspector.Signals = signalStateFor(row, extra.Confidence)
 	turn.Inspector.ShowSignals = turn.Inspector.IsClassifier || turn.Inspector.Signals != signalNone
+	turn.Inspector.Route = buildRouteView(row)
 	h.summarizeTurn(&turn)
 	turn.Dot = turnDot(row.StatusCode, row.RequestKind, len(turn.Inspector.UserMessages) > 0)
 	return turn
@@ -771,7 +905,7 @@ func (h *Handler) splitBlocks(turn *transcriptTurnView, blocks []store.ContentBl
 		switch {
 		case b.BlockType == "tool_use":
 			v := parseToolCall(b.Body)
-			calls = append(calls, toolCallPairView{Call: v})
+			calls = append(calls, toolCallPairView{Call: v, CallHash: b.Hash})
 			if v.ID != "" {
 				pending[v.ID] = len(calls) - 1
 			}
@@ -779,14 +913,17 @@ func (h *Handler) splitBlocks(turn *transcriptTurnView, blocks []store.ContentBl
 			v := parseToolResult(b.Body)
 			if i, ok := pending[v.ForID]; ok {
 				calls[i].Result = &v
+				calls[i].ResultHash = b.Hash
 				continue
 			}
 			// A result whose call is not on this request (a replayed
 			// conversation re-sends results without the calls): render it on
 			// its own rather than dropping it.
-			calls = append(calls, toolCallPairView{Result: &v})
+			calls = append(calls, toolCallPairView{Result: &v, ResultHash: b.Hash})
 		case b.BlockType == "tool_def":
-			turn.Inspector.ToolDefs = append(turn.Inspector.ToolDefs, parseToolDef(b.Body))
+			def := parseToolDef(b.Body)
+			def.Hash = b.Hash
+			turn.Inspector.ToolDefs = append(turn.Inspector.ToolDefs, def)
 			turn.Inspector.ToolDefsBytes += len(b.Body)
 		case b.Direction == "request" && b.Role == "user":
 			turn.Inspector.UserMessages = append(turn.Inspector.UserMessages, bv)
@@ -816,12 +953,15 @@ func (h *Handler) splitBlocks(turn *transcriptTurnView, blocks []store.ContentBl
 // kind the request had been categorised by. The summary is still filled, so
 // the line reads "subagent — <what it did>" rather than a bare kind.
 func (h *Handler) summarizeTurn(turn *transcriptTurnView) {
+	hasReply := len(turn.Inspector.Reasoning) > 0 || len(turn.Inspector.Calls) > 0
 	if turn.RequestKind != "" {
 		if turn.Summary == "" {
 			turn.Summary = turn.contentSummary()
+			turn.SummaryIsReply = hasReply
 		}
 		return
 	}
+	turn.SummaryIsReply = hasReply
 	if len(turn.Inspector.Reasoning) > 0 {
 		turn.Badge = "reasoning"
 		turn.Summary = oneLine(turn.Inspector.Reasoning[0].Body, 110)
@@ -971,6 +1111,17 @@ func oneLine(s string, max int) string {
 // request) costs zero extra queries: AsSent and Original are identical, so
 // there is nothing a second read could add.
 func (h *Handler) buildPreamble(ctx context.Context, requestID int64, asSentBlocks []store.ContentBlock, hasGuardrailed bool) transcriptPreamble {
+	p := h.preambleText(ctx, requestID, asSentBlocks, hasGuardrailed)
+	for _, b := range asSentBlocks {
+		if b.Direction == "request" && b.Role == "system" && b.Captured {
+			p.Hash = b.Hash
+			break
+		}
+	}
+	return p
+}
+
+func (h *Handler) preambleText(ctx context.Context, requestID int64, asSentBlocks []store.ContentBlock, hasGuardrailed bool) transcriptPreamble {
 	asSent := systemText(asSentBlocks)
 	if !hasGuardrailed {
 		p := transcriptPreamble{AsSent: asSent, Original: asSent}

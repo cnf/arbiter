@@ -90,7 +90,7 @@ LIMIT ?`
 // two answer different questions and return different shapes. Session returns
 // the thinner SessionRequest for the JSON trajectory API and for "where did
 // this request sit in its conversation"; this returns the full list projection
-// the transcript's inspector reads (domain, difficulty, cost_class, actual_model,
+// the transcript's inspector reads (domain, difficulty, workload, actual_model,
 // request_kind — none of which SessionRequest carries), because the transcript
 // page is a browsing view over one conversation and needs the same per-row
 // facts the flat requests list shows.
@@ -330,6 +330,27 @@ WHERE r2.session_key = ? AND r2.kind = 'client'
 	return key, n, true, nil
 }
 
+// ClientTurnForTrace finds the client row a trace id names within a session,
+// and its turn number — what a pin hit's origin (#112) links to. ok=false when
+// the session holds no client row for that trace (aged out, or recorded under
+// another session).
+func (r *Reader) ClientTurnForTrace(ctx context.Context, key, traceID string) (id int64, turn int, ok bool, err error) {
+	if key == "" || traceID == "" {
+		return 0, 0, false, nil
+	}
+	err = r.db.QueryRowContext(ctx,
+		`SELECT id FROM requests WHERE session_key = ? AND kind = 'client' AND trace_id = ? ORDER BY id LIMIT 1`,
+		key, traceID).Scan(&id)
+	if err == sql.ErrNoRows {
+		return 0, 0, false, nil
+	}
+	if err != nil {
+		return 0, 0, false, fmt.Errorf("client turn for trace: %w", err)
+	}
+	_, turn, ok, err = r.SessionTurnForRequest(ctx, id)
+	return id, turn, ok, err
+}
+
 // SessionThread is one child thread of a session (a title call family, one
 // subagent run): its key, its request kind, and how many turns it holds.
 type SessionThread struct {
@@ -388,7 +409,7 @@ func (r *Reader) SessionTotals(ctx context.Context, key string) (SessionTotals, 
 	const q = `
 SELECT
     CAST(COALESCE(SUM(CASE WHEN kind = 'client' THEN 1 ELSE 0 END), 0) AS INTEGER),
-    CAST(COALESCE(SUM(CASE WHEN kind = 'client' AND status_code >= 400 THEN 1 ELSE 0 END), 0) AS INTEGER),
+    CAST(COALESCE(SUM(CASE WHEN kind = 'client' AND ` + errorStatusSQL + ` THEN 1 ELSE 0 END), 0) AS INTEGER),
     CAST(COALESCE(SUM(input_tokens + output_tokens), 0) AS INTEGER),
     COALESCE(SUM(cost_usd), 0),
     COALESCE(SUM(` + realCostSQL + `), 0)
@@ -449,7 +470,7 @@ SELECT session_key,
     CAST(COALESCE(SUM(output_tokens), 0) AS INTEGER),
     COALESCE(SUM(cost_usd), 0),
     COALESCE(SUM(` + realCostSQL + `), 0),
-    CAST(COALESCE(SUM(CASE WHEN status_code >= 400 THEN 1 ELSE 0 END), 0) AS INTEGER),
+    CAST(COALESCE(SUM(CASE WHEN ` + errorStatusSQL + ` THEN 1 ELSE 0 END), 0) AS INTEGER),
     COALESCE(group_concat(DISTINCT provider), ''),
     COUNT(DISTINCT provider || '/' || model)
 FROM requests
@@ -503,7 +524,7 @@ SELECT session_key,
     CAST(COALESCE(SUM(output_tokens), 0) AS INTEGER),
     COALESCE(SUM(cost_usd), 0),
     COALESCE(SUM(` + realCostSQL + `), 0),
-    CAST(COALESCE(SUM(CASE WHEN status_code >= 400 THEN 1 ELSE 0 END), 0) AS INTEGER),
+    CAST(COALESCE(SUM(CASE WHEN ` + errorStatusSQL + ` THEN 1 ELSE 0 END), 0) AS INTEGER),
     COALESCE(group_concat(DISTINCT provider), ''),
     COUNT(DISTINCT provider || '/' || model)
 FROM requests
@@ -527,15 +548,26 @@ GROUP BY session_key`
 	return s, true, nil
 }
 
-// SessionlessRequestCount counts the requests in a window that have no session
-// key at all. It is what keeps those requests visible in the sessions index
-// rather than silently absent from it.
+// SessionlessRequestCount counts the chat requests in a window that have no
+// session key at all. It is what keeps those requests visible in the sessions
+// index rather than silently absent from it.
+//
+// One-shot calls (embeddings, rerank — #127) are left out: they never carry a
+// session key by design, so counting them here only reads as conversations
+// that failed to pin. The Endpoints page shows them. They stay in every other
+// total (Overview, Models): Arbiter routed them, and they cost and fail like
+// any other call.
 func (r *Reader) SessionlessRequestCount(ctx context.Context, w Window) (int64, error) {
-	const q = `SELECT COUNT(*) FROM requests
-WHERE arrival_ts >= ? AND (session_key IS NULL OR session_key = '') AND kind = 'client'`
+	kinds, kindArgs := oneShotKindsSQL()
+	// request_kind is NULL on chat rows, and NULL IN (...) is NULL, so the
+	// NOT has to be guarded or every chat row would drop out too.
+	q := `SELECT COUNT(*) FROM requests
+WHERE arrival_ts >= ? AND (session_key IS NULL OR session_key = '') AND kind = 'client'
+  AND (request_kind IS NULL OR NOT ` + kinds + `)`
+	args := append([]interface{}{w.Since}, kindArgs...)
 
 	var n int64
-	if err := r.db.QueryRowContext(ctx, q, w.Since).Scan(&n); err != nil {
+	if err := r.db.QueryRowContext(ctx, q, args...).Scan(&n); err != nil {
 		return 0, fmt.Errorf("sessionless request count: %w", err)
 	}
 	return n, nil
@@ -618,6 +650,59 @@ GROUP BY session_key`
 			continue
 		}
 		out[key] = expiresAt
+	}
+	return out, rows.Err()
+}
+
+// likeEscaper escapes LIKE's wildcards so a search needle matches literally
+// (used with ESCAPE '\').
+var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
+// SessionsMatchingUserText returns the session keys, among client requests
+// arriving since `since`, whose main thread carries a user-typed text block
+// containing needle (ASCII case-insensitive, as SQLite's LIKE is). It backs
+// the Sessions page search (#114), which used to see only a lane's opening
+// message.
+//
+// Every request resends the conversation so far, so the same block appears
+// on every later turn. The inner query therefore collects distinct
+// (hash, session) pairs first and the LIKE runs once per distinct block, not
+// once per resend: measured on a 4 GB production store, 0.3s over its whole
+// three-month history versus 1.7s over one week the naive way.
+//
+// Bodies are stored as BLOBs, and SQLite's LIKE does not match a BLOB
+// against a text pattern, hence the CAST.
+//
+// Child threads (title calls, subagent runs) are left out: their user-role
+// text is written by the client or the model, not typed by the user. Tool
+// results are user-role too but are tool_result blocks, so they never match.
+func (r *Reader) SessionsMatchingUserText(ctx context.Context, since time.Time, needle string) (map[string]bool, error) {
+	const q = `
+WITH h AS (
+    SELECT DISTINCT cr.hash, r.session_key
+    FROM requests r
+    JOIN content_refs cr ON cr.owner_kind = 'request' AND cr.owner_id = r.id
+     AND cr.direction = 'request' AND cr.role = 'user' AND cr.block_type = 'text'
+    WHERE r.arrival_ts >= ? AND r.kind = 'client'
+      AND r.session_key IS NOT NULL AND r.session_key <> ''
+      AND (r.thread_key IS NULL OR r.thread_key = '')
+)
+SELECT DISTINCT h.session_key
+FROM h JOIN content c ON c.hash = h.hash
+WHERE CAST(c.body AS TEXT) LIKE ? ESCAPE '\'`
+
+	rows, err := r.db.QueryContext(ctx, q, since, "%"+likeEscaper.Replace(needle)+"%")
+	if err != nil {
+		return nil, fmt.Errorf("sessions matching user text: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string]bool{}
+	for rows.Next() {
+		var key string
+		if err := rows.Scan(&key); err != nil {
+			return nil, fmt.Errorf("scan session key: %w", err)
+		}
+		out[key] = true
 	}
 	return out, rows.Err()
 }

@@ -106,7 +106,7 @@ type RequestFilter struct {
 	SessionKey string // "none" is not special-cased — see ListRequests
 	Alias      string
 	StatusCode int
-	ErrorsOnly bool // status_code >= 400
+	ErrorsOnly bool // errorStatusSQL: >= 400, minus client hang-ups (#115)
 	Limit      int  // clamped to [1, maxRequestListLimit]; 0 means the default
 
 	// Kind filters to an exact requests.kind value ("client", "classifier",
@@ -186,7 +186,7 @@ type RequestRow struct {
 	RoutingRationale string `json:"routing_rationale"`
 	Domain           string `json:"domain,omitempty"`
 	Difficulty       string `json:"difficulty,omitempty"`
-	CostClass        string `json:"cost_class,omitempty"`
+	Workload         string `json:"workload,omitempty"`
 	// ClientEffort is the reasoning effort the client requested
 	// (output_config.effort), recorded as a request fact (#79). Empty means
 	// the client asked for none.
@@ -198,6 +198,16 @@ type RequestRow struct {
 	SentEffort     string `json:"sent_effort,omitempty"`
 	SentThinking   string `json:"sent_thinking,omitempty"`
 	ReasoningNote  string `json:"reasoning_note,omitempty"`
+	// ReasoningShaped: an operator rule's set: made (part of) the change.
+	ReasoningShaped bool `json:"reasoning_shaped,omitempty"`
+	// RouteSource is what decided the route (#112): explicit, alias, pin,
+	// rule, router or fallback. "" on rows recorded before the field and on
+	// internal calls.
+	RouteSource string `json:"route_source,omitempty"`
+	// PinOriginJSON is, on a pin hit, the turn that recorded the pin and why
+	// (#112), as JSON of types.PinOrigin; "" otherwise. Left as JSON so the
+	// store does not depend on the pipeline's type.
+	PinOriginJSON string `json:"pin_origin,omitempty"`
 	// Billing is "metered" or "subscription" as recorded when the request was
 	// served (#89); "" on rows that never reached an upstream or predate it.
 	// CostUSD on a subscription row is virtual — see RealCostUSD.
@@ -213,9 +223,15 @@ type RequestRow struct {
 	CostUSD      float64  `json:"cost_usd"`
 	LatencyMs    int64    `json:"latency_ms"`
 	// TTFTMs is time to first token (#67); 0 when not measured.
-	TTFTMs      int64  `json:"ttft_ms,omitempty"`
-	StatusCode  int64  `json:"status_code"`
-	Error       string `json:"error,omitempty"`
+	TTFTMs int64 `json:"ttft_ms,omitempty"`
+	// StopReason is the normalized upstream completion reason; empty when
+	// none arrived.
+	StopReason string `json:"stop_reason,omitempty"`
+	StatusCode int64  `json:"status_code"`
+	Error      string `json:"error,omitempty"`
+	// ErrorOrigin is who caused a failed outcome: "upstream", "arbiter" or
+	// "client" (#115). Empty on success and on rows recorded before #115.
+	ErrorOrigin string `json:"error_origin,omitempty"`
 	Stream      bool   `json:"stream"`
 	ConfigEpoch string `json:"config_epoch,omitempty"`
 	// Kind is "client" (real traffic, the default) or one of Arbiter's own
@@ -232,6 +248,14 @@ type RequestRow struct {
 	// session (a title call, a subagent run); empty for the main thread and
 	// for rows recorded before thread keys existed. See store.Event.ThreadKey.
 	ThreadKey string `json:"thread_key,omitempty"`
+
+	// UserTurn is which user turn of its conversation this request serves
+	// (#123); 0 for rows recorded before the column and for requests with no
+	// user message. See store.Event.UserTurn.
+	UserTurn int64 `json:"user_turn,omitempty"`
+	// ItemCount is how many items a one-shot call carried (#127): inputs
+	// embedded, documents reranked. 0 = chat, unknown, or recorded before it.
+	ItemCount int64 `json:"item_count,omitempty"`
 }
 
 // HasClassification reports whether a classifier result was recorded for this
@@ -255,7 +279,7 @@ type RequestRow struct {
 // classification output, and a title request is recorded by the stamp alone.
 func (r RequestRow) HasClassification() bool {
 	return r.RequiredCapabilities != nil ||
-		r.Domain != "" || r.Difficulty != "" || r.CostClass != ""
+		r.Domain != "" || r.Difficulty != "" || r.Workload != ""
 }
 
 // RequestDetail is the full record for one request. Unlike RequestRow it
@@ -297,10 +321,11 @@ type RequestDetail struct {
 // GetRequest so the two cannot drift into returning differently-shaped rows.
 const requestRowColumns = `
     id, trace_id, ts, CAST(ts AS TEXT), session_key, format, provider, model, actual_model, alias_used,
-    routing_rationale, domain, difficulty, cost_class, input_tokens, output_tokens,
+    routing_rationale, domain, difficulty, workload, input_tokens, output_tokens,
     cost_usd, latency_ms, status_code, error, stream, config_epoch, kind, request_kind, arrival_ts,
     CAST(arrival_ts AS TEXT), required_capabilities_json, tags_json, client_effort, thread_key,
-    client_thinking, sent_effort, sent_thinking, reasoning_note, billing, ttft_ms`
+    client_thinking, sent_effort, sent_thinking, reasoning_note, billing, ttft_ms, stop_reason, reasoning_shaped,
+    error_origin, route_source, pin_origin_json, user_turn, item_count`
 
 // ListRequests returns requests newest first, narrowed by f.
 //
@@ -335,7 +360,7 @@ func (r *Reader) ListRequests(ctx context.Context, f RequestFilter) ([]RequestRo
 		args = append(args, f.StatusCode)
 	}
 	if f.ErrorsOnly {
-		where = append(where, "status_code >= 400")
+		where = append(where, errorStatusSQL)
 	}
 	if f.Kind != "" {
 		where = append(where, "kind = ?")
@@ -399,6 +424,9 @@ func (r *Reader) ListRequests(ctx context.Context, f RequestFilter) ([]RequestRo
 type RequestExtra struct {
 	Confidence float64
 	Headers    map[string]string
+	// ReplyHeaders is the upstream's reply headers (#117); nil when none
+	// were recorded (no upstream reply, or a row older than the capture).
+	ReplyHeaders map[string]string
 	// CacheReadTokens / CacheWriteTokens are the upstream-reported cache
 	// usage, needed beside RequestRow.InputTokens to know the real prompt
 	// size (#51): on the Anthropic wire input_tokens excludes both.
@@ -424,7 +452,7 @@ func (r *Reader) RequestExtras(ctx context.Context, ids []int64) (map[int64]Requ
 		placeholders[i] = "?"
 		args = append(args, id)
 	}
-	q := `SELECT id, confidence, headers_json, cache_read_tokens, cache_write_tokens FROM requests WHERE id IN (` +
+	q := `SELECT id, confidence, headers_json, cache_read_tokens, cache_write_tokens, reply_headers_json FROM requests WHERE id IN (` +
 		strings.Join(placeholders, ", ") + `)`
 
 	rows, err := r.db.QueryContext(ctx, q, args...)
@@ -439,8 +467,9 @@ func (r *Reader) RequestExtras(ctx context.Context, ids []int64) (map[int64]Requ
 			conf    sql.NullFloat64
 			headers sql.NullString
 			cr, cw  sql.NullInt64
+			reply   sql.NullString
 		)
-		if err := rows.Scan(&id, &conf, &headers, &cr, &cw); err != nil {
+		if err := rows.Scan(&id, &conf, &headers, &cr, &cw, &reply); err != nil {
 			return nil, fmt.Errorf("scan request extra: %w", err)
 		}
 		e := RequestExtra{Confidence: conf.Float64, CacheReadTokens: cr.Int64, CacheWriteTokens: cw.Int64}
@@ -448,6 +477,9 @@ func (r *Reader) RequestExtras(ctx context.Context, ids []int64) (map[int64]Requ
 			// Same degrade-on-malformed-JSON behavior as GetRequest: never
 			// fails the whole page over one bad headers_json.
 			_ = json.Unmarshal([]byte(headers.String), &e.Headers)
+		}
+		if reply.Valid {
+			_ = json.Unmarshal([]byte(reply.String), &e.ReplyHeaders)
 		}
 		out[id] = e
 	}
@@ -469,7 +501,7 @@ FROM requests WHERE id = ?`
 		alias        sql.NullString
 		domain       sql.NullString
 		difficulty   sql.NullString
-		costCl       sql.NullString
+		workload     sql.NullString
 		capabilities sql.NullString
 		tags         sql.NullString
 		clientEffort sql.NullString
@@ -484,13 +516,14 @@ FROM requests WHERE id = ?`
 		tools        sql.NullString
 		client       sql.NullString
 		headers      sql.NullString
+		errOrigin    sql.NullString
 	)
 	err := r.db.QueryRowContext(ctx, q, id).Scan(
 		&d.ID, &d.TraceID, &tsRaw, &d.TsRaw, &session, &d.Format, &d.Provider, &d.Model, &actual, &alias,
-		&d.RoutingRationale, &domain, &difficulty, &costCl, &d.InputTokens, &d.OutputTokens,
+		&d.RoutingRationale, &domain, &difficulty, &workload, &d.InputTokens, &d.OutputTokens,
 		&d.CostUSD, &d.LatencyMs, &d.StatusCode, &errText, &d.Stream, &epoch, &d.Kind, &reqKind,
 		&arrivalTs, &arrivalTsRaw, &capabilities, &tags, &clientEffort, &thread,
-		&reasoning.clientThinking, &reasoning.sentEffort, &reasoning.sentThinking, &reasoning.note, &reasoning.billing, &reasoning.ttft,
+		&reasoning.clientThinking, &reasoning.sentEffort, &reasoning.sentThinking, &reasoning.note, &reasoning.billing, &reasoning.ttft, &reasoning.stopReason, &reasoning.shaped, &errOrigin, &reasoning.routeSource, &reasoning.pinOrigin, &reasoning.userTurn, &reasoning.itemCount,
 		&conf, &d.CacheReadTokens, &d.CacheWriteTokens, &tools, &client, &headers)
 	if errors.Is(err, sql.ErrNoRows) {
 		return RequestDetail{}, false, nil
@@ -507,7 +540,7 @@ FROM requests WHERE id = ?`
 	d.AliasUsed = alias.String
 	d.Domain = domain.String
 	d.Difficulty = difficulty.String
-	d.CostClass = costCl.String
+	d.Workload = workload.String
 	d.ClientEffort = clientEffort.String
 	reasoning.apply(&d.RequestRow)
 	if capabilities.Valid {
@@ -523,6 +556,7 @@ FROM requests WHERE id = ?`
 		}
 	}
 	d.Error = errText.String
+	d.ErrorOrigin = errOrigin.String
 	d.ConfigEpoch = epoch.String
 	d.RequestKind = reqKind.String
 	d.ThreadKey = thread.String
@@ -545,6 +579,11 @@ FROM requests WHERE id = ?`
 type reasoningColumns struct {
 	clientThinking, sentEffort, sentThinking, note, billing sql.NullString
 	ttft                                                    sql.NullInt64
+	stopReason                                              sql.NullString
+	shaped                                                  sql.NullBool
+	routeSource, pinOrigin                                  sql.NullString
+	userTurn                                                sql.NullInt64
+	itemCount                                               sql.NullInt64
 }
 
 func (c reasoningColumns) apply(row *RequestRow) {
@@ -554,6 +593,12 @@ func (c reasoningColumns) apply(row *RequestRow) {
 	row.ReasoningNote = c.note.String
 	row.Billing = c.billing.String
 	row.TTFTMs = c.ttft.Int64
+	row.StopReason = c.stopReason.String
+	row.ReasoningShaped = c.shaped.Bool
+	row.RouteSource = c.routeSource.String
+	row.PinOriginJSON = c.pinOrigin.String
+	row.UserTurn = c.userTurn.Int64
+	row.ItemCount = c.itemCount.Int64
 }
 
 // RealCostUSD is what the request actually cost: its list price, or 0 when it
@@ -586,7 +631,7 @@ func scanRequestRow(rows *sql.Rows) (RequestRow, error) {
 		alias        sql.NullString
 		domain       sql.NullString
 		difficulty   sql.NullString
-		costCl       sql.NullString
+		workload     sql.NullString
 		errText      sql.NullString
 		epoch        sql.NullString
 		reqKind      sql.NullString
@@ -597,13 +642,14 @@ func scanRequestRow(rows *sql.Rows) (RequestRow, error) {
 		clientEffort sql.NullString
 		thread       sql.NullString
 		reasoning    reasoningColumns
+		errOrigin    sql.NullString
 	)
 	if err := rows.Scan(&s.ID, &s.TraceID, &tsRaw, &s.TsRaw, &session, &s.Format, &s.Provider,
-		&s.Model, &actual, &alias, &s.RoutingRationale, &domain, &difficulty, &costCl,
+		&s.Model, &actual, &alias, &s.RoutingRationale, &domain, &difficulty, &workload,
 		&s.InputTokens, &s.OutputTokens, &s.CostUSD, &s.LatencyMs, &s.StatusCode,
 		&errText, &s.Stream, &epoch, &s.Kind, &reqKind, &arrivalTs, &arrivalTsRaw, &capabilities,
 		&tags, &clientEffort, &thread,
-		&reasoning.clientThinking, &reasoning.sentEffort, &reasoning.sentThinking, &reasoning.note, &reasoning.billing, &reasoning.ttft); err != nil {
+		&reasoning.clientThinking, &reasoning.sentEffort, &reasoning.sentThinking, &reasoning.note, &reasoning.billing, &reasoning.ttft, &reasoning.stopReason, &reasoning.shaped, &errOrigin, &reasoning.routeSource, &reasoning.pinOrigin, &reasoning.userTurn, &reasoning.itemCount); err != nil {
 		return RequestRow{}, fmt.Errorf("scan request row: %w", err)
 	}
 	s.Ts = formatTime(tsRaw)
@@ -614,7 +660,7 @@ func scanRequestRow(rows *sql.Rows) (RequestRow, error) {
 	s.AliasUsed = alias.String
 	s.Domain = domain.String
 	s.Difficulty = difficulty.String
-	s.CostClass = costCl.String
+	s.Workload = workload.String
 	s.ClientEffort = clientEffort.String
 	reasoning.apply(&s)
 	if capabilities.Valid {
@@ -628,6 +674,7 @@ func scanRequestRow(rows *sql.Rows) (RequestRow, error) {
 		}
 	}
 	s.Error = errText.String
+	s.ErrorOrigin = errOrigin.String
 	s.ConfigEpoch = epoch.String
 	s.RequestKind = reqKind.String
 	s.ThreadKey = thread.String
@@ -655,3 +702,15 @@ func formatTime(v interface{}) string {
 		return fmt.Sprint(t)
 	}
 }
+
+// StatusClientClosed is the status recorded when the client hung up before
+// the response finished (nginx's 499, #115). It is not a failure, so it is
+// left out of every error count and the errors-only filter.
+const StatusClientClosed = 499
+
+// errorStatusSQL is the one definition of "this row is an error" for every
+// count and filter in the store, so the rule can't drift between views.
+const errorStatusSQL = "(status_code >= 400 AND status_code <> 499)"
+
+// IsErrorStatus is errorStatusSQL for code that holds a row in memory.
+func IsErrorStatus(code int64) bool { return code >= 400 && code != StatusClientClosed }

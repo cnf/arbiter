@@ -18,12 +18,16 @@ import (
 var funcs = stdhtml.FuncMap{
 	"usd":         fmtUSD,
 	"cost":        fmtCost,
+	"cost2":       fmtCost2,
+	"costMark":    fmtCostMark,
+	"vusd":        fmtVirtualUSD,
 	"tokens":      fmtTokens,
 	"dur":         fmtDur,
 	"ago":         fmtAgo,
 	"ts":          fmtTs,
 	"clock":       fmtClock,
 	"statusClass": statusClass,
+	"outcome":     outcomeLabel,
 	"trunc":       truncBody,
 	"wasCut":      wasCut,
 	"clampLong":   visualClampLen,
@@ -37,6 +41,7 @@ var funcs = stdhtml.FuncMap{
 	"chars":       fmtChars,
 	"bytes":       fmtBytes,
 	"trace8":      fmtTrace,
+	"splitEsc":    splitNewlineEscapes,
 	// Overview (#54). cacheClass/pctWidth exist so the drawer's gauge can be
 	// coloured and sized without the template doing arithmetic or holding the
 	// thresholds; nodeURL keeps query-string assembly out of the template,
@@ -45,6 +50,9 @@ var funcs = stdhtml.FuncMap{
 	"pctWidth":      pctWidth,
 	"nodeURL":       nodeURL,
 	"sinceChoices":  sinceChoices,
+	"endpointRoute": endpointRoute,
+	"per1kItems":    fmtPer1kItems,
+	"items":         fmtItems,
 	"activeSince":   activeSince,
 	"sinceLabelFor": sinceLabelFor,
 	// requestsForBlock builds the drill-down link from a repeated block to the
@@ -59,6 +67,9 @@ var funcs = stdhtml.FuncMap{
 	"blockPreviewBytes": func() int { return blockPreviewBytes },
 	"preview":           previewText,
 	"whitespaceOnly":    isWhitespaceOnly,
+	// Models page.
+	"perMTok":    fmtPerMTok,
+	"tokenLimit": fmtTokenLimit,
 }
 
 // fmtTrace returns a trace id's short form for display. A trace id is a
@@ -147,15 +158,38 @@ func sessionsNavHref(raw string) string {
 // fmtUSD renders a cost. Per-request costs are fractions of a cent, so two
 // decimals would render most rows as $0.00 and hide the differences the page
 // exists to show.
-func fmtUSD(v float64) string {
+func fmtUSD(v float64) string { return fmtMoney("$", v) }
+
+// fmtMoney is fmtUSD with the currency sign as a parameter, so a virtual
+// amount can carry ¤ at full precision (see fmtCostMark).
+func fmtMoney(sign string, v float64) string {
 	if v == 0 {
-		return "$0"
+		return sign + "0"
 	}
 	if v < 0.01 {
-		return fmt.Sprintf("$%.6f", v)
+		return fmt.Sprintf("%s%.6f", sign, v)
 	}
-	return fmt.Sprintf("$%.4f", v)
+	return fmt.Sprintf("%s%.4f", sign, v)
 }
+
+// fmtCostMark is fmtCost's compact form at full precision: the virtual part
+// is written in ¤ instead of labelled — "$0.0185 (+¤5.0952)", or "¤5.0952"
+// when nothing was paid. For per-request figures, where fmtCost2's cent
+// rounding would hide the differences; the word "virtual" belongs in the
+// hover title (fmtCost).
+func fmtCostMark(list, real float64) string {
+	virtual := list - real
+	switch {
+	case virtual <= 0:
+		return fmtUSD(real)
+	case real == 0:
+		return fmtMoney(virtualSign, virtual)
+	}
+	return fmtUSD(real) + " (+" + fmtMoney(virtualSign, virtual) + ")"
+}
+
+// fmtVirtualUSD renders a wholly virtual amount at full precision: "¤2.1000".
+func fmtVirtualUSD(v float64) string { return fmtMoney(virtualSign, v) }
 
 // fmtCost renders a cost that may be partly or wholly virtual (#89): list is
 // the list price of everything counted, real the part actually paid. The two
@@ -171,6 +205,41 @@ func fmtCost(list, real float64) string {
 		return fmtUSD(virtual) + " virtual"
 	}
 	return fmtUSD(real) + " (+" + fmtUSD(virtual) + " virtual)"
+}
+
+// fmtUSD2 renders a cost rounded to cents, for summary figures (the Sessions
+// lane header and in-view totals, #114) where fractions of a cent are noise.
+// A nonzero amount that would round to $0.00 renders "<$0.01" so it never
+// reads as free. Per-request detail (node tooltips, the detail panel) keeps
+// fmtUSD's full precision.
+func fmtUSD2(v float64) string { return fmtMoney2("$", v) }
+
+// fmtMoney2 is fmtUSD2 with the currency sign as a parameter, so the virtual
+// part of a cost can carry ¤ instead of $.
+func fmtMoney2(sign string, v float64) string {
+	if v > 0 && v < 0.005 {
+		return "<" + sign + "0.01"
+	}
+	return fmt.Sprintf("%s%.2f", sign, v)
+}
+
+// virtualSign marks a virtual (list-price, not paid) amount in the compact
+// Sessions figures: "¤2.10" instead of "$2.10 virtual" (#114). The word
+// "virtual" lives in the hover title instead (the full fmtCost form).
+const virtualSign = "\u00a4"
+
+// fmtCost2 is fmtCost with fmtUSD2 rounding and the compact virtual form:
+// the real/virtual split is kept, but the virtual part is written in ¤
+// rather than labelled — "$0.40 (+¤2.10)", or "¤2.10" when nothing was paid.
+func fmtCost2(list, real float64) string {
+	virtual := list - real
+	switch {
+	case virtual <= 0:
+		return fmtUSD2(real)
+	case real == 0:
+		return fmtMoney2(virtualSign, virtual)
+	}
+	return fmtUSD2(real) + " (+" + fmtMoney2(virtualSign, virtual) + ")"
 }
 
 // fmtPct renders a 0–1 ratio as a percentage.
@@ -293,9 +362,12 @@ func parseTS(s string) (time.Time, bool) {
 
 // statusClass maps an HTTP status to a CSS class. It returns an identifier
 // (never a body), which is the one kind of stored-ish value a template may use
-// in a class attribute.
+// in a class attribute. A client hang-up (499, #115) is not a failure and gets
+// its own neutral class rather than the 4xx warn colour.
 func statusClass(code int64) string {
 	switch {
+	case code == store.StatusClientClosed:
+		return "s-cancel"
 	case code >= 500:
 		return "s-err"
 	case code >= 400:
@@ -307,6 +379,28 @@ func statusClass(code int64) string {
 	default:
 		return "s-none"
 	}
+}
+
+// outcomeLabel says, in words, who ended a request that did not succeed
+// (#115). Arbiter must not let a status number imply something that didn't
+// happen: a 502 reads as "upstream failed", so a row whose origin is known is
+// labelled by that origin, and a pre-#115 "context canceled" 502, whose cause
+// can no longer be told, says so instead of guessing. Empty for a success or a
+// failure with nothing to add beyond its status.
+func outcomeLabel(code int64, errText, origin string) string {
+	switch {
+	case code == store.StatusClientClosed:
+		return "Cancelled by client"
+	case origin == "arbiter" && code == 504:
+		return "Arbiter stopped the stream: no data from upstream"
+	case origin == "arbiter":
+		return "Arbiter error"
+	case origin == "upstream":
+		return "Upstream error"
+	case origin == "" && code == 502 && strings.Contains(errText, "context canceled"):
+		return "Cause unknown (recorded before #115)"
+	}
+	return ""
 }
 
 // truncBody cuts a stored body to the preview cap on a rune boundary, so a

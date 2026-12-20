@@ -8,6 +8,7 @@
 #   cheapest_input    lowest input_cost_per_mtok
 #   cheapest_output   lowest output_cost_per_mtok
 #   fastest           lowest latency_ms_p50
+#   ordered           always the first-listed member
 #
 # The cost/latency strategies read `model_catalog` — static figures, keyed by
 # provider+model, in USD per million tokens and milliseconds. A member with
@@ -23,7 +24,14 @@
 # A row also carries what the model CAN DO (`input_modalities`,
 # `max_input_tokens`, `max_output_tokens`, `metadata`), which `/v1/models`
 # advertises and a policy rule can route on via `requires_input_modalities`
-# (see docs/examples/router-policy-rules.yaml).
+# (see docs/examples/router-policy-rules.yaml). `max_input_tokens` also gates
+# routing: a rule, group member or fallback whose window is too small for the
+# request is skipped.
+#
+# A member naming a model with a variant suffix (`vendor/model:free`, see
+# docs/examples/router-alias-shapes.yaml) and no catalog row of its own uses
+# the base model's row; a `:free` suffix zeroes its costs, so `cheapest_*`
+# ranks it first. An exact row for the suffixed name always wins.
 #
 # Load this file directly to see it work:
 #   go run ./cmd/arbiter --config docs/examples/router-group-select.yaml
@@ -38,7 +46,7 @@ providers:
     models: ["claude-3-haiku-20250307"]
   openrouter:
     type: "openai"
-    endpoint: "${OPENROUTER_URL}"
+    endpoint: "https://openrouter.ai/api/v1"
     key: "${OPENROUTER_API_KEY}"
     models: ["openrouter/free"]
   local:
@@ -49,7 +57,7 @@ providers:
 aliases:
   free-search:
     type: "group"
-    select: "cheapest_input"           # random | cheapest_input | cheapest_output | fastest
+    select: "cheapest_input"           # random | cheapest_input | cheapest_output | fastest | ordered
     members:
       - { provider: "openrouter", model: "openrouter/free" }
       - { provider: "claude", model: "claude-3-haiku-20250307" }

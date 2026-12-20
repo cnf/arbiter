@@ -127,6 +127,35 @@ func TestReasoningForWithoutOriginalFormatPassesThrough(t *testing.T) {
 	}
 }
 
+// A classifier call's own `set: {thinking: disabled}` (no OriginalFormat)
+// must reach both wires: Anthropic as `thinking: {type: disabled}` — Haiku
+// 5.5 thinks by default and would otherwise spend the 16-token reply budget
+// thinking — and OpenAI as reasoning_effort none.
+func TestClassifierShapingReachesBothWires(t *testing.T) {
+	norm := &types.NormalizedRequest{
+		Model: "m", MaxTokens: 16,
+		Messages: []types.Message{{Role: "user", Content: []types.ContentBlock{types.TextBlock("hi")}}},
+		Shaping: &types.ReasoningShaping{
+			Thinking: types.ShapeKnob{Set: true, Value: "disabled", Rule: `classifier "c"`},
+			Effort:   types.ShapeKnob{Set: true, Value: "low", Rule: `classifier "c"`},
+		},
+	}
+	a := wireOf(t, normalizedToAnthropicRequest(norm))
+	if th, ok := a["thinking"].(map[string]any); !ok || th["type"] != "disabled" {
+		t.Errorf("anthropic thinking = %v, want {type: disabled}", a["thinking"])
+	}
+	if oc, ok := a["output_config"].(map[string]any); !ok || oc["effort"] != "low" {
+		t.Errorf("anthropic output_config = %v, want effort low", a["output_config"])
+	}
+
+	onlyThinking := *norm
+	onlyThinking.Shaping = &types.ReasoningShaping{Thinking: norm.Shaping.Thinking}
+	o := wireOf(t, normalizedToOpenAIRequest(&onlyThinking))
+	if o["reasoning_effort"] != "none" {
+		t.Errorf("openai reasoning_effort = %v, want none", o["reasoning_effort"])
+	}
+}
+
 // #88 phase 2: a rule's shaping replaces the client's values before the
 // wire-format mapping, and the note names the rule and the change.
 func TestShapingAppliesBeforeMapping(t *testing.T) {
@@ -183,5 +212,25 @@ func TestShapingAppliesBeforeMapping(t *testing.T) {
 	ReasoningFor(&req, "openai")
 	if req.OutputEffort != "high" {
 		t.Errorf("client effort mutated to %q", req.OutputEffort)
+	}
+}
+
+// Shaped tells a rule's set: apart from a wire-format mapping, so the UI can
+// mark only deliberate changes.
+func TestReasoningShapedOnlyForRuleChanges(t *testing.T) {
+	mapped := ReasoningFor(&types.NormalizedRequest{OriginalFormat: "anthropic",
+		Thinking: &types.AnthropicThinking{Type: "adaptive"}}, "openai")
+	if mapped.Note == "" || mapped.Shaped {
+		t.Errorf("wire mapping: note %q shaped %v, want a note and shaped false", mapped.Note, mapped.Shaped)
+	}
+	shaped := ReasoningFor(&types.NormalizedRequest{OriginalFormat: "openai", OutputEffort: "high",
+		Shaping: &types.ReasoningShaping{Effort: types.ShapeKnob{Set: true, Value: "low", Rule: "r"}}}, "openai")
+	if !shaped.Shaped {
+		t.Errorf("rule set effort: shaped false, want true (note %q)", shaped.Note)
+	}
+	same := ReasoningFor(&types.NormalizedRequest{OriginalFormat: "openai", OutputEffort: "low",
+		Shaping: &types.ReasoningShaping{Effort: types.ShapeKnob{Set: true, Value: "low", Rule: "r"}}}, "openai")
+	if same.Shaped {
+		t.Error("a set: to the value already sent is no change, but was marked shaped")
 	}
 }

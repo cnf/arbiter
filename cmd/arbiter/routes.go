@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log/slog"
 	stdhttp "net/http"
+	"strings"
 
 	arbiterhttp "github.com/cnf/arbiter/internal/http"
 	"github.com/cnf/arbiter/internal/ui"
@@ -13,12 +14,16 @@ import (
 // newRouter registers every HTTP route. Routes are grouped here rather than
 // inline in main so the /admin/* gate is exercised by a real request in tests
 // rather than asserted by reading the wiring. forwardAuthHeader is the
-// configured admin gate header ("" = ungated).
-func newRouter(handler *arbiterhttp.Handler, admin *arbiterhttp.AdminHandler, stats *arbiterhttp.StatsHandler, adminUI *ui.Handler, forwardAuthHeader string) *mux.Router {
+// configured admin gate header ("" = ungated). basePath is admin.base_path,
+// the subpath a reverse proxy serves Arbiter under ("" = the root): routes stay
+// at the root (stripBasePath removes the prefix from a request that still
+// carries it), and only the redirects below, which the browser resolves, carry
+// it.
+func newRouter(handler *arbiterhttp.Handler, admin *arbiterhttp.AdminHandler, stats *arbiterhttp.StatsHandler, adminUI *ui.Handler, forwardAuthHeader, basePath string) *mux.Router {
 	r := mux.NewRouter()
 	r.NotFoundHandler = stdhttp.HandlerFunc(notFoundJSON)
 	r.HandleFunc("/", func(w stdhttp.ResponseWriter, req *stdhttp.Request) {
-		stdhttp.Redirect(w, req, "/admin/ui/", stdhttp.StatusFound)
+		stdhttp.Redirect(w, req, basePath+"/admin/ui/", stdhttp.StatusFound)
 	}).Methods("GET")
 	// Both chat endpoints are registered plain and /v1-prefixed, matching
 	// /models below: a client's base_url convention (whether it already
@@ -29,6 +34,10 @@ func newRouter(handler *arbiterhttp.Handler, admin *arbiterhttp.AdminHandler, st
 	r.HandleFunc("/v1/chat/completions", handler.CompletionsHandler).Methods("POST")
 	r.HandleFunc("/responses", handler.ResponsesHandler).Methods("POST")
 	r.HandleFunc("/v1/responses", handler.ResponsesHandler).Methods("POST")
+	r.HandleFunc("/embeddings", handler.EmbeddingsHandler).Methods("POST")
+	r.HandleFunc("/v1/embeddings", handler.EmbeddingsHandler).Methods("POST")
+	r.HandleFunc("/rerank", handler.RerankHandler).Methods("POST")
+	r.HandleFunc("/v1/rerank", handler.RerankHandler).Methods("POST")
 	r.HandleFunc("/models", handler.ModelsHandler).Methods("GET")
 	r.HandleFunc("/v1/models", handler.ModelsHandler).Methods("GET")
 	r.HandleFunc("/health", func(w stdhttp.ResponseWriter, req *stdhttp.Request) {
@@ -75,21 +84,28 @@ func newRouter(handler *arbiterhttp.Handler, admin *arbiterhttp.AdminHandler, st
 	// set gets an unstyled 401 on everything including the CSS — see the
 	// README's admin section.
 	r.HandleFunc("/admin/ui/", arbiterhttp.Gate(forwardAuthHeader, func(w stdhttp.ResponseWriter, req *stdhttp.Request) {
-		stdhttp.Redirect(w, req, "/admin/ui/overview", stdhttp.StatusFound)
+		stdhttp.Redirect(w, req, basePath+"/admin/ui/overview", stdhttp.StatusFound)
 	})).Methods("GET")
 	r.HandleFunc("/admin/ui/requests/{id}/guardrail-diff", arbiterhttp.Gate(forwardAuthHeader, adminUI.GuardrailDiffHandler)).Methods("GET")
+	r.HandleFunc("/admin/ui/requests/{id}/json", arbiterhttp.Gate(forwardAuthHeader, adminUI.RequestJSONHandler)).Methods("GET")
 
 	// Conversations. The key is a query parameter, not a path segment: session
 	// keys are opaque and may be arbitrary client-supplied header values, so a
 	// `/` or a `:` in one would break the route. This mirrors /admin/stats/session.
 	r.HandleFunc("/admin/ui/sessions", arbiterhttp.Gate(forwardAuthHeader, adminUI.SessionsHandler)).Methods("GET")
 	r.HandleFunc("/admin/ui/sessions/tail", arbiterhttp.Gate(forwardAuthHeader, adminUI.SessionsTailHandler)).Methods("GET")
+	// Shell state (#113): the banner and in-memory nav stats, polled by
+	// shell.js; a 204 until a reload changes them.
+	r.HandleFunc("/admin/ui/shell", arbiterhttp.Gate(forwardAuthHeader, adminUI.ShellStateHandler)).Methods("GET")
 	r.HandleFunc("/admin/ui/session", arbiterhttp.Gate(forwardAuthHeader, adminUI.SessionHandler)).Methods("GET")
 
 	// Overview (#54): the routing-flow page. The old pivot explorer and its
 	// series.json chart endpoint were deleted with it — the rebuild is
 	// greenfield, so nothing of that page survives to route to.
 	r.HandleFunc("/admin/ui/overview", arbiterhttp.Gate(forwardAuthHeader, adminUI.OverviewHandler)).Methods("GET")
+	// Live KPI/quota refresh (#113): 204 unless a request or a quota poll
+	// landed since the caller's markers; never re-runs the flow query.
+	r.HandleFunc("/admin/ui/overview/live", arbiterhttp.Gate(forwardAuthHeader, adminUI.OverviewLiveHandler)).Methods("GET")
 	// The per-node drawer, fetched on click. Registered before nothing in
 	// particular, but kept adjacent to its page: it is a fragment-only endpoint
 	// and has no full-page form.
@@ -100,6 +116,16 @@ func newRouter(handler *arbiterhttp.Handler, admin *arbiterhttp.AdminHandler, st
 	// config. Does not depend on the event store, unlike every other page
 	// here, so it is reachable even with storage.path unset.
 	r.HandleFunc("/admin/ui/config", arbiterhttp.Gate(forwardAuthHeader, adminUI.ConfigHandler)).Methods("GET")
+	// The config page's dry-run form (#106): POST traces a request against the
+	// live config without sending it anywhere.
+	r.HandleFunc("/admin/ui/config/dryrun", arbiterhttp.Gate(forwardAuthHeader, adminUI.DryRunHandler)).Methods("GET", "POST")
+	// Models: every declared provider model with its catalog data and
+	// recorded usage. Config-backed like /admin/ui/config, so it renders with
+	// storage.path unset (without the usage columns).
+	r.HandleFunc("/admin/ui/models", arbiterhttp.Gate(forwardAuthHeader, adminUI.ModelsHandler)).Methods("GET")
+	// Endpoints (#127): stats and the newest calls for /v1/embeddings and
+	// /v1/rerank, which carry no session and so have no lane.
+	r.HandleFunc("/admin/ui/endpoints", arbiterhttp.Gate(forwardAuthHeader, adminUI.EndpointsHandler)).Methods("GET")
 
 	// Discovery: the blocks that recur across requests, and the drill-down from
 	// one block to the requests containing it. The block page takes ?hash= rather
@@ -124,6 +150,48 @@ func newRouter(handler *arbiterhttp.Handler, admin *arbiterhttp.AdminHandler, st
 	// method value rather than as an http.Handler.
 	r.PathPrefix("/admin/ui/static/").HandlerFunc(arbiterhttp.Gate(forwardAuthHeader, adminUI.StaticHandler)).Methods("GET")
 	return r
+}
+
+// stripBasePath removes admin.base_path from a request that still carries it,
+// so Arbiter answers both a proxy that strips the prefix and one that passes
+// it through (#129). A request without the prefix is served unchanged: the
+// API keeps answering at the root whatever the proxy does. A bare base path
+// ("/arbiter") becomes "/", which redirects into the UI. Config validation
+// keeps the prefix off Arbiter's own top-level paths, so stripping it can
+// never rewrite one of Arbiter's own requests.
+func stripBasePath(basePath string, h stdhttp.Handler) stdhttp.Handler {
+	if basePath == "" {
+		return h
+	}
+	strip := func(p string) (string, bool) {
+		if p == basePath {
+			return "/", true
+		}
+		if strings.HasPrefix(p, basePath+"/") {
+			return p[len(basePath):], true
+		}
+		return p, false
+	}
+	return stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, req *stdhttp.Request) {
+		p, ok := strip(req.URL.Path)
+		if !ok {
+			h.ServeHTTP(w, req)
+			return
+		}
+		r2 := req.Clone(req.Context())
+		r2.URL.Path = p
+		if req.URL.RawPath != "" {
+			// RawPath is only set when it differs from Path's own encoding;
+			// a value that no longer lines up with the new Path is dropped
+			// rather than kept stale.
+			if rp, rok := strip(req.URL.RawPath); rok {
+				r2.URL.RawPath = rp
+			} else {
+				r2.URL.RawPath = ""
+			}
+		}
+		h.ServeHTTP(w, r2)
+	})
 }
 
 // notFoundJSON answers an unmatched route with a JSON body instead of Go's

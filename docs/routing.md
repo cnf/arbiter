@@ -112,6 +112,10 @@ rules:
   disabled` on an OpenAI-format upstream is sent as `reasoning_effort: none`.
 - Only requests that reach the rules are shaped: a concrete model name or a
   pinned/group alias goes out as the client sent it.
+- An `llm` classifier takes the same `set:` in its `config:` for its own
+  classification call (rules never see that call). Its reply budget is 16
+  tokens, so a model that thinks by default needs `set: { thinking: disabled,
+  effort: low }` or it can spend the budget thinking and return no label.
 - The shaping is decided on a conversation's first turn and **frozen on its
   session pin**: later turns skip routing and reuse it, so effort/thinking stay
   stable for the whole conversation (no prompt-cache invalidation). A config
@@ -141,8 +145,9 @@ no earlier rule covers.
 
 A complete, loadable policy-router config — the full `when` vocabulary
 (`domain`, `difficulty`, `tags`, `capabilities`, `requires_input_modalities`,
-`request_kind`, `effort`), an alias target, a literal provider/model target, a
-`stop` refusal, and a `simple` router chained as the default — is in
+`quota_used_below`, `request_kind`, `effort`), an alias target, a literal
+provider/model target, a `stop` refusal, and a `simple` router chained as the
+default — is in
 **[docs/examples/router-policy-rules.yaml](examples/router-policy-rules.yaml)**.
 
 Aliases are client-facing and appear in `/models` alongside provider models
@@ -245,6 +250,7 @@ A `group` alias's `select:` decides which member becomes the primary:
 | `cheapest_input` | lowest `input_cost_per_mtok` |
 | `cheapest_output` | lowest `output_cost_per_mtok` |
 | `fastest` | lowest `latency_ms_p50` |
+| `ordered` | always the first-listed member |
 
 A complete, loadable config (three members, `model_catalog` with cost and
 capability fields) is in
@@ -286,6 +292,8 @@ policy rules can route on:
 | `input_modalities` | What the model accepts: `text`, `image`, `file` |
 | `max_input_tokens` | Input context window |
 | `max_output_tokens` | Output limit |
+| `mode` | `embedding` or `rerank`; omitted for chat. Load fails if such a row's model is not listed under the provider's `embeddings:` / `rerank:` |
+| `cost_per_query` | Flat price per request, US dollars (per-query rerank: Cohere, Bedrock, Vertex). Added to the token prices; a Cohere reply's billed search units multiply it |
 | `metadata` | Free-form; forwarded to `/v1/models` verbatim |
 
 **Absence means unknown, not false.** If a row omits `input_modalities`, or has
@@ -489,6 +497,10 @@ uses), never a tokenizer count.
   unnoticed. Start a new conversation or compact this one.
 - **Nothing fits:** a 400 lists each model that was skipped and why.
 
+A complete, loadable config (catalog windows, a `fit` and a `strict` force
+alias, a rule skipped for size with a catch-all reaching the full window) is in
+**[docs/examples/router-context-window.yaml](examples/router-context-window.yaml)**.
+
 ### Promising a window: `context_window`
 
 Clients size their context from `/models`. An alias has no window of its own,
@@ -615,6 +627,72 @@ rules:
     provider: "text-model"
 ```
 
+## Routing on quota windows
+
+A rule may demand that its **target provider's** subscription quota windows
+sit below given used fractions — for a Claude subscription behind CLIProxyAPI,
+say, where the 5-hour window is the real limit:
+
+```yaml
+rules:
+  - when: { quota_used_below: { "5h": 0.9 } }
+    provider: "claude"          # used only while claude's 5h window is under 90%
+  - when: {}                    # catch-all
+    provider: "openrouter"      # metered, no window
+```
+
+Window names are Anthropic's own: `5h`, `7d`. The numbers are **used**
+fractions (0.9 = 90% used), so the threshold reads as "stop sending traffic
+here once the window reaches this".
+
+- A rule whose target's reading is **at or over** a threshold is **skipped**,
+  and matching continues to the next rule — the same target-guard mechanism
+  `requires_input_modalities` uses (see "Routing on what a model can do").
+- **Only positive evidence skips.** A window with no reading yet, or one whose
+  reset time has passed (a new, empty window), lets the guarded rule apply.
+  Skipping on unknown would stop the traffic that is the only thing able to
+  refresh a reading, locking the provider out of routing for good.
+- An aged reading still counts: utilisation only moves when a request goes
+  through the credential, and that request refreshes when it was observed.
+- Every skip is bounded by the reading it rests on: the reading stops existing
+  at the window's reset, so nothing is blocked past the window it was measured
+  in. A request sent on a stale-looking reading that really is over gets the
+  upstream's 429, which the cooldown store records (also timed).
+- The guard reads the same tracker the Overview's quota card reads, so a
+  provider needs a `quota:` block (see "Quota windows" in
+  [observability.md](observability.md)). Without a quota source the reading is
+  unknown, so the guarded rule simply always applies.
+- **A session-affinity pin is not touched by the guard** (a pinned conversation
+  stays on its provider, to keep its warm prompt cache). The guard only affects
+  the rule-matching path.
+- A threshold must be above 0 and at most 1; anything else fails the load,
+  naming the window, rather than silently dropping the condition.
+
+## Workload
+
+`workload` is a contested axis like `domain`: classifiers fill it, the
+highest-confidence answer wins, an escape verdict fills it with `unmatched`,
+and a force alias may set it. Unlike `domain`, its vocabulary is **closed** —
+`one-shot`, `interactive`, `extended`, `agentic` — and any other value a
+classifier, force alias or `when:` rule names fails the load.
+
+```yaml
+- when: { workload: "agentic" }
+  target: "long-runner"
+```
+
+### `cost_class` is removed
+
+`workload` replaces `cost_class`.
+
+- A classifier with `axis: cost_class`, or a decisions question on that axis,
+  is ignored with a warning on startup and on every reload (a decisions
+  classifier left with no questions is ignored too). So is a force alias's
+  `cost_class` key.
+- A policy rule with `cost_class` (or `cost_sensitivity`) in its `when` **fails
+  the load**, naming `workload`: dropping only that condition would widen the
+  rule to traffic it never matched.
+
 ## Routing on freeform tags
 
 `tags` is the one axis Arbiter assigns **no meaning** to. Classifiers declare
@@ -626,7 +704,7 @@ rule matches them by set membership:
   target: "py-strong"
 ```
 
-Like `capabilities` (and unlike `domain`/`difficulty`/`cost_class`), tags are
+Like `capabilities` (and unlike `domain`/`difficulty`/`workload`), tags are
 **additive**: several classifiers may each contribute tags and the results
 union; there is no confidence contest and no `unmatched` sentinel. A tag rule
 requires **every** listed tag to be present (a subset requirement), and an
@@ -683,20 +761,24 @@ prompt text and one call's prompt can be diffed against the next. (That is for
 comparability only: a prompt this short is below every provider's minimum
 cacheable length, so it is never cached either way.)
 
-`escape` names the label meaning "no category fits" and **fills no axis at
-all** — the axis is left empty, so a policy router's `when: {domain: ...}` rules
-simply don't match and a chained router takes over. That is the point: without
+`escape` names the label meaning "no category fits". Its verdict fills the
+axis with the reserved value `unmatched` (on the additive `capabilities` and
+`tags` axes it adds nothing), so `when: {domain: ...}` rules naming a real
+category don't match, a `when: {domain: "unmatched"}` rule can catch it
+explicitly, and otherwise a chained router takes over. A real value from any
+other classifier always outranks `unmatched` in the merge. That is the point: without
 an escape label, "nothing fits" can only be expressed as a wrong category or an
 off-list reply, and an off-list reply counts as a *failure* that falls back to
 the heuristic — so the model's honest uncertainty is indistinguishable from a
 broken call. The verdict is still recorded as a successful call with confidence
-1.0; it just carries no value. A bare `none` reply is also accepted as escape
+1.0. A bare `none` reply is also accepted as escape
 whenever an escape label is configured.
 
 `alias` is resolved exactly the way a client-named alias is — a group alias's
 member selection and its unselected siblings (tried in order on failure) work
-the same way here as they do for real traffic. The alternative `model:`
-(`"provider/model"`) addresses a declared model directly, with no alias at all —
+the same way here as they do for real traffic. The alternative `model:` (a
+bare model name listed in some provider's `models:`, not `"provider/model"`)
+addresses a declared model directly, with no alias at all —
 the form a classifier uses when it is itself reached as a fallback from another
 classifier, where a client-facing alias would be wrong. Exactly one of `alias`
 or `model` must be set. `fallback` names another
@@ -708,8 +790,9 @@ upstream error, or a reply that doesn't match any configured label exactly
 itself; `MergedClassifier` aborts its *entire* merge on any sub-classifier
 error, so a bubbled failure here would silently kill every other axis being
 classified alongside it, not just this one — the fallback exists precisely so
-that never happens. A `fallback` naming another `"llm"` classifier is
-rejected at config load — no chained LLM fallbacks.
+that never happens. A `fallback` naming another model-backed classifier
+(`"llm"` or `"decisions"`) is rejected at config load — no chained model
+fallbacks.
 
 `only_if_unset` is the *other* way a model call is avoided: where `fallback`
 handles a model call that *failed*, `only_if_unset` prevents the call from
@@ -719,8 +802,8 @@ cost, no recorded attempt — unless its axis is still empty after every
 classifier declared before it. The pattern it encodes is "cheap first, model
 only if needed": declare a heuristic before the llm classifier, and the model
 call fires only when the heuristic left the axis empty. An escape/"other"
-verdict fills no axis, so it counts as empty and the gated classifier still
-runs. The skip is per axis: a gated `domain` classifier still runs when only
+verdict's `unmatched` counts as still unset here, so the gated classifier
+still runs. The skip is per axis: a gated `domain` classifier still runs when only
 the `difficulty` axis was filled elsewhere. A decisions classifier, whose one call
 answers several axes, is skipped only when *every* axis it would fill is
 already set — any unanswered axis justifies the call. Only model-backed types
@@ -786,10 +869,12 @@ probability per answer, which the LLM classifier can only ever set to `1.0`.
 own probability. That is what makes a decision model fit Arbiter's multi-axis
 `Signals`: several axes, one request. Each question declares its own `axis`
 (there is no classifier-level `axis:`), and two questions may not fill the same
-axis — they would race for it with nothing to break the tie.
+axis — they would race for it with nothing to break the tie. The additive
+`capabilities` and `tags` axes are the exception: they are sets, so several
+questions may each add a value to them.
 
 Because one call answers several axes, a single "how sure was this classifier"
-number would be a lie: a 0.98 domain pick would carry a 0.61 cost_class verdict
+number would be a lie: a 0.98 domain pick would carry a 0.61 workload verdict
 at 0.98 and beat a legitimate classifier on that axis. So a decisions classifier
 reports **per-axis confidence** (`Signals.AxisConfidence`), and the merge picks
 each axis's winner on that axis's own number. `Signals.Confidence` stays the
@@ -800,7 +885,7 @@ question is dropped (and recorded on the call's row) while the axes that were
 answered stand, since each axis is resolved independently.
 
 Three primitives are built: `choice` (pick one of several labels, shown above
-for `domain` and `cost_class`), `noul` (a bare yes/no), and `score` (a
+for `domain` and `workload`), `noul` (a bare yes/no), and `score` (a
 fractional position on an ordered rubric). A `noul` question declares `value`
 instead of `labels`: answering "yes" (probability > 0.5) applies that value to
 the axis; answering "no" applies nothing and leaves the axis exactly as it
@@ -822,23 +907,65 @@ when the axis is genuinely a scale rather than a set of categories — effort or
 cost class, for instance, is arguably better asked as a score than a choice.
 
 A complete, loadable config showing all three question types (`choice`,
-`score`, `noul`), the `decisions` provider type, and an `only_if_unset`
+`score`, `noul`), a provider's `decisions:` list, and an `only_if_unset`
 guard is in
 **[docs/examples/classifier-decisions.yaml](examples/classifier-decisions.yaml)**.
 
-**A `type: "decisions"` provider's `endpoint` is the complete URL**, and nothing
-is appended to it. Every other provider type treats `endpoint` as an API root
-and the transport adds its own suffix (`/v1/messages`, `/chat/completions`).
-This one is deliberately different because the decisions path is known to be
-unstable — OpenRouter serves it at an unversioned `/api/alpha/decisions`, and
-TypeSafe's own API is `/v1/systemone` — so keeping the whole URL in config makes
-a vendor path change a config edit rather than a code change. Auth is the
-bearer-token convention, with the provider's own `headers` applied last like
-every other type.
+**Decision models are listed under a provider's `decisions:`**, beside its
+chat `models:` (an `openai`-type provider). A model may be in both: OpenAI's
+`gpt-6-luna` is a chat model and the Decisions API's model. A decision call is
+not a chat completion, and two protocols exist, chosen by `decisions_type`:
 
-The target — an `alias` or a `model:` — must resolve to a provider of type
-`decisions`; a pinned alias naming an ordinary chat provider is a
-**config-load error**, because the alternative is sending a
+| `decisions_type` | Protocol | Default path |
+|---|---|---|
+| `systemone` (default) | TypeSafe's System One (`state`, questions keyed by name, `noul`); also OpenRouter, DigitalOcean, GoModel | `endpoint` + `/systemone` |
+| `openai` | OpenAI's Decisions API (`input`, a questions array, `predicate`) | `endpoint` + `/decisions` |
+
+The protocol is explicit rather than guessed from the endpoint, because a
+proxy or an unknown vendor would defeat the guess. The classifier's config is
+the same either way (`noul` questions go out as `predicate`); only the wire
+differs. `decisions_url`, when set, is the **complete URL** instead of the
+default path, with nothing appended. OpenRouter serves System One at an
+unversioned `/api/alpha/decisions`, so it needs one:
+
+```yaml
+providers:
+  openrouter:
+    type: "openai"
+    endpoint: "https://openrouter.ai/api/v1"
+    models: ["anthropic/claude-haiku-5.5"]
+    decisions: ["~typesafe/jev-latest"]
+    decisions_url: "https://openrouter.ai/api/alpha/decisions"
+```
+
+OpenAI needs only the type:
+
+```yaml
+providers:
+  openai:
+    type: "openai"
+    endpoint: "https://api.openai.com/v1"
+    models: ["gpt-6-luna"]
+    decisions: ["gpt-6-luna"]
+    decisions_type: "openai"
+```
+
+A model in both lists has one `model_catalog` row, so one price: a
+`gpt-6-luna` decision call (input $0.10/M, output free) and a chat call are
+priced alike. Use the row for the use that matters more.
+
+The whole URL, rather than a path, is in config because the decisions path is
+known to be unstable, so a vendor move is a config edit rather than a code
+change. Auth is the bearer token, with the provider's own `headers` applied
+last.
+
+The former `type: "decisions"` provider is gone: such a config fails to load
+with a message saying what to write instead (`type: "openai"`, the models
+moved to `decisions:`, the old `endpoint` as `decisions_url:`).
+
+The target — an `alias` or a `model:` — must be a model listed under some
+provider's `decisions:`, every member of a group alias included; anything else
+is a **config-load error**, because the alternative is sending a
 `state`/`questions` body to `/chat/completions` and failing at request
 time.
 
@@ -865,7 +992,7 @@ same question is exactly the escalation a failed decision call wants.
 
 **The stored rationale names every axis with its probability**, not just the
 winner: `decisions classifier answered domain="code_generation" (0.92),
-cost_class="budget" (0.61)`. The probability is the entire reason for using a
+workload="agentic" (0.61)`. The probability is the entire reason for using a
 decision model, and it is what makes a low-confidence verdict readable as
 *uncertain* rather than simply wrong. An escape verdict is named explicitly
 (`domain="none of the options fit"`) rather than rendering as an empty string,

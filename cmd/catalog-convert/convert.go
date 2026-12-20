@@ -24,8 +24,11 @@ import (
 type litellmEntry struct {
 	InputCostPerToken  float64 `json:"input_cost_per_token"`
 	OutputCostPerToken float64 `json:"output_cost_per_token"`
-	LitellmProvider    string  `json:"litellm_provider"`
-	Mode               string  `json:"mode"`
+	// InputCostPerQuery is a per-request price (rerank on Cohere, Bedrock,
+	// Vertex, Azure), already in USD per query: no scaling.
+	InputCostPerQuery float64 `json:"input_cost_per_query"`
+	LitellmProvider   string  `json:"litellm_provider"`
+	Mode              string  `json:"mode"`
 
 	// CacheReadInputTokenCost / CacheCreationInputTokenCost are LiteLLM's own
 	// field names (see docs.litellm.ai/docs/proxy/custom_pricing) for a
@@ -430,6 +433,8 @@ func buildCatalog(sources map[string][]modelRow, sourceOrder []string, kinds map
 			out = append(out, config.ModelCatalogEntry{
 				Provider:              p,
 				Model:                 model,
+				Mode:                  row.Mode,
+				CostPerQuery:          row.CostPerQuery,
 				InputCostPerMTok:      row.InputCostPerMTok,
 				OutputCostPerMTok:     row.OutputCostPerMTok,
 				CacheReadCostPerMTok:  row.CacheReadCostPerMTok,

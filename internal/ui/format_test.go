@@ -25,3 +25,44 @@ func TestFmtBytes(t *testing.T) {
 		}
 	}
 }
+
+// Per-request costs keep full precision but write the virtual part in ¤
+// (#94), the transcript row's and inspector's compact form.
+func TestFmtCostMarkKeepsPrecision(t *testing.T) {
+	for _, tc := range []struct {
+		list, real float64
+		want       string
+	}{
+		{0, 0, "$0"},
+		{0.0185, 0.0185, "$0.0185"},
+		{5.0952, 0, "\u00a45.0952"},
+		{5.1137, 0.0185, "$0.0185 (+\u00a45.0952)"},
+		{0.002, 0, "\u00a40.002000"},
+	} {
+		if got := fmtCostMark(tc.list, tc.real); got != tc.want {
+			t.Errorf("fmtCostMark(%v, %v) = %q, want %q", tc.list, tc.real, got, tc.want)
+		}
+	}
+}
+
+// Sessions-page summary costs round to cents (#114); a nonzero amount below
+// half a cent must not read as free, and the real/virtual split survives with
+// the virtual part written in ¤ rather than labelled "virtual".
+func TestFmtCost2RoundsToCents(t *testing.T) {
+	for _, tc := range []struct {
+		list, real float64
+		want       string
+	}{
+		{0, 0, "$0.00"},
+		{0.004, 0.004, "<$0.01"},
+		{0.005, 0.005, "$0.01"},
+		{1.23456, 1.23456, "$1.23"},
+		{2.1, 0, "\u00a42.10"},
+		{2.5, 0.4, "$0.40 (+\u00a42.10)"},
+		{0.003, 0, "<\u00a40.01"},
+	} {
+		if got := fmtCost2(tc.list, tc.real); got != tc.want {
+			t.Errorf("fmtCost2(%v, %v) = %q, want %q", tc.list, tc.real, got, tc.want)
+		}
+	}
+}

@@ -66,13 +66,18 @@ func serve(t *testing.T, h *Handler, method, target string, hx bool) *httptest.R
 	t.Helper()
 	r := mux.NewRouter()
 	r.HandleFunc("/admin/ui/requests/{id}/guardrail-diff", h.GuardrailDiffHandler).Methods("GET")
+	r.HandleFunc("/admin/ui/requests/{id}/json", h.RequestJSONHandler).Methods("GET")
 	r.HandleFunc("/admin/ui/sessions", h.SessionsHandler).Methods("GET")
 	r.HandleFunc("/admin/ui/sessions/tail", h.SessionsTailHandler).Methods("GET")
+	r.HandleFunc("/admin/ui/shell", h.ShellStateHandler).Methods("GET")
 	r.HandleFunc("/admin/ui/session", h.SessionHandler).Methods("GET")
 	r.HandleFunc("/admin/ui/overview", h.OverviewHandler).Methods("GET")
+	r.HandleFunc("/admin/ui/overview/live", h.OverviewLiveHandler).Methods("GET")
 	r.HandleFunc("/admin/ui/overview/node", h.OverviewNodeHandler).Methods("GET")
 	r.HandleFunc("/admin/ui/overview/node/close", h.OverviewNodeCloseHandler).Methods("GET")
 	r.HandleFunc("/admin/ui/config", h.ConfigHandler).Methods("GET")
+	r.HandleFunc("/admin/ui/models", h.ModelsHandler).Methods("GET")
+	r.HandleFunc("/admin/ui/endpoints", h.EndpointsHandler).Methods("GET")
 	r.HandleFunc("/admin/ui/content/repeated", h.DiscoveryHandler).Methods("GET")
 	r.HandleFunc("/admin/ui/content/repeated/state", h.DiscoverySetStateHandler).Methods("POST")
 	r.HandleFunc("/admin/ui/content/block", h.BlockRequestsHandler).Methods("GET")
@@ -176,6 +181,14 @@ var pageViews = map[string]viewEntry{
 	"config": {view: func(h *Handler, n string) interface{} {
 		return configView{viewBase: h.base(context.Background(), n), NoConfig: true}
 	}},
+	// Zero data for the models page is a config with no providers, not "no
+	// config": the empty-providers branch is the one an empty map reaches.
+	"models": {view: func(h *Handler, n string) interface{} {
+		return modelsView{viewBase: h.base(context.Background(), n)}
+	}},
+	"endpoints": {view: func(h *Handler, n string) interface{} {
+		return endpointsView{viewBase: h.base(context.Background(), n)}
+	}},
 
 	// error.html is parsed but rendered by nothing: Handler.fail builds its HTML
 	// inline, on purpose — a renderer failure must not be reported by the
@@ -195,12 +208,16 @@ var pageViews = map[string]viewEntry{
 // entry are the nested ones exercised through their page.
 var fragmentViews = map[string]viewEntry{
 	"overview-body":  {view: func(h *Handler, n string) interface{} { return overviewView{} }},
+	"overview-kpis":  {view: func(h *Handler, n string) interface{} { return []kpi(nil) }},
+	"overview-quota": {view: func(h *Handler, n string) interface{} { return []quotaRow(nil) }},
 	"overview-node":  {view: func(h *Handler, n string) interface{} { return flowNodeDetail{} }},
 	"session-rows":   {view: func(h *Handler, n string) interface{} { return sessionsView{} }},
 	"session-turns":  {view: func(h *Handler, n string) interface{} { return sessionView{} }},
 	"repeated-rows":  {view: func(h *Handler, n string) interface{} { return discoveryView{} }},
 	"block-requests": {view: func(h *Handler, n string) interface{} { return blockRequestsView{} }},
 	"config-body":    {view: func(h *Handler, n string) interface{} { return configView{NoConfig: true} }},
+	"models-body":    {view: func(h *Handler, n string) interface{} { return modelsView{} }},
+	"endpoints-body": {view: func(h *Handler, n string) interface{} { return endpointsView{} }},
 	"empty":          {view: func(h *Handler, n string) interface{} { return struct{ Message string }{} }},
 }
 

@@ -20,7 +20,7 @@ import (
 // translator, classifiers, router, guardrails, upstream client. This is the
 // one place that knows how config type-names map to concrete constructors —
 // adding a new classifier/router/guardrail type means adding a case here.
-func buildPipeline(cfg *config.Config, logger logging.Logger, writer store.Writer, cooldowns *pipeline.CooldownStore, reader *store.Reader) (*pipeline.Pipeline, error) {
+func buildPipeline(cfg *config.Config, logger logging.Logger, writer store.Writer, cooldowns *pipeline.CooldownStore, reader *store.Reader, quotaLookup router.QuotaLookup) (*pipeline.Pipeline, error) {
 	providers := make(map[string]types.ProviderConfig, len(cfg.Providers))
 	for name, pc := range cfg.Providers {
 		timeout := 60 * time.Second
@@ -36,15 +36,20 @@ func buildPipeline(cfg *config.Config, logger logging.Logger, writer store.Write
 			}
 		}
 		providers[name] = types.ProviderConfig{
-			Name:     name,
-			Type:     pc.Type,
-			Endpoint: pc.Endpoint,
-			APIKey:   pc.Key,
-			Models:   pc.Models,
-			Headers:  pc.Headers,
-			Timeout:  timeout,
-			RetryMax: pc.RetryMax,
-			CacheTTL: cacheTTL,
+			Name:          name,
+			Type:          pc.Type,
+			Endpoint:      pc.Endpoint,
+			APIKey:        pc.Key,
+			Models:        pc.Models,
+			Embeddings:    pc.Embeddings,
+			Rerank:        pc.Rerank,
+			Decisions:     pc.Decisions,
+			DecisionsURL:  pc.DecisionsURL,
+			DecisionsType: pc.DecisionsType,
+			Headers:       pc.Headers,
+			Timeout:       timeout,
+			RetryMax:      pc.RetryMax,
+			CacheTTL:      cacheTTL,
 
 			SendSessionID: pc.SendSessionID,
 			Billing:       pc.Billing,
@@ -79,7 +84,7 @@ func buildPipeline(cfg *config.Config, logger logging.Logger, writer store.Write
 
 	routers := make([]router.Router, 0, len(cfg.Routers))
 	for _, rc := range cfg.Routers {
-		r, err := buildRouter(rc, providers, resolver, costLookup)
+		r, err := buildRouter(rc, providers, resolver, costLookup, quotaLookup)
 		if err != nil {
 			return nil, fmt.Errorf("router %q: %w", rc.Name, err)
 		}
@@ -141,6 +146,9 @@ func buildPipeline(cfg *config.Config, logger logging.Logger, writer store.Write
 	// Body capture is wiring-time policy, so it rides the same path as the
 	// epoch rather than joining the constructor's positional arguments.
 	p.SetCaptureContent(cfg.Storage.CaptureContent)
+	// /v1/embeddings (#127) goes through the same HTTP client, on its own
+	// method: its body and reply are not a chat completion.
+	p.SetEmbeddingsClient(u)
 	// Same reasoning: no_pin is config policy decided at wiring time, not a
 	// per-request computation, so it is set once here rather than threaded
 	// through the constructor.
@@ -169,6 +177,7 @@ func (a affinityPinner) SavePin(ctx context.Context, p pipeline.AffinityPinRecor
 		RequestedModel: p.RequestedModel,
 		RequestKind:    p.RequestKind,
 		ShapingJSON:    p.ShapingJSON,
+		OriginJSON:     p.OriginJSON,
 		Provider:       p.Provider,
 		Model:          p.Model,
 		ExpiresAt:      p.ExpiresAt,
@@ -186,6 +195,7 @@ func (a affinityPinner) LoadPin(ctx context.Context, sessionKey, promptHash stri
 		RequestedModel: rec.RequestedModel,
 		RequestKind:    rec.RequestKind,
 		ShapingJSON:    rec.ShapingJSON,
+		OriginJSON:     rec.OriginJSON,
 		Provider:       rec.Provider,
 		Model:          rec.Model,
 		ExpiresAt:      rec.ExpiresAt,

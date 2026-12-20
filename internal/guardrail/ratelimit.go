@@ -83,6 +83,11 @@ func (rlg *RateLimitGuardrail) Name() string {
 	return rlg.name
 }
 
+// DryRunSkip marks this guardrail as one a dry run (#106) must not evaluate:
+// ApplyPre counts the request against the live window, so tracing a request
+// would both consume the limit and depend on real traffic.
+func (rlg *RateLimitGuardrail) DryRunSkip() {}
+
 // ApplyPre increments the request counters and rejects the request once either
 // window's cap is exceeded. A cap of 0 means "unlimited" for that window, so
 // config doesn't need a magic large number to opt out.

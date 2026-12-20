@@ -46,7 +46,7 @@ func (p *Pipeline) record(ev store.Event) {
 // classifier that reports none — the LLM classifier's one-axis case, whose
 // single verdict is the merged value anyway. Reading only the merged sig meant
 // a multi-axis decisions call recorded its domain and nothing else, so
-// cost_class was in the rationale text but empty as a field.
+// its other axes were in the rationale text but empty as fields.
 func (p *Pipeline) recordClassifierCalls(req *types.NormalizedRequest, sig types.Signals, arrivalTs time.Time) {
 	for _, call := range sig.ClassifierCalls {
 		rationale := classifierRationale(call)
@@ -69,8 +69,8 @@ func (p *Pipeline) recordClassifierCalls(req *types.NormalizedRequest, sig types
 			if sig.Difficulty != "" {
 				axes[classifier.AxisDifficulty] = sig.Difficulty
 			}
-			if sig.CostClass != "" {
-				axes[classifier.AxisCostClass] = sig.CostClass
+			if sig.Workload != "" {
+				axes[classifier.AxisWorkload] = sig.Workload
 			}
 		}
 		p.record(store.Event{
@@ -84,7 +84,7 @@ func (p *Pipeline) recordClassifierCalls(req *types.NormalizedRequest, sig types
 			RoutingRationale: rationale,
 			Domain:           axes[classifier.AxisDomain],
 			Difficulty:       axes[classifier.AxisDifficulty],
-			CostClass:        axes[classifier.AxisCostClass],
+			Workload:         axes[classifier.AxisWorkload],
 			Confidence:       confidence,
 			Usage:            call.Usage,
 			LatencyMs:        call.LatencyMs,
@@ -202,7 +202,7 @@ func (p *Pipeline) recordFailed(ctx context.Context, traceID, sessionKey, thread
 		AliasUsed:            p.aliasName(model),
 		Domain:               sig.Domain,
 		Difficulty:           sig.Difficulty,
-		CostClass:            sig.CostClass,
+		Workload:             sig.Workload,
 		Confidence:           sig.Confidence,
 		RequestKind:          sig.RequestKind,
 		RequiredCapabilities: sig.RequiredCapabilities,

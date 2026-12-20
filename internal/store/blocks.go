@@ -300,3 +300,30 @@ ORDER BY f.owner_id ASC, f.direction ASC, f.msg_index ASC, f.position ASC`
 	}
 	return blocks, hasGuardrailed, nil
 }
+
+// LastUserText returns the newest user-typed text of one request: the first
+// text block of the highest-indexed user message that has one, from the
+// request as the client sent it. Tool results are user-role too but are
+// stored as tool_result blocks, so they never qualify. "" when the request
+// carries no captured user text. Sessions lanes use it for their "last
+// message" line (#114); it reads one block instead of the request's whole
+// resent history.
+func (r *Reader) LastUserText(ctx context.Context, id int64) (string, error) {
+	const q = `
+SELECT c.body
+FROM content_refs cr
+JOIN content c ON c.hash = cr.hash
+WHERE cr.owner_kind = 'request' AND cr.owner_id = ? AND cr.direction = 'request'
+  AND cr.role = 'user' AND cr.block_type = 'text' AND c.body IS NOT NULL
+ORDER BY cr.msg_index DESC, cr.position ASC
+LIMIT 1`
+	var body sql.NullString
+	err := r.db.QueryRowContext(ctx, q, id).Scan(&body)
+	if err == sql.ErrNoRows {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("last user text for request %d: %w", id, err)
+	}
+	return body.String, nil
+}

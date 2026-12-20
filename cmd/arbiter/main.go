@@ -46,6 +46,7 @@ func main() {
 	}
 
 	logger := logging.NewStdoutLogger(cfg.Logging.Level)
+	cfg.LogDeprecations(*configPath)
 	revision, modified, buildTime := buildVersion()
 	slog.Info("Arbiter version", "revision", revision, "modified", modified, "build_time", buildTime)
 	slog.Info("Arbiter starting", "config", *configPath, "port", *port)
@@ -90,7 +91,15 @@ func main() {
 	// Created once and shared across reloads, so a provider's 429 backoff is not
 	// thrown away every time the config file is saved.
 	cooldowns := pipeline.NewCooldownStore()
-	p, err := buildPipeline(cfg, logger, writer, cooldowns, reader)
+	// Quota windows (#90): polled from each provider's quota source (only
+	// ever a local proxy's memory, never the upstream itself). With a store
+	// configured, each poll's windows are recorded as samples (#133). Built
+	// before the pipeline because a policy rule's `quota_used_below` guard
+	// reads the same tracker (phase 3).
+	quotas := newQuotaTracker(logger, quotaSampler(writer))
+	configureQuota(quotas, cfg)
+	defer quotas.Stop()
+	p, err := buildPipeline(cfg, logger, writer, cooldowns, reader, quotas)
 	if err != nil {
 		slog.Error("failed to build pipeline", "error", err)
 		os.Exit(1)
@@ -103,6 +112,7 @@ func main() {
 	// here, ahead of admin's reload closure, because that closure captures it.
 	adminUI := ui.New(reader, logger)
 	adminUI.SetVersion(versionLabel(revision, modified, buildTime))
+	adminUI.SetBasePath(cfg.Admin.BasePath)
 	// See buildPipeline's matching SetCaptureContent call: the UI needs its
 	// own copy of the same wiring-time policy, not a read through the
 	// pipeline, because piece 3 of #11 uses it to explain a title-gen line
@@ -113,12 +123,13 @@ func main() {
 	// See config.go's cfg field: the config page needs its own copy of the
 	// live config, same reasoning and same call sites as SetCaptureContent.
 	adminUI.SetConfig(cfg)
-	// Quota windows (#90): polled from each provider's quota source (only
-	// ever a local proxy's memory, never the upstream itself).
-	quotas := newQuotaTracker(logger)
-	configureQuota(quotas, cfg)
-	defer quotas.Stop()
+	// The config page's dry-run form (#106) builds its own isolated pipeline
+	// from whatever config is live when it runs; see dryRun.
+	adminUI.SetTracer(dryRun)
 	adminUI.SetQuota(quotas)
+	// 429 cooldowns, shown on the Models page (#134). The store outlives
+	// reloads, so the page reflects the same backoff the pipeline honours.
+	adminUI.SetCooldowns(cooldowns)
 
 	admin := arbiterhttp.NewAdminHandler(func(ctx context.Context) error {
 		return reload(ctx, *configPath, handler, logger, writer, cooldowns, reader, adminUI, quotas)
@@ -135,12 +146,12 @@ func main() {
 	// deleting data.
 	sweepCtx, stopSweeper := context.WithCancel(context.Background())
 	defer stopSweeper()
-	startSweeper(sweepCtx, cfg.Storage.Path, cfg.Storage.ContentTTL, logger)
+	startSweeper(sweepCtx, cfg.Storage.Path, cfg.Storage.ContentTTL, logger, adminUI.DiscoveryChanged)
 
-	r := newRouter(handler, admin, stats, adminUI, cfg.Admin.ForwardAuthHeader)
+	r := newRouter(handler, admin, stats, adminUI, cfg.Admin.ForwardAuthHeader, cfg.Admin.BasePath)
 
 	srv := &stdhttp.Server{
-		Handler: r,
+		Handler: stripBasePath(cfg.Admin.BasePath, r),
 		// Deliberately no WriteTimeout: it caps the entire response write,
 		// which on an SSE stream means severing a long generation mid-flight
 		// at an arbitrary wall-clock point. A stream ends when the upstream

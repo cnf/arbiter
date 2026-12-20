@@ -59,7 +59,7 @@ func windowResolver(window int) *AliasResolver {
 func routeProvider(t *testing.T, req *types.NormalizedRequest) string {
 	t.Helper()
 	cat := windowCatalog{"small/m": 1000, "big/m": 1_000_000}
-	pr := NewPolicyRouter("test", windowRules(), windowProviders(), windowResolver(1_000_000), cat)
+	pr := NewPolicyRouter("test", windowRules(), windowProviders(), windowResolver(1_000_000), cat, nil)
 	route, err := pr.Route(context.Background(), req, types.Signals{})
 	if err != nil {
 		t.Fatalf("Route: %v", err)
@@ -134,7 +134,7 @@ func TestSizeMissBeforeStopIsAWindowError(t *testing.T) {
 		{When: PolicyCondition{}, Stop: &StopTarget{StatusCode: 406, Message: "No route found"}},
 	}
 	cat := windowCatalog{"small/m": 1000}
-	pr := NewPolicyRouter("test", rules, windowProviders(), windowResolver(1_000_000), cat)
+	pr := NewPolicyRouter("test", rules, windowProviders(), windowResolver(1_000_000), cat, nil)
 
 	_, err := pr.Route(context.Background(), sizedReq("auto", 5000), types.Signals{Domain: "code"})
 	var w *arbitererrors.ContextWindowError
@@ -161,7 +161,7 @@ func TestSizeMissBeforeStopIsAWindowError(t *testing.T) {
 // Without a stop, a size miss replaces the plain "no rule matched".
 func TestSizeMissWithoutStopIsAWindowError(t *testing.T) {
 	rules := []PolicyRule{{When: PolicyCondition{}, Provider: "small"}}
-	pr := NewPolicyRouter("test", rules, windowProviders(), windowResolver(1_000_000), windowCatalog{"small/m": 1000})
+	pr := NewPolicyRouter("test", rules, windowProviders(), windowResolver(1_000_000), windowCatalog{"small/m": 1000}, nil)
 	_, err := pr.Route(context.Background(), sizedReq("auto", 5000), types.Signals{})
 	var w *arbitererrors.ContextWindowError
 	if !errors.As(err, &w) {
@@ -172,8 +172,8 @@ func TestSizeMissWithoutStopIsAWindowError(t *testing.T) {
 // A later router in a chain may still route a size miss; only when none
 // does is the window error the answer, over the last router's plain miss.
 func TestChainPrefersAWindowErrorOverAPlainMiss(t *testing.T) {
-	sized := NewPolicyRouter("sized", []PolicyRule{{When: PolicyCondition{}, Provider: "small"}}, windowProviders(), windowResolver(1_000_000), windowCatalog{"small/m": 1000})
-	none := NewPolicyRouter("none", []PolicyRule{{When: PolicyCondition{Domain: "never"}, Provider: "big"}}, windowProviders(), windowResolver(1_000_000), nil)
+	sized := NewPolicyRouter("sized", []PolicyRule{{When: PolicyCondition{}, Provider: "small"}}, windowProviders(), windowResolver(1_000_000), windowCatalog{"small/m": 1000}, nil)
+	none := NewPolicyRouter("none", []PolicyRule{{When: PolicyCondition{Domain: "never"}, Provider: "big"}}, windowProviders(), windowResolver(1_000_000), nil, nil)
 
 	_, err := NewChainedRouter("chain", []Router{sized, none}).Route(context.Background(), sizedReq("auto", 5000), types.Signals{})
 	var w *arbitererrors.ContextWindowError

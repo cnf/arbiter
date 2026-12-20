@@ -73,7 +73,7 @@ func (sl *StdoutLogger) LogRouting(ctx context.Context, route types.Route, signa
 		"domain", signals.Domain,
 		"difficulty", signals.Difficulty,
 		"effort", signals.ClientEffort,
-		"cost_class", signals.CostClass,
+		"workload", signals.Workload,
 		"capabilities", signals.RequiredCapabilities,
 		"confidence", signals.Confidence,
 		"duration_ms", duration.Milliseconds(),

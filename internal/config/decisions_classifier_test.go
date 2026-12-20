@@ -17,9 +17,10 @@ providers:
     endpoint: "https://api.anthropic.com"
     models: ["claude-3-haiku"]
   or-decisions:
-    type: "decisions"
+    type: "openai"
     endpoint: "https://openrouter.ai/api/alpha/decisions"
-    models: ["~typesafe/jev-latest"]
+    decisions_url: "https://openrouter.ai/api/alpha/decisions"
+    decisions: ["~typesafe/jev-latest"]
 routers:
   - name: "primary"
     type: "simple"
@@ -109,10 +110,10 @@ classifiers:`+domainHeuristic+`
           axis: "domain"
           type: "choice"
           labels: { code_generation: "wants code", chat: "small talk" }
-        cost_class:
-          axis: "cost_class"
+        workload:
+          axis: "workload"
           type: "choice"
-          labels: { budget: "cheap is fine", quality_first: "spend for quality" }
+          labels: { one-shot: "one reply answers it", agentic: "a multi-step tool-using task" }
       fallback: "domain-heuristic"
 `); err != nil {
 		t.Fatalf("Load: %v", err)
@@ -248,16 +249,16 @@ classifiers:`+domainHeuristic+`
 func TestDecisionsClassifierLoadsNoulQuestion(t *testing.T) {
 	if err := loadConfig(t, decisionsBase+`
 classifiers:`+domainHeuristic+`
-  - name: "budget-decisions"
+  - name: "workload-decisions"
     type: "decisions"
     config:
       alias: "jev"
       questions:
-        is_budget:
-          axis: "cost_class"
+        is_one_shot:
+          axis: "workload"
           type: "noul"
-          value: "budget"
-          instructions: "Is this a cost-sensitive request?"
+          value: "one-shot"
+          instructions: "Can this be answered in a single reply?"
       fallback: "domain-heuristic"
 `); err != nil {
 		t.Fatalf("Load: %v", err)
@@ -267,13 +268,13 @@ classifiers:`+domainHeuristic+`
 func TestDecisionsClassifierRejectsNoulWithoutValue(t *testing.T) {
 	err := loadConfig(t, decisionsBase+`
 classifiers:`+domainHeuristic+`
-  - name: "budget-decisions"
+  - name: "workload-decisions"
     type: "decisions"
     config:
       alias: "jev"
       questions:
-        is_budget:
-          axis: "cost_class"
+        is_one_shot:
+          axis: "workload"
           type: "noul"
       fallback: "domain-heuristic"
 `)
@@ -285,16 +286,16 @@ classifiers:`+domainHeuristic+`
 func TestDecisionsClassifierRejectsNoulWithLabels(t *testing.T) {
 	err := loadConfig(t, decisionsBase+`
 classifiers:`+domainHeuristic+`
-  - name: "budget-decisions"
+  - name: "workload-decisions"
     type: "decisions"
     config:
       alias: "jev"
       questions:
-        is_budget:
-          axis: "cost_class"
+        is_one_shot:
+          axis: "workload"
           type: "noul"
-          value: "budget"
-          labels: ["budget", "quality_first"]
+          value: "one-shot"
+          labels: ["one-shot", "agentic"]
       fallback: "domain-heuristic"
 `)
 	if err == nil || !strings.Contains(err.Error(), `"labels" is not valid for type "noul"`) {
@@ -305,15 +306,15 @@ classifiers:`+domainHeuristic+`
 func TestDecisionsClassifierRejectsNoulWithEscape(t *testing.T) {
 	err := loadConfig(t, decisionsBase+`
 classifiers:`+domainHeuristic+`
-  - name: "budget-decisions"
+  - name: "workload-decisions"
     type: "decisions"
     config:
       alias: "jev"
       questions:
-        is_budget:
-          axis: "cost_class"
+        is_one_shot:
+          axis: "workload"
           type: "noul"
-          value: "budget"
+          value: "one-shot"
           escape: "none"
       fallback: "domain-heuristic"
 `)
@@ -351,13 +352,13 @@ classifiers:`+domainHeuristic+`
 func TestDecisionsClassifierRejectsNoulWithReservedUnmatchedValue(t *testing.T) {
 	err := loadConfig(t, decisionsBase+`
 classifiers:`+domainHeuristic+`
-  - name: "budget-decisions"
+  - name: "workload-decisions"
     type: "decisions"
     config:
       alias: "jev"
       questions:
-        is_budget:
-          axis: "cost_class"
+        is_one_shot:
+          axis: "workload"
           type: "noul"
           value: "unmatched"
       fallback: "domain-heuristic"
@@ -526,8 +527,86 @@ classifiers:`+domainHeuristic+`
           labels: ["code_generation", "chat"]
       fallback: "domain-heuristic"
 `)
-	if err == nil || !strings.Contains(err.Error(), `needs a provider of type "decisions"`) {
-		t.Fatalf("want a wrong-provider-type error, got %v", err)
+	if err == nil || !strings.Contains(err.Error(), "not listed under that provider's decisions:") {
+		t.Fatalf("want a not-a-decision-model error, got %v", err)
+	}
+}
+
+// The model: form gets the same check, and says when the model is a chat one.
+func TestDecisionsClassifierRejectsChatModelTarget(t *testing.T) {
+	err := loadConfig(t, decisionsBase+`
+classifiers:`+domainHeuristic+`
+  - name: "domain-decisions"
+    type: "decisions"
+    config:
+      model: "claude-3-haiku"
+      questions:
+        domain:
+          axis: "domain"
+          type: "choice"
+          labels: ["code_generation", "chat"]
+      fallback: "domain-heuristic"
+`)
+	if err == nil || !strings.Contains(err.Error(), "is a chat model") {
+		t.Fatalf("want a chat-model error, got %v", err)
+	}
+}
+
+// A group alias is checked member by member: one chat member is enough to
+// refuse it.
+func TestDecisionsClassifierRejectsGroupWithChatMember(t *testing.T) {
+	err := loadConfig(t, decisionsBase+`
+  mixed:
+    type: "group"
+    members:
+      - { provider: "or-decisions", model: "~typesafe/jev-latest" }
+      - { provider: "claude", model: "claude-3-haiku" }
+classifiers:`+domainHeuristic+`
+  - name: "domain-decisions"
+    type: "decisions"
+    config:
+      alias: "mixed"
+      questions:
+        domain:
+          axis: "domain"
+          type: "choice"
+          labels: ["code_generation", "chat"]
+      fallback: "domain-heuristic"
+`)
+	if err == nil || !strings.Contains(err.Error(), "claude/claude-3-haiku, which is not listed") {
+		t.Fatalf("want the chat member named, got %v", err)
+	}
+}
+
+// The removed provider type fails load with the migration in the message.
+func TestDecisionsProviderTypeIsRemoved(t *testing.T) {
+	err := loadConfig(t, strings.Replace(decisionsBase, `type: "openai"
+    endpoint: "https://openrouter.ai/api/alpha/decisions"`, `type: "decisions"
+    endpoint: "https://openrouter.ai/api/alpha/decisions"`, 1))
+	if err == nil || !strings.Contains(err.Error(), `type "decisions" was removed`) || !strings.Contains(err.Error(), "decisions_url") {
+		t.Fatalf("want the migration error, got %v", err)
+	}
+}
+
+func TestDecisionsListRules(t *testing.T) {
+	for name, tc := range map[string]struct{ from, to, want string }{
+		"anthropic type": {`type: "openai"
+    endpoint: "https://openrouter.ai/api/alpha/decisions"`, `type: "anthropic"
+    endpoint: "https://openrouter.ai/api/alpha/decisions"`, `decisions need type "openai"`},
+		"unknown type": {`decisions: ["~typesafe/jev-latest"]`, `decisions: ["~typesafe/jev-latest"]
+    decisions_type: "jev"`, `unknown decisions_type "jev"`},
+		"type without models": {`decisions: ["~typesafe/jev-latest"]`, `decisions: []
+    decisions_type: "openai"`, "decisions_type is set but no decisions: models"},
+		"url not absolute":   {`decisions_url: "https://openrouter.ai/api/alpha/decisions"`, `decisions_url: "/api/alpha/decisions"`, "must be a complete http(s) URL"},
+		"url without models": {`decisions: ["~typesafe/jev-latest"]`, `decisions: []`, "no decisions: models are listed"},
+	} {
+		cfg := strings.Replace(decisionsBase, tc.from, tc.to, 1)
+		if cfg == decisionsBase {
+			t.Fatalf("%s: replacement did not apply", name)
+		}
+		if err := loadConfig(t, cfg); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: err = %v, want %q", name, err, tc.want)
+		}
 	}
 }
 
@@ -655,5 +734,44 @@ classifiers:`+domainHeuristic+`
 `)
 	if err == nil || !strings.Contains(err.Error(), `requires "axis"`) {
 		t.Fatalf("want a missing-axis error, got %v", err)
+	}
+}
+
+// OpenAI names one model for chat and for its Decisions API (gpt-6-luna), so
+// a model may be under models: and decisions: at once.
+func TestDecisionModelMayAlsoBeAChatModel(t *testing.T) {
+	cfg := loadConfigOK(t, `
+version: "1.0"
+providers:
+  openai:
+    type: "openai"
+    endpoint: "https://api.openai.com/v1"
+    models: ["gpt-6-luna"]
+    decisions: ["gpt-6-luna"]
+    decisions_type: "openai"
+routers:
+  - name: "primary"
+    type: "simple"
+    config:
+      default_provider: "openai"
+classifiers:
+  - name: "domain-heuristic"
+    type: "heuristic"
+    axis: "domain"
+    config:
+      keywords: { code_generation: ["write"] }
+  - name: "luna"
+    type: "decisions"
+    config:
+      model: "gpt-6-luna"
+      questions:
+        domain:
+          axis: "domain"
+          type: "choice"
+          labels: ["code_generation", "chat"]
+      fallback: "domain-heuristic"
+`)
+	if cfg.Providers["openai"].DecisionsType != DecisionsOpenAI {
+		t.Fatalf("decisions_type = %q", cfg.Providers["openai"].DecisionsType)
 	}
 }

@@ -1,0 +1,77 @@
+# Context windows: route on a request's size, and let a force alias promise
+# a window to clients.
+#
+# Routing checks a request's ESTIMATED size against each model's catalog
+# `max_input_tokens` (characters ÷ 4 on a conversation's first turn; from the
+# second turn, the upstream's last reported input size plus characters ÷ 4 of
+# what was added since):
+#   - a rule whose target is too small is SKIPPED, so a later rule can name
+#     a bigger model;
+#   - a too-small group member or `routing.fallback_providers` entry is not
+#     tried;
+#   - a model with no `max_input_tokens` passes (it is not assumed small);
+#   - a model the client named explicitly is not checked;
+#   - a pinned conversation that outgrows its model gets a 400, never a
+#     silent model switch mid-conversation;
+#   - nothing fits: a 400 CONTEXT_WINDOW listing each skipped model. This also
+#     wins over a `stop` catch-all when a rule was skipped for size, so the
+#     catch-all keeps meaning "no rule covers this".
+#
+# A force alias has no window of its own, so `/models` would advertise none
+# and clients fall back to their own default. `context_window:` makes it
+# advertise one (force aliases only, and it needs a `model_catalog`):
+#   context_window_mode: strict  (default) only models whose catalog window is
+#                                at least that big may serve the alias; an
+#                                unknown window never qualifies.
+#   context_window_mode: fit     advertise the window, but a model only has to
+#                                fit the request in hand. Make sure some rule
+#                                (e.g. the catch-all) reaches a model with the
+#                                full window, or the biggest requests get a 400.
+#
+# Load this file directly to see it work:
+#   go run ./cmd/arbiter --config docs/examples/router-context-window.yaml
+
+version: "1.0"
+
+providers:
+  claude:
+    type: "anthropic"
+    endpoint: "https://api.anthropic.com"
+    key: "${ANTHROPIC_API_KEY}"
+    models: ["claude-3-haiku-20250307", "claude-sonnet-4-5"]
+
+model_catalog:
+  - provider: "claude"
+    model: "claude-3-haiku-20250307"
+    max_input_tokens: 200000
+  - provider: "claude"
+    model: "claude-sonnet-4-5"
+    max_input_tokens: 1000000
+
+aliases:
+  auto:                                # one alias for everything
+    force: {}
+    context_window: 1000000            # /models advertises 1M
+    context_window_mode: fit           # but a small request may still use haiku
+  long:                                # strict: only 1M-capable models serve it
+    force: {}
+    context_window: 1000000
+
+classifiers:
+  - name: "difficulty"
+    type: "heuristic"
+    axis: "difficulty"
+    config:
+      keywords: { easy: ["quick"] }
+
+routers:
+  - name: "policy"
+    type: "policy"
+    config:
+      rules:
+        - when: { difficulty: "easy" }
+          provider: "claude"
+          model: "claude-3-haiku-20250307"   # skipped once the request outgrows 200k
+        - when: {}
+          provider: "claude"
+          model: "claude-sonnet-4-5"         # the catch-all reaches the full window

@@ -438,9 +438,12 @@ step 3 + the 4a query surface is currently greenlit.
   WebSocket server needed); it is a real protocol adapter, not a thin alias —
   own request shape (`input`), own typed event stream, and
   `previous_response_id` for server-side continuity.
-- **Audio (`/v1/audio/transcriptions`, `/v1/audio/translations`) and
-  `/v1/embeddings` are deliberately out of scope, not gaps** (user,
-  2026-09-17). The audio endpoints are multipart file uploads — a different
-  ingress shape from this pipeline's JSON-in → normalize → route → JSON/SSE-out
-  — and no client in use calls them. Recorded here so a future reader does not
-  rediscover them as missing features.
+- **Audio (`/v1/audio/transcriptions`, `/v1/audio/translations`) is
+  deliberately out of scope, not a gap** (user, 2026-09-17). The audio
+  endpoints are multipart file uploads — a different ingress shape from this
+  pipeline's JSON-in → normalize → route → JSON/SSE-out — and no client in use
+  calls them. Images (priced per image), moderations and realtime (WebSocket)
+  were weighed in #127 and left out for the same lack of use. Recorded here so
+  a future reader does not rediscover them as missing features.
+  `/v1/embeddings` was on this list until #127 built it (memory stores use
+  it); `/v1/rerank` was added with it.

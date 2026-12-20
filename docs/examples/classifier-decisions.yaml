@@ -5,11 +5,12 @@
 #
 # A `type: "decisions"` classifier's `config:` takes:
 #   alias/model:  exactly one — same two forms as an "llm" classifier's, but
-#                 the target must resolve to a provider of type "decisions"
-#                 (a chat provider there is a config-load error).
+#                 the target must be a model listed under a provider's
+#                 `decisions:` (a chat model there is a config-load error).
 #   question:     required — ALL asked in one call. Each question declares:
 #     axis:         which Signals axis it fills (required; two questions may
-#                   not share an axis).
+#                   not share an axis, except the additive capabilities
+#                   and tags).
 #     type:         "choice", "noul", or "score".
 #     labels:       "choice" only — same shapes as an llm classifier's.
 #     escape:       "choice" only — optional, names the label meaning "no
@@ -39,16 +40,19 @@ providers:
     endpoint: "https://api.anthropic.com"
     key: "${ANTHROPIC_API_KEY}"
     models: ["claude-3-haiku-20250307"]
-  openrouter-decisions:                   # same vendor, a different API surface
-    type: "decisions"
-    endpoint: "https://openrouter.ai/api/alpha/decisions"   # the COMPLETE URL
+  openrouter:
+    type: "openai"
+    endpoint: "https://openrouter.ai/api/v1"
     key: "${OPENROUTER_API_KEY}"
-    models: ["~typesafe/jev-latest"]
+    decisions: ["~typesafe/jev-latest"]  # decision models, apart from chat models
+    # Decision calls go to endpoint + /systemone (TypeSafe's own path) unless
+    # decisions_url gives the complete URL. OpenRouter serves them elsewhere:
+    decisions_url: "https://openrouter.ai/api/alpha/decisions"
 
 aliases:
   jev:
     type: "pinned"
-    provider: "openrouter-decisions"
+    provider: "openrouter"
     model: "~typesafe/jev-latest"
 
 routers:
@@ -66,7 +70,7 @@ classifiers:
     type: "decisions"
     only_if_unset: true              # skip unless every axis it fills is still empty
     config:
-      alias: "jev"                        # routes the decision call (or model: "or-decisions/~typesafe/jev-latest")
+      alias: "jev"                        # routes the decision call (or model: "~typesafe/jev-latest")
       questions:                          # ALL asked in ONE call
         domain:
           axis: "domain"                  # which Signals axis it fills
@@ -76,17 +80,21 @@ classifiers:
             reasoning: "wants something explained or debugged."
             chat: "small talk with no artifact expected."
             none: "none of the other categories apply."
-          escape: "none"                  # sent as the `other` option
+          escape: "none"                  # sent under its own name; no `other` added
           instructions: "Pick the category that best describes the request."
-        cost_class:
-          axis: "cost_class"
+        workload:
+          axis: "workload"
           type: "score"                   # ordered rubric, no labels/value
           levels:                         # low -> high; order IS the data
-            - name: "budget"
-              description: "a cheap model is fine."
-            - name: "quality_first"
-              description: "spend more for a better answer."
-          instructions: "How much is this request worth spending on?"
+            - name: "one-shot"
+              description: "one reply answers it."
+            - name: "interactive"
+              description: "a short back-and-forth."
+            - name: "extended"
+              description: "a long session on one task."
+            - name: "agentic"
+              description: "a multi-step, tool-driven task."
+          instructions: "How long-running is this request?"
         is_urgent:
           axis: "difficulty"
           type: "noul"                    # bare yes/no, no labels

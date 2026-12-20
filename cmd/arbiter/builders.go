@@ -54,6 +54,28 @@ func configuredModels(cfg *config.Config) []arbiterhttp.Model {
 			}
 			models = append(models, m)
 		}
+		// Embedding and rerank models (#127) are listed too, marked so a
+		// client picking a chat model can filter them out. A model in several
+		// lists appears once (chat first, then embedding): /v1/models has one
+		// row per id and provider.
+		listed := map[string]bool{}
+		for _, list := range []struct {
+			mode   string
+			models []string
+		}{{config.ModeEmbedding, providerConfig.Embeddings}, {config.ModeRerank, providerConfig.Rerank}} {
+			for _, model := range list.models {
+				if slices.Contains(providerConfig.Models, model) || listed[model] {
+					continue
+				}
+				listed[model] = true
+				m := arbiterhttp.Model{ID: model, Provider: provider, Mode: list.mode}
+				if c, ok := byModel[provider+"\x00"+model]; ok {
+					m.MaxInputTokens = c.maxIn
+					m.Metadata = c.metadata
+				}
+				models = append(models, m)
+			}
+		}
 	}
 	// Aliases carry no capability data of their own: an alias resolves to a
 	// target at request time, so what it can accept depends on where it lands.
@@ -252,12 +274,20 @@ func buildLLMClassifier(cc config.ClassifierConfig, resolver *router.AliasResolv
 		}
 		timeout = d
 	}
-	return classifier.NewLLMClassifierFull(cc.Name, cc.Axis, resolver, target, u, providers, labels, escape, instructions, fallback, timeout, maxInputChars(cc), cc.OnlyIfUnset), nil
+	shaping, err := parseShaping(fmt.Sprintf("classifier %q", cc.Name), cc.Config["set"])
+	if err != nil {
+		return nil, err
+	}
+	// Attributed like a rule's set, so the classifier row's reasoning note
+	// names who changed the call.
+	shaping = shaping.WithRule(fmt.Sprintf("classifier %q", cc.Name))
+	return classifier.NewLLMClassifierFull(cc.Name, cc.Axis, resolver, target, u, providers, labels, escape, instructions, fallback, timeout, maxInputChars(cc), cc.OnlyIfUnset).WithShaping(shaping), nil
 }
 
 // buildDecisionsClassifier builds a "decisions" classifier: alias (required)
 // names the configured alias its decision calls route through — which must
-// resolve to a provider of type "decisions" (config validation enforces that),
+// resolve to a model listed under a provider's decisions: (config validation
+// enforces that),
 // questions (required) are the typed questions asked in ONE call, each with its
 // own `axis` choosing the Signals field it fills, escape (optional) names the
 // label meaning "no option fits", instructions (optional) is the question's
@@ -279,9 +309,9 @@ func buildDecisionsClassifier(cc config.ClassifierConfig, resolver *router.Alias
 	}
 	var target *classifier.Target
 	if alias != "" {
-		target = &classifier.Target{Alias: alias}
+		target = &classifier.Target{Alias: alias, Decisions: true}
 	} else {
-		target = &classifier.Target{Model: model}
+		target = &classifier.Target{Model: model, Decisions: true}
 	}
 	rawQuestions, ok := cc.Config["questions"].(map[string]interface{})
 	if !ok || len(rawQuestions) == 0 {
@@ -426,6 +456,7 @@ func modelCostEntries(entries []config.ModelCatalogEntry) []types.ModelCost {
 			Model:                 e.Model,
 			InputCostPerMTok:      e.InputCostPerMTok,
 			OutputCostPerMTok:     e.OutputCostPerMTok,
+			CostPerQuery:          e.CostPerQuery,
 			LatencyMsP50:          e.LatencyMsP50,
 			CacheReadCostPerMTok:  e.CacheReadCostPerMTok,
 			CacheWriteCostPerMTok: e.CacheWriteCostPerMTok,

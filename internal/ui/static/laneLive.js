@@ -78,7 +78,12 @@
           }
 
           applyLanes(payload.lanes || []);
+          expireDots();
           applyActiveCount(payload.active_count);
+          // The shell (banner, Models stat) rides on this poll (#113).
+          if (window.ArbiterShell && typeof payload.shell_gen === "number") {
+            window.ArbiterShell.seen(payload.shell_gen);
+          }
         })
         .catch(function () {
           inFlight = false;
@@ -98,7 +103,7 @@
     //   * laneTimeline.js's per-node `margin-right` (the fit that compresses
     //     a dense lane's spacing so its whole history fits without scrolling)
     //   * laneDetail.js's `is-selected` / `selected` selection classes
-    //   * the header's relative "started 12m ago" text (.ago), which is a
+    //   * the lane's relative "started 12m ago" text (.ago), which is a
     //     function of the wall clock, not of the session: it re-renders
     //     differently on every poll for any session younger than an hour
     //     ("0s ago", "1m ago", …) with nothing having happened. Left in, it
@@ -199,6 +204,9 @@
         var openNow = replacement.querySelector("details.lane-threads");
         if (wasOpen && openNow) openNow.open = true;
         existing.replaceWith(replacement);
+        if (window.ArbiterLaneDetail && window.ArbiterLaneDetail.laneReplaced) {
+          window.ArbiterLaneDetail.laneReplaced(existing, replacement);
+        }
         swapped = true;
       }
 
@@ -293,6 +301,27 @@
       main.textContent =
         n + " session" + (n === 1 ? "" : "s") +
         " · " + requests + " request" + (requests === 1 ? "" : "s");
+    }
+
+    // expireDots greys the activity dot of every lane whose pin has run out
+    // (#114). The tail only re-renders active lanes, so a lane that goes
+    // inactive is never sent again and its dot would pulse until the next
+    // page load. The dot carries its own pin expiry (data-expires, RFC3339
+    // UTC), so this needs no query: compare it to the clock and switch the
+    // dot to the same idle form the server renders for an inactive lane. If
+    // the session comes back, its next render carries a fresh .hot dot and
+    // replaces this one (the markup differs, so applyLanes swaps it).
+    function expireDots() {
+      var now = Date.now();
+      var dots = document.querySelectorAll(".lane-row .hot[data-expires]");
+      for (var i = 0; i < dots.length; i++) {
+        var at = Date.parse(dots[i].getAttribute("data-expires"));
+        if (!isNaN(at) && at <= now) {
+          dots[i].classList.add("idle");
+          dots[i].removeAttribute("data-expires");
+          dots[i].title = "inactive — cache TTL expired";
+        }
+      }
     }
 
     function applyActiveCount(n) {

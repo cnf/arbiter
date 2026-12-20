@@ -1,0 +1,54 @@
+# Provider billing and quota: say how a provider is paid for, and where
+# Arbiter reads its remaining quota or credit for the Overview.
+#
+# `billing:` (per provider):
+#   metered       (default) each request costs its price.
+#   subscription  a flat plan (e.g. a Claude subscription behind CLIProxyAPI):
+#                 requests show their list price as VIRTUAL cost, real cost 0.
+# Billing is recorded on each request when it is served, so changing it later
+# does not rewrite history.
+#
+# `quota:` takes exactly one source:
+#   cliproxyapi:  subscription quota windows (5-hour, weekly) as CLIProxyAPI
+#                 last saw them. `url` is required; `management_key` is
+#                 CLIProxyAPI's own management key (use ${ENV_VAR}). Answered
+#                 from CLIProxyAPI's memory — nothing is sent to Anthropic, so
+#                 the numbers are only as fresh as the last real request.
+#   openrouter:   the key's spending limit and the account balance, read with
+#                 the provider's own `key` (no separate key; the block holds no
+#                 secret). Account lookups only: no inference is sent.
+#   poll_every:   either source; Go duration, default 60s, minimum 10s.
+#
+# See docs/observability.md for how the Overview shows them.
+#
+# Load this file directly to see it work:
+#   go run ./cmd/arbiter --config docs/examples/provider-billing-quota.yaml
+
+version: "1.0"
+
+providers:
+  claude:
+    type: "anthropic"
+    endpoint: "http://localhost:8317"   # CLIProxyAPI in front of a subscription
+    key: "${ANTHROPIC_API_KEY}"
+    models: ["claude-sonnet-4-5"]
+    billing: subscription               # metered (default) | subscription
+    quota:
+      cliproxyapi:
+        url: "http://localhost:8317"
+        management_key: "${CPA_MANAGEMENT_KEY}"
+        poll_every: 60s
+  openrouter:
+    type: "openai"
+    endpoint: "https://openrouter.ai/api/v1"
+    key: "${OPENROUTER_API_KEY}"
+    models: ["anthropic/claude-sonnet-4"]
+    quota:
+      openrouter:
+        poll_every: 5m
+
+routers:
+  - name: "primary"
+    type: "simple"
+    config:
+      default_provider: "claude"

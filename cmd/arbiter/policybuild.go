@@ -91,11 +91,7 @@ func policyRules(cfg map[string]interface{}) ([]router.PolicyRule, error) {
 			}
 			when.Domain = domain
 
-			costClass, err := stringOneOf(w, "cost_class", "cost_sensitivity")
-			if err != nil {
-				return nil, fmt.Errorf("rule %d: %w", i, err)
-			}
-			when.CostClass = costClass
+			when.Workload, _ = w["workload"].(string)
 
 			when.Difficulty, _ = w["difficulty"].(string)
 			when.Effort, _ = w["effort"].(string)
@@ -128,6 +124,16 @@ func policyRules(cfg map[string]interface{}) ([]router.PolicyRule, error) {
 					}
 				}
 			}
+			// Quota guard on the rule's target (#90 phase 3): a map of window
+			// name to used fraction, validated in checkWhenValueShapes.
+			if q, ok := w["quota_used_below"].(map[string]interface{}); ok {
+				when.QuotaUsedBelow = make(map[string]float64, len(q))
+				for win, v := range q {
+					if f, ok := toFloat(v); ok {
+						when.QuotaUsedBelow[win] = f
+					}
+				}
+			}
 
 			// A non-empty `when` that sets no predicate is a catch-all the
 			// operator almost certainly did not intend. It parses to the zero
@@ -155,8 +161,8 @@ func policyRules(cfg map[string]interface{}) ([]router.PolicyRule, error) {
 	return rules, nil
 }
 
-// whenKeys are every key a `when` block may set, with the deprecated spellings
-// each of its two aliased fields accepts. A key outside this set is rejected
+// whenKeys are every key a `when` block may set, with the deprecated `intent`
+// spelling of domain. A key outside this set is rejected
 // rather than ignored: an ignored key contributes no predicate, and a rule
 // whose only key was ignored becomes a catch-all that matches everything —
 // silently, since a zero PolicyCondition is a legal wildcard. The cost of
@@ -168,9 +174,10 @@ var whenKeys = []string{
 	"effort",
 	"capabilities",
 	"tags",
-	"cost_class", "cost_sensitivity",
+	"workload",
 	"request_kind",
 	"requires_input_modalities",
+	"quota_used_below",
 }
 
 // rejectUnknownWhenKeys fails a rule that sets any `when` key the parser does
@@ -204,18 +211,18 @@ func rejectUnknownWhenKeys(ruleIndex int, w map[string]interface{}) error {
 // condition ("matches requests needing no capabilities") that the operator
 // wrote on purpose, and the two must not be treated alike.
 func whenSetsAnyPredicate(c router.PolicyCondition) bool {
-	return c.Domain != "" || c.Difficulty != "" || c.Effort != "" || c.CostClass != "" || c.RequestKind != "" ||
-		c.Capabilities != nil || c.Tags != nil || c.RequiresInputModalities != nil
+	return c.Domain != "" || c.Difficulty != "" || c.Effort != "" || c.Workload != "" || c.RequestKind != "" ||
+		c.Capabilities != nil || c.Tags != nil || c.RequiresInputModalities != nil || c.QuotaUsedBelow != nil
 }
 
 // checkWhenValueShapes rejects a known key carrying a value of the wrong type.
-// The parser reads `domain`/`difficulty`/`effort`/`cost_class`/`request_kind` as strings and
+// The parser reads `domain`/`difficulty`/`effort`/`workload`/`request_kind` as strings and
 // `capabilities`/`requires_input_modalities` as lists, and skips anything else
 // — so `capabilities: "vision"` (a bare string where a list belongs) set no
 // predicate at all and turned the rule into a catch-all. Unknown keys are
 // caught separately by rejectUnknownWhenKeys.
 func checkWhenValueShapes(ruleIndex int, w map[string]interface{}) error {
-	for _, key := range []string{"domain", "intent", "difficulty", "effort", "cost_class", "cost_sensitivity", "request_kind"} {
+	for _, key := range []string{"domain", "intent", "difficulty", "effort", "workload", "request_kind"} {
 		if v, ok := w[key]; ok {
 			if _, isString := v.(string); !isString {
 				return fmt.Errorf("rule %d: `%s` must be a string", ruleIndex, key)
@@ -237,7 +244,47 @@ func checkWhenValueShapes(ruleIndex int, w map[string]interface{}) error {
 			}
 		}
 	}
+	// quota_used_below: a map of window name to a used fraction in [0, 1].
+	// A non-number or out-of-range threshold would either be dropped (turning
+	// the guard into a no-op and the rule into a catch-all) or read as an
+	// impossible limit, so both are load errors naming the window.
+	if v, ok := w["quota_used_below"]; ok {
+		m, isMap := v.(map[string]interface{})
+		if !isMap {
+			return fmt.Errorf("rule %d: `quota_used_below` must be a map of window name to a used fraction, e.g. {5h: 0.9}", ruleIndex)
+		}
+		for win, raw := range m {
+			f, isNum := toFloat(raw)
+			if !isNum {
+				return fmt.Errorf("rule %d: `quota_used_below.%s` must be a number between 0 and 1 (a used fraction, 0.9 = 90%% used)", ruleIndex, win)
+			}
+			if f <= 0 || f > 1 {
+				return fmt.Errorf("rule %d: `quota_used_below.%s` = %v is not a used fraction: give a number above 0 and at most 1 (0.9 = 90%% used)", ruleIndex, win, f)
+			}
+		}
+	}
 	return nil
+}
+
+// toFloat accepts the numeric shapes a YAML-decoded value can hold.
+func toFloat(v interface{}) (float64, bool) {
+	switch n := v.(type) {
+	case float64:
+		return n, true
+	case float32:
+		return float64(n), true
+	case int:
+		return float64(n), true
+	case int64:
+		return float64(n), true
+	case int32:
+		return float64(n), true
+	case uint64:
+		return float64(n), true
+	case uint:
+		return float64(n), true
+	}
+	return 0, false
 }
 
 // containsString reports whether want is in list.
@@ -271,21 +318,28 @@ var thinkingSetValues = []string{"disabled", "adaptive", "between_tools", setCle
 // would silently leave the client's value in place while the config reads as
 // if it changed it.
 func parseSet(ruleIndex int, raw interface{}) (*types.ReasoningShaping, error) {
+	return parseShaping(fmt.Sprintf("rule %d", ruleIndex), raw)
+}
+
+// parseShaping parses a `set: {effort, thinking}` block wherever it appears
+// (a policy rule, an llm classifier). where prefixes every error, so the
+// operator is told which block is wrong.
+func parseShaping(where string, raw interface{}) (*types.ReasoningShaping, error) {
 	if raw == nil {
 		return nil, nil
 	}
 	m, ok := raw.(map[string]interface{})
 	if !ok {
-		return nil, fmt.Errorf("rule %d: `set` must be a map ({effort: ..., thinking: ...})", ruleIndex)
+		return nil, fmt.Errorf("%s: `set` must be a map ({effort: ..., thinking: ...})", where)
 	}
 	if len(m) == 0 {
-		return nil, fmt.Errorf("rule %d: `set` is empty; set effort and/or thinking, or remove it", ruleIndex)
+		return nil, fmt.Errorf("%s: `set` is empty; set effort and/or thinking, or remove it", where)
 	}
 	var out types.ReasoningShaping
 	for key, v := range m {
 		val, isString := v.(string)
 		if !isString || val == "" {
-			return nil, fmt.Errorf("rule %d: set.%s must be a non-empty string (use %q to send no field)", ruleIndex, key, setClear)
+			return nil, fmt.Errorf("%s: set.%s must be a non-empty string (use %q to send no field)", where, key, setClear)
 		}
 		knob := types.ShapeKnob{Set: true, Value: val}
 		if val == setClear {
@@ -297,11 +351,11 @@ func parseSet(ruleIndex int, raw interface{}) (*types.ReasoningShaping, error) {
 			out.Effort = knob
 		case "thinking":
 			if !containsString(thinkingSetValues, val) {
-				return nil, fmt.Errorf("rule %d: set.thinking %q is not one of %s", ruleIndex, val, strings.Join(thinkingSetValues, ", "))
+				return nil, fmt.Errorf("%s: set.thinking %q is not one of %s", where, val, strings.Join(thinkingSetValues, ", "))
 			}
 			out.Thinking = knob
 		default:
-			return nil, fmt.Errorf("rule %d: unknown `set` key %q; recognized keys are effort, thinking", ruleIndex, key)
+			return nil, fmt.Errorf("%s: unknown `set` key %q; recognized keys are effort, thinking", where, key)
 		}
 	}
 	return &out, nil

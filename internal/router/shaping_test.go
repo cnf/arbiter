@@ -25,7 +25,7 @@ func TestShapeOnlyRuleAppliesAndMatchingContinues(t *testing.T) {
 		}},
 		{When: PolicyCondition{RequestKind: "title"}, Provider: "gpt4", Set: setEffort("high")},
 	}
-	pr := NewPolicyRouter("p", rules, testProviders(), nil, nil)
+	pr := NewPolicyRouter("p", rules, testProviders(), nil, nil, nil)
 	route, err := pr.Route(context.Background(), &types.NormalizedRequest{}, types.Signals{RequestKind: "title"})
 	if err != nil {
 		t.Fatalf("Route: %v", err)
@@ -43,7 +43,7 @@ func TestShapeOnlyRuleAppliesAndMatchingContinues(t *testing.T) {
 }
 
 func TestRoutingRuleWithoutSetCarriesNoShaping(t *testing.T) {
-	pr := NewPolicyRouter("p", []PolicyRule{{Provider: "gpt4"}}, testProviders(), nil, nil)
+	pr := NewPolicyRouter("p", []PolicyRule{{Provider: "gpt4"}}, testProviders(), nil, nil, nil)
 	route, err := pr.Route(context.Background(), &types.NormalizedRequest{}, types.Signals{})
 	if err != nil {
 		t.Fatalf("Route: %v", err)
@@ -56,7 +56,7 @@ func TestRoutingRuleWithoutSetCarriesNoShaping(t *testing.T) {
 func TestShapingSurvivesFallThroughToNextRouter(t *testing.T) {
 	policy := NewPolicyRouter("policy", []PolicyRule{
 		{When: PolicyCondition{RequestKind: "title"}, Set: setEffort("low")},
-	}, testProviders(), nil, nil)
+	}, testProviders(), nil, nil, nil)
 	simple := NewSimpleRouter("simple", "claude", "", testProviders())
 	chain := NewChainedRouter("chain", []Router{policy, simple})
 

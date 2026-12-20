@@ -12,7 +12,7 @@ response shapes (full page, htmx fragment) never drift apart. */}}
     <h1>Block {{.ShortHash}}</h1>
     <div class="spacer"></div>
     <span class="block-stats"><b>{{.Total}}</b> session{{if ne .Total 1}}s{{end}}</span>
-    <a class="open-link" href="/admin/ui/content/repeated">&larr; back to discovery</a>
+    <a class="open-link" href="{{base}}/admin/ui/content/repeated">&larr; back to discovery</a>
   </div>
 
   {{if .Captured}}
@@ -43,14 +43,14 @@ response shapes (full page, htmx fragment) never drift apart. */}}
       <tbody>
         {{range .Rows}}
         <tr>
-          <td><a href="/admin/ui/session?key={{.SessionKey}}">{{.ShortSession}}</a></td>
-          <td>{{index .RoutingChain 0}}</td>
+          <td><a href="{{base}}/admin/ui/session?key={{.SessionKey}}">{{.ShortSession}}</a></td>
+          <td>{{.RouteLabel}}</td>
           <td class="num-cell" style="text-align:right"><span class="tag {{statusClass .StatusCode}}">{{.StatusCode}}</span></td>
           <td class="num-cell" style="text-align:right">{{dur .LatencyMs}}</td>
           <td class="time-cell" style="text-align:right">{{ago .Ts}}</td>
           <td>
             {{if .HasDiffLink}}
-            <button type="button" class="diff-link jump-link" hx-get="{{.GuardrailDiffURL}}"
+            <button type="button" class="diff-link jump-link" hx-get="{{base}}{{.GuardrailDiffURL}}"
                     hx-target="next .diff-fragment" hx-swap="innerHTML"
                     hx-on::after-request="this.nextElementSibling.hidden=false; this.hidden=true">view diff</button>
             <div class="diff-fragment" hidden></div>

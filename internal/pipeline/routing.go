@@ -38,6 +38,8 @@ func (p *Pipeline) resolveRoute(ctx context.Context, req *types.NormalizedReques
 						Model:     model,
 						Config:    cfg,
 						Rationale: "session affinity pin",
+						Source:    "pin",
+						PinOrigin: pin.Origin,
 						// The hit skips the router, so the shaping decided
 						// on the first turn comes from the pin (#88).
 						Shaping: pin.Shaping,
@@ -60,6 +62,12 @@ func (p *Pipeline) resolveRoute(ctx context.Context, req *types.NormalizedReques
 	// way a rule target would. Force aliases resolve to nothing by design —
 	// they only shape axes — so they fall through to classify+rules below.
 	if route, ok := p.aliasRoute(req.Model); ok {
+		// An alias landing on a model that only embeds cannot serve chat
+		// (#127); it is meant for /v1/embeddings.
+		if why := types.WrongModeTarget(route.Config, route.Model, ""); why != "" {
+			return types.Route{}, types.Signals{}, arbitererrors.NewUnknownModelError(
+				fmt.Sprintf("model %q: alias resolves to %s; use it with /v1/embeddings", req.Model, why))
+		}
 		var sig types.Signals
 		if kind, stamped := p.stampAliasKind(req.Model); stamped {
 			sig.RequestKind = kind
@@ -225,6 +233,7 @@ func (p *Pipeline) literalModelRoute(model string) (types.Route, bool) {
 		Model:     model,
 		Config:    cfg,
 		Rationale: fmt.Sprintf("explicit model %q -> provider %q", model, name),
+		Source:    "explicit",
 		// The one place this is set: the client named a concrete model, so a
 		// rate-limited provider must surface rather than be substituted.
 		ExplicitModel: true,
@@ -260,6 +269,7 @@ func (p *Pipeline) aliasRoute(name string) (types.Route, bool) {
 		Model:     model,
 		Config:    cfg,
 		Rationale: fmt.Sprintf("client requested alias %q -> %s/%s", name, provider, model),
+		Source:    "alias",
 	}
 	route.Fallbacks = p.aliasResolver.GroupFallbacks(name, router.AliasMember{Provider: provider, Model: model})
 	return route, true
@@ -287,8 +297,8 @@ func (p *Pipeline) applyForceAlias(req *types.NormalizedRequest, sig types.Signa
 			sig.Domain = values[0]
 		case classifier.AxisDifficulty:
 			sig.Difficulty = values[0]
-		case classifier.AxisCostClass, "cost_sensitivity":
-			sig.CostClass = values[0]
+		case classifier.AxisWorkload:
+			sig.Workload = values[0]
 		case classifier.AxisCapabilities:
 			sig.RequiredCapabilities = append([]string{}, values...)
 		case classifier.AxisTags:

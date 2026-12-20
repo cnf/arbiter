@@ -21,7 +21,7 @@ func TestBuildCatalogAppliesNamespace(t *testing.T) {
 	}
 	m := mapping{
 		Providers: map[string]providerMap{
-			"claude": {LitellmProvider: "anthropic", Namespace: "claude/"},
+			"claude": {Provider: "anthropic", Namespace: "claude/"},
 		},
 	}
 
@@ -48,10 +48,10 @@ func TestBuildCatalogNamespaceEmptyIsUnchanged(t *testing.T) {
 		"claude-sonnet-5": {LitellmProvider: "anthropic", Mode: "chat"},
 	}
 	withoutNamespace := mapping{
-		Providers: map[string]providerMap{"claude": {LitellmProvider: "anthropic"}},
+		Providers: map[string]providerMap{"claude": {Provider: "anthropic"}},
 	}
 	withEmptyNamespace := mapping{
-		Providers: map[string]providerMap{"claude": {LitellmProvider: "anthropic", Namespace: ""}},
+		Providers: map[string]providerMap{"claude": {Provider: "anthropic", Namespace: ""}},
 	}
 
 	a, _ := testBuild(entries, withoutNamespace, []string{"claude"})
@@ -76,9 +76,9 @@ func TestBuildCatalogNamespaceComposesWithKeyPrefix(t *testing.T) {
 	m := mapping{
 		Providers: map[string]providerMap{
 			"proxy": {
-				LitellmProvider: "openrouter",
-				KeyPrefix:       "openrouter/",
-				Namespace:       "proxy/",
+				Provider:  "openrouter",
+				KeyPrefix: "openrouter/",
+				Namespace: "proxy/",
 			},
 		},
 	}
@@ -107,7 +107,7 @@ func TestBuildCatalogLatencyKeyUsesNamespacedName(t *testing.T) {
 	}
 	m := mapping{
 		Providers: map[string]providerMap{
-			"claude": {LitellmProvider: "anthropic", Namespace: "claude/", LatencyMsP50: 900},
+			"claude": {Provider: "anthropic", Namespace: "claude/", LatencyMsP50: 900},
 		},
 		LatencyMsP50: map[string]int{"claude/claude-sonnet-5": 750},
 	}
@@ -134,7 +134,7 @@ func TestBuildCatalogNamespaceReachesCapabilities(t *testing.T) {
 	}
 	m := mapping{
 		Providers: map[string]providerMap{
-			"claude": {LitellmProvider: "anthropic", Namespace: "claude/"},
+			"claude": {Provider: "anthropic", Namespace: "claude/"},
 		},
 	}
 
@@ -160,7 +160,7 @@ func TestBuildCatalogLatencyKeyUsesBareName(t *testing.T) {
 	}
 	m := mapping{
 		Providers: map[string]providerMap{
-			"claude": {LitellmProvider: "anthropic", Namespace: "claude/", LatencyMsP50: 900},
+			"claude": {Provider: "anthropic", Namespace: "claude/", LatencyMsP50: 900},
 		},
 		LatencyMsP50: map[string]int{"claude/claude-sonnet-5": 750},
 	}
@@ -188,7 +188,7 @@ func TestBuildCatalogLatencyFallsBackToProviderDefault(t *testing.T) {
 	}
 	m := mapping{
 		Providers: map[string]providerMap{
-			"claude": {LitellmProvider: "anthropic", Namespace: "claude/", LatencyMsP50: 900},
+			"claude": {Provider: "anthropic", Namespace: "claude/", LatencyMsP50: 900},
 		},
 	}
 
@@ -210,7 +210,7 @@ func TestMappingAcceptsNamespace(t *testing.T) {
 	dec := yaml.NewDecoder(strings.NewReader(`
 providers:
   claude:
-    litellm_provider: anthropic
+    provider: anthropic
     namespace: "claude/"
 `))
 	dec.KnownFields(true)

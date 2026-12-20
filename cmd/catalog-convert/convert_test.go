@@ -120,10 +120,10 @@ func TestBuildCatalogConvertsUnitsAndKeys(t *testing.T) {
 	entries := parseSample(t)
 	m := mapping{
 		Providers: map[string]providerMap{
-			"claude": {LitellmProvider: "anthropic"},
+			"claude": {Provider: "anthropic"},
 			"litellm": {
-				LitellmProvider: "openrouter",
-				KeyPrefix:       "openrouter/",
+				Provider:  "openrouter",
+				KeyPrefix: "openrouter/",
 			},
 		},
 	}
@@ -224,7 +224,7 @@ func TestBuildCatalogCarriesCacheCosts(t *testing.T) {
 	sources := map[string][]modelRow{"a.json": rows}
 	m := mapping{
 		Sources:   []sourceSpec{{Path: "a.json", Kind: "litellm"}},
-		Providers: map[string]providerMap{"claude": {LitellmProvider: "anthropic"}},
+		Providers: map[string]providerMap{"claude": {Provider: "anthropic"}},
 	}
 	got, skips, _ := buildCatalog(sources, []string{"a.json"}, testKinds(m), m, []string{"claude"})
 	if len(skips) != 0 || len(got) != 1 {
@@ -243,7 +243,7 @@ func TestBuildCatalogKeepsEmbeddingsSkipsOtherModes(t *testing.T) {
 	entries := parseSample(t)
 	m := mapping{
 		Providers: map[string]providerMap{
-			"openai": {LitellmProvider: "openai"},
+			"openai": {Provider: "openai"},
 		},
 	}
 
@@ -267,7 +267,7 @@ func TestBuildCatalogKeepsEmbeddingsSkipsOtherModes(t *testing.T) {
 // regenerating an existing catalog does not rewrite every chat row.
 func TestBuildCatalogChatRowsCarryNoMode(t *testing.T) {
 	entries := parseSample(t)
-	m := mapping{Providers: map[string]providerMap{"claude": {LitellmProvider: "anthropic"}}}
+	m := mapping{Providers: map[string]providerMap{"claude": {Provider: "anthropic"}}}
 	rows, _ := testBuild(entries, m, []string{"claude"})
 	if len(rows) == 0 {
 		t.Fatal("no anthropic rows from the sample")
@@ -283,7 +283,7 @@ func TestBuildCatalogChatRowsCarryNoMode(t *testing.T) {
 // absent from the mapping is reported, not silently dropped or guessed at.
 func TestBuildCatalogSkipsProviderWithNoMappingEntry(t *testing.T) {
 	entries := parseSample(t)
-	m := mapping{Providers: map[string]providerMap{"claude": {LitellmProvider: "anthropic"}}}
+	m := mapping{Providers: map[string]providerMap{"claude": {Provider: "anthropic"}}}
 
 	rows, skips := testBuild(entries, m, []string{"claude", "local"})
 	if len(rows) != 2 {
@@ -303,7 +303,7 @@ func TestBuildCatalogReportsKeyPrefixMismatch(t *testing.T) {
 		Providers: map[string]providerMap{
 			// openrouter's one sample entry is "openrouter/anthropic/claude-3.5-sonnet";
 			// this prefix doesn't match it.
-			"litellm": {LitellmProvider: "openrouter", KeyPrefix: "wrong-prefix/"},
+			"litellm": {Provider: "openrouter", KeyPrefix: "wrong-prefix/"},
 		},
 	}
 
@@ -326,7 +326,7 @@ func TestBuildCatalogLatencyResolution(t *testing.T) {
 	entries := parseSample(t)
 	m := mapping{
 		Providers: map[string]providerMap{
-			"claude": {LitellmProvider: "anthropic", LatencyMsP50: 900},
+			"claude": {Provider: "anthropic", LatencyMsP50: 900},
 		},
 		LatencyMsP50: map[string]int{
 			"claude/claude-3-opus-20250219": 4500, // per-model override
@@ -356,7 +356,7 @@ func TestOutputRoundTripsThroughConfig(t *testing.T) {
 	entries := parseSample(t)
 	m := mapping{
 		Providers: map[string]providerMap{
-			"claude": {LitellmProvider: "anthropic", LatencyMsP50: 900},
+			"claude": {Provider: "anthropic", LatencyMsP50: 900},
 		},
 	}
 	rows, skips := testBuild(entries, m, []string{"claude"})
@@ -428,10 +428,10 @@ func TestRunEndToEnd(t *testing.T) {
 	if err := os.WriteFile(mapPath, []byte(`
 providers:
   claude:
-    litellm_provider: anthropic
+    provider: anthropic
     latency_ms_p50: 900
   litellm:
-    litellm_provider: openrouter
+    provider: openrouter
     key_prefix: "openrouter/"
 latency_ms_p50:
   claude/claude-3-haiku-20250307: 750
@@ -493,9 +493,9 @@ func TestRunWithConfigLimitsToDeclaredProviders(t *testing.T) {
 	if err := os.WriteFile(mapPath, []byte(`
 providers:
   claude:
-    litellm_provider: anthropic
+    provider: anthropic
   litellm:
-    litellm_provider: openrouter
+    provider: openrouter
     key_prefix: "openrouter/"
 `), 0o644); err != nil {
 		t.Fatal(err)
@@ -536,7 +536,7 @@ func TestRunStdoutByDefault(t *testing.T) {
 	if err := os.WriteFile(mapPath, []byte(`
 providers:
   claude:
-    litellm_provider: anthropic
+    provider: anthropic
 `), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -563,9 +563,9 @@ func TestRunStrictFailsOnSkips(t *testing.T) {
 	if err := os.WriteFile(mapPath, []byte(`
 providers:
   claude:
-    litellm_provider: anthropic
+    provider: anthropic
   openai:
-    litellm_provider: no-such-provider
+    provider: no-such-provider
 `), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -597,7 +597,7 @@ func TestRunEmptyCatalogIsAnError(t *testing.T) {
 	if err := os.WriteFile(mapPath, []byte(`
 providers:
   openai:
-    litellm_provider: no-such-provider
+    provider: no-such-provider
 `), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -619,7 +619,7 @@ func TestMappingRejectsUnknownFields(t *testing.T) {
 	dec := yaml.NewDecoder(strings.NewReader(`
 providers:
   claude:
-    litellm_provider: anthropic
+    provider: anthropic
     latency_ms_p500: 900
 `))
 	dec.KnownFields(true)
@@ -633,8 +633,8 @@ func TestBuildCatalogIsDeterministic(t *testing.T) {
 	entries := parseSample(t)
 	m := mapping{
 		Providers: map[string]providerMap{
-			"z":      {LitellmProvider: "openrouter", KeyPrefix: "openrouter/"},
-			"claude": {LitellmProvider: "anthropic"},
+			"z":      {Provider: "openrouter", KeyPrefix: "openrouter/"},
+			"claude": {Provider: "anthropic"},
 		},
 	}
 	names := []string{"claude", "z"} // caller-controlled order, sorted the way main.go sorts it
@@ -662,8 +662,8 @@ func TestBuildCatalogIsDeterministic(t *testing.T) {
 // provider keys are used, sorted, when -config isn't given (standalone use).
 func TestResolveProviderNamesFallsBackToMapping(t *testing.T) {
 	m := mapping{Providers: map[string]providerMap{
-		"z": {LitellmProvider: "openrouter"},
-		"a": {LitellmProvider: "anthropic"},
+		"z": {Provider: "openrouter"},
+		"a": {Provider: "anthropic"},
 	}}
 	names, err := resolveProviderNames("", m)
 	if err != nil {
@@ -755,7 +755,7 @@ func TestBuildCatalogKeepsRerankWithQueryPrice(t *testing.T) {
 		"rerank-v3.5":      {LitellmProvider: "cohere", Mode: "rerank", InputCostPerQuery: 0.002},
 		"jina-reranker-v3": {LitellmProvider: "cohere", Mode: "rerank", InputCostPerToken: 2e-08},
 	}
-	rows, skips := testBuild(entries, mapping{Providers: map[string]providerMap{"co": {LitellmProvider: "cohere"}}}, []string{"co"})
+	rows, skips := testBuild(entries, mapping{Providers: map[string]providerMap{"co": {Provider: "cohere"}}}, []string{"co"})
 	if len(skips) != 0 || len(rows) != 2 {
 		t.Fatalf("rows %+v skips %v", rows, skips)
 	}

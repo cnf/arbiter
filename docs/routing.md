@@ -396,13 +396,15 @@ and the coverage report carries the same `source` per provider. Nothing is
 merged across sources: there is no precedence order and no per-field override,
 because a provider only ever reads the one file it names.
 
-The provider-key field depends on the source kind: `litellm_provider` for a
-`litellm` source, `models_dev_provider` for a `modelsdev-api` source, and neither
-for the flat `modelsdev-models` shape (that file has no provider dimension — its
-keys are already `<vendor>/<model>`, which is exactly how a prefixing aggregator
-names its models). The two fields are separate rather than one because they name
-different namespaces: a `litellm` value used against a models.dev source would
-silently match nothing.
+The provider-key field is one `provider:` — the slug that the named source itself
+uses (`litellm_provider` in a `litellm` file, the provider key under
+`models.dev`'s nested map) — and is neither needed nor accepted for the flat
+`modelsdev-models` shape, which has no provider dimension (its keys are already
+`<vendor>/<model>`, which is exactly how a prefixing aggregator names its
+models). The old per-kind `litellm_provider:` / `models_dev_provider:` mapping
+fields are gone: with the source named per provider they were redundant, and
+mapping parsing rejects unknown keys, so an old mapping carrying them fails
+loudly instead of silently ignoring the line.
 
 `-config` (optional) points at `arbiter.yaml` and limits generation to the
 providers it actually declares — skipping (with a reason on stderr) any mapping

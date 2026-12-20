@@ -110,7 +110,7 @@ sources:
 providers:
   claude:
     source: prices
-    litellm_provider: anthropic
+    provider: anthropic
 `), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +139,7 @@ sources:
   - b.json
 providers:
   claude:
-    litellm_provider: anthropic
+    provider: anthropic
 `), 0o644); err != nil {
 		t.Fatal(err)
 	}

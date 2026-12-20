@@ -75,23 +75,13 @@ type providerMap struct {
 	// is how a provider silently bound to the wrong file). With a single
 	// source the field is optional and defaults to that one.
 	Source string `yaml:"source,omitempty"`
-	// Provider is the provider key this provider's models are filed under,
-	// used for whichever source kind is picked unless overridden below. Most
-	// mappings only ever need this one field: a provider's litellm_provider
-	// and models.dev provider key are the same string often enough (e.g.
-	// "anthropic", "openai") that naming it twice is pure duplication. Set
-	// LitellmProvider/ModelsDevProvider instead only for the source where the
-	// key genuinely differs.
+	// Provider is the provider key this provider's models are filed under in
+	// the source it names (litellm_provider in a litellm file, the provider
+	// slug in models.dev api.json). One field, because the source is named per
+	// provider — the per-kind override fields are unnecessary once the file is
+	// written down: a mapping that needs two slugs just has two provider
+	// entries, each with its own source.
 	Provider string `yaml:"provider,omitempty"`
-	// LitellmProvider is the litellm_provider this provider's models are filed
-	// under, for a source of kind litellm. Overrides Provider for that kind.
-	LitellmProvider string `yaml:"litellm_provider,omitempty"`
-	// ModelsDevProvider is the models.dev provider key, for a source of kind
-	// modelsdev-api. Separate from LitellmProvider rather than reusing it,
-	// because the two name different namespaces and a single field would make a
-	// litellm value silently match nothing in a models.dev source. Overrides
-	// Provider for that kind.
-	ModelsDevProvider string `yaml:"models_dev_provider,omitempty"`
 	// KeyPrefix strips a namespacing prefix LiteLLM puts on the *input* key
 	// (e.g. "openrouter/anthropic/claude-3.5-sonnet" -> "anthropic/claude-3.5-sonnet").
 	KeyPrefix string `yaml:"key_prefix,omitempty"`
@@ -293,32 +283,17 @@ func (m mapping) latencyOverride(provider, model string) (int, bool) {
 	return 0, false
 }
 
-// providerKeyFor resolves which provider key value applies to a source of the
-// given kind, and whether that kind needs one at all.
+// providerKeyFor resolves which provider key applies for a source of the given
+// kind, and whether that kind needs one at all. kindModelsDev (the flat
+// aggregator shape) has no provider dimension at all, so it never needs a key
+// — see buildCatalog's flat handling; every other kind reads Provider.
 //
-// LitellmProvider/ModelsDevProvider are the per-kind overrides for the ~10% of
-// mappings where the two upstreams genuinely use different keys for the same
-// provider; Provider is the common-case fallback used when only one string is
-// needed. kindModelsDev (the flat aggregator shape) has no provider dimension
-// at all, so it never needs a key — see buildCatalog's flat handling.
-//
-// key=="" with needsKey==true means this kind requires a key and this
-// providerMap supplied none — the caller's signal to skip with a clear reason
-// rather than silently matching nothing.
+// key=="" with needsKey==true means this kind requires a key and the mapping
+// supplied none — the caller's signal to skip with a clear reason rather than
+// silently matching nothing.
 func (pm providerMap) providerKeyFor(kind sourceKind) (key string, needsKey bool) {
 	if kind == kindModelsDev {
 		return "", false
-	}
-	if kind == kindModelsDevAPI {
-		if pm.ModelsDevProvider != "" {
-			return pm.ModelsDevProvider, true
-		}
-		return pm.Provider, true
-	}
-	// kindLitellm, or an unset/unrecognized kind: same as the pre-sources
-	// behavior, which never distinguished "litellm" from "unknown" here.
-	if pm.LitellmProvider != "" {
-		return pm.LitellmProvider, true
 	}
 	return pm.Provider, true
 }

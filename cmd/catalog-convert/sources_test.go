@@ -170,7 +170,7 @@ func TestProviderReadsOnlyItsNamedSource(t *testing.T) {
 	sources := map[string][]modelRow{"first.json": first, "second.json": second}
 	m := mapping{
 		Sources:   []sourceSpec{{Path: "first.json", Kind: "litellm"}, {Path: "second.json", Kind: "litellm"}},
-		Providers: map[string]providerMap{"claude": {LitellmProvider: "anthropic", Source: "second.json"}},
+		Providers: map[string]providerMap{"claude": {Provider: "anthropic", Source: "second.json"}},
 	}
 
 	// The provider names second.json; that is the only source it reads.
@@ -192,7 +192,7 @@ func TestProviderReadsOnlyItsNamedSource(t *testing.T) {
 func TestSingleSourceDefaultsToIt(t *testing.T) {
 	rowsIn := []modelRow{{Key: "m", Provider: "p", InputCostPerMTok: 1}}
 	sources := map[string][]modelRow{"a.json": rowsIn}
-	m := mapping{Providers: map[string]providerMap{"prov": {LitellmProvider: "p"}}}
+	m := mapping{Providers: map[string]providerMap{"prov": {Provider: "p"}}}
 
 	rows, skips, _ := buildCatalog(sources, []string{"a.json"}, testKinds(m), m, []string{"prov"})
 	if len(skips) != 0 || len(rows) != 1 || rows[0].InputCostPerMTok != 1 {
@@ -210,7 +210,7 @@ func TestOmittedSourceWithSeveralSourcesIsAnError(t *testing.T) {
 		"md":      {{Key: "m", Provider: "p"}},
 		"litellm": {{Key: "m", Provider: "p"}},
 	}
-	m := mapping{Providers: map[string]providerMap{"prov": {LitellmProvider: "p"}}}
+	m := mapping{Providers: map[string]providerMap{"prov": {Provider: "p"}}}
 
 	rows, skips, _ := buildCatalog(sources, []string{"md", "litellm"}, testKinds(m), m, []string{"prov"})
 	if len(rows) != 0 {
@@ -231,7 +231,7 @@ func TestOmittedSourceWithSeveralSourcesIsAnError(t *testing.T) {
 // is exactly the silent wrongness this tool must avoid.
 func TestUnknownSourceNameIsAnError(t *testing.T) {
 	sources := map[string][]modelRow{"a.json": {{Key: "m", Provider: "p"}}}
-	m := mapping{Providers: map[string]providerMap{"prov": {LitellmProvider: "p", Source: "typo.json"}}}
+	m := mapping{Providers: map[string]providerMap{"prov": {Provider: "p", Source: "typo.json"}}}
 
 	rows, skips, _ := buildCatalog(sources, []string{"a.json"}, testKinds(m), m, []string{"prov"})
 	if len(rows) != 0 {
@@ -244,38 +244,34 @@ func TestUnknownSourceNameIsAnError(t *testing.T) {
 
 // TestNoSourcesIsAnError covers the mapping that forgot the list entirely.
 func TestNoSourcesIsAnError(t *testing.T) {
-	m := mapping{Providers: map[string]providerMap{"prov": {LitellmProvider: "p"}}}
+	m := mapping{Providers: map[string]providerMap{"prov": {Provider: "p"}}}
 	_, skips, _ := buildCatalog(nil, nil, nil, m, []string{"prov"})
 	if len(skips) != 1 || !strings.Contains(skips[0], "no sources") {
 		t.Errorf("skips = %v, want one reporting the missing sources list", skips)
 	}
 }
 
-// TestModelsDevProviderKeyIsSeparate proves the two provider-key fields are not
-// interchangeable: a litellm_provider value must not match in a models.dev
-// source, or a mapping copied between kinds would silently produce zero rows.
-func TestModelsDevProviderKeyIsSeparate(t *testing.T) {
+// TestModelsDevKeyMatchesOnlyItsOwnSource proves provider: is the slug the
+// source itself uses: a models.dev api.json row is matched by provider: opencode
+// and nothing else, and a provider naming no slug gets a skip naming the key.
+func TestModelsDevKeyMatchesOnlyItsOwnSource(t *testing.T) {
 	rows := []modelRow{{Key: "big-pickle", Provider: "opencode"}}
 	sources := map[string][]modelRow{"api.json": rows}
 
-	// Correct: models_dev_provider names the key.
 	m := mapping{
 		Sources:   []sourceSpec{{Path: "api.json", Kind: "modelsdev-api"}},
-		Providers: map[string]providerMap{"zen": {ModelsDevProvider: "opencode"}},
+		Providers: map[string]providerMap{"zen": {Provider: "opencode"}},
 	}
 	got, skips, _ := buildCatalog(sources, []string{"api.json"}, testKinds(m), m, []string{"zen"})
 	if len(skips) != 0 || len(got) != 1 {
 		t.Fatalf("rows=%d skips=%v, want one row and no skips", len(got), skips)
 	}
 
-	// Wrong field: litellm_provider must NOT be consulted for a models.dev source.
-	m.Providers["zen"] = providerMap{LitellmProvider: "opencode"}
+	// A different provider key must not match, and must not be silently empty.
+	m.Providers["zen"] = providerMap{Provider: "other"}
 	got, skips, _ = buildCatalog(sources, []string{"api.json"}, testKinds(m), m, []string{"zen"})
-	if len(got) != 0 {
-		t.Errorf("got %d rows, want none — litellm_provider must not match a models.dev source", len(got))
-	}
-	if len(skips) != 1 || !strings.Contains(skips[0], "models_dev_provider") {
-		t.Errorf("skips = %v, want one naming the missing models_dev_provider", skips)
+	if len(got) != 0 || len(skips) != 1 {
+		t.Errorf("rows=%d skips=%v, want none and one skip for the wrong slug", len(got), skips)
 	}
 }
 
@@ -313,22 +309,31 @@ func TestGenericProviderKeyCoversBothKinds(t *testing.T) {
 	}
 }
 
-// TestSpecificProviderKeyOverridesGeneric proves litellm_provider/
-// models_dev_provider still win over provider: when both are set — the
-// generic key is a fallback for the common case, not a replacement for the
-// escape hatch that lets the two kinds diverge.
-func TestSpecificProviderKeyOverridesGeneric(t *testing.T) {
-	rows := []modelRow{{Key: "m", Provider: "actual-slug"}}
-	sources := map[string][]modelRow{"src": rows}
-	m := mapping{
-		Sources: []sourceSpec{{Path: "src", Kind: "litellm"}},
-		Providers: map[string]providerMap{
-			"prov": {Provider: "wrong-slug", LitellmProvider: "actual-slug"},
-		},
+// TestProviderKeyIsTheOnlySlug pins the collapsed provider-key rule: provider:
+// is the one slug for whichever source the provider names. The old per-kind
+// override spellings are gone, so a mapping carrying them fails to decode
+// (KnownFields) instead of silently ignoring them.
+func TestProviderKeyIsTheOnlySlug(t *testing.T) {
+	var m mapping
+	dec := yaml.NewDecoder(strings.NewReader(`
+providers:
+  claude:
+    provider: anthropic
+    litellm_provider: anthropic
+`))
+	dec.KnownFields(true)
+	if err := dec.Decode(&m); err == nil {
+		t.Fatal("expected an unknown-field error for the removed litellm_provider key")
 	}
-	got, skips, _ := buildCatalog(sources, []string{"src"}, testKinds(m), m, []string{"prov"})
-	if len(skips) != 0 || len(got) != 1 {
-		t.Fatalf("rows=%d skips=%v, want one row and no skips — litellm_provider must win over provider:", len(got), skips)
+	dec = yaml.NewDecoder(strings.NewReader(`
+providers:
+  zen:
+    provider: opencode
+    models_dev_provider: opencode
+`))
+	dec.KnownFields(true)
+	if err := dec.Decode(&m); err == nil {
+		t.Fatal("expected an unknown-field error for the removed models_dev_provider key")
 	}
 }
 
@@ -375,7 +380,7 @@ func TestBuildCatalogCarriesModelsDevRowThrough(t *testing.T) {
 	}
 	m := mapping{
 		Sources:   []sourceSpec{{Path: "api.json", Kind: "modelsdev-api"}},
-		Providers: map[string]providerMap{"zen": {ModelsDevProvider: "opencode"}},
+		Providers: map[string]providerMap{"zen": {Provider: "opencode"}},
 	}
 	got, skips, _ := buildCatalog(map[string][]modelRow{"api.json": rows}, []string{"api.json"}, testKinds(m), m, []string{"zen"})
 	if len(skips) != 0 {
@@ -498,7 +503,7 @@ sources:
   - {path: api.json, kind: modelsdev-api}
 providers:
   claude:
-    litellm_provider: anthropic
+    provider: anthropic
 `))
 	dec.KnownFields(true)
 	if err := dec.Decode(&m); err != nil {

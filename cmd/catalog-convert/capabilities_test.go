@@ -140,7 +140,7 @@ func TestBuildCatalogCarriesCapabilities(t *testing.T) {
 		},
 	}
 	m := mapping{Providers: map[string]providerMap{
-		"claude": {LitellmProvider: "anthropic"},
+		"claude": {Provider: "anthropic"},
 	}}
 
 	rows, _ := testBuild(entries, m, []string{"claude"})
@@ -176,7 +176,7 @@ func TestBuildCatalogLeavesUnknownRowsBare(t *testing.T) {
 		},
 	}
 	m := mapping{Providers: map[string]providerMap{
-		"gpt4": {LitellmProvider: "openai"},
+		"gpt4": {Provider: "openai"},
 	}}
 
 	rows, _ := testBuild(entries, m, []string{"gpt4"})

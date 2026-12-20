@@ -111,9 +111,12 @@ sources:
 
 providers:
   # Every provider names the source its models come from (source: md = the
-  # models.dev api.json entry above), and the provider key they are filed under
-  # in THAT source. The same slug can differ per source: this example says
-  # openrouter on models.dev; a litellm source would say litellm_provider.
+  # models.dev api.json entry above), and the provider slug they are filed
+  # under in THAT source. One provider: field covers every source kind: it is
+  # litellm_provider in a litellm file and the provider key in models.dev.
+  # The same slug can differ between sources (models.dev calls it google where
+  # litellm says gemini), which is why the slug is only written next to the
+  # source it belongs to.
   claude:
     source: md
     provider: anthropic
@@ -123,7 +126,6 @@ providers:
   gemini:
     source: md
     provider: google            # models.dev calls it google, not gemini
-    litellm_provider: gemini
 
   gpt4:
     source: md
@@ -151,7 +153,7 @@ providers:
   # prefix, so key_prefix strips it before the row is emitted.
   groq:
     source: lit
-    litellm_provider: groq
+    provider: groq
     key_prefix: "groq/"
 
 # Per-model latency overrides, keyed "provider/model" as Arbiter sees them —

@@ -1,0 +1,113 @@
+.\" arbiter(1): man page for the arbiter binary.
+.TH ARBITER 1 "December 2026" "arbiter" "User Commands"
+.SH NAME
+arbiter \- LLM proxy/gateway with transparent routing decisions
+.SH SYNOPSIS
+.B arbiter
+.RB [ \-config
+.IR path ]
+.RB [ \-port
+.IR port ]
+.RB [ \-bind
+.IR addr ]
+.RB [ \-socket
+.IR path ]
+.SH DESCRIPTION
+.B arbiter
+starts the LLM gateway. It loads its configuration, opens the event store
+when one is configured, builds the routing pipeline and serves the OpenAI- and
+Anthropic-shaped endpoints on the configured address.
+.PP
+The configuration file is hot-reloaded: edits are picked up without a restart
+and swapped in atomically. A reload that fails to load or build is rejected
+and the previous configuration keeps serving.
+.PP
+Access control is not done by Arbiter itself. It binds to loopback by default
+and leaves access to the deployment (a tailnet, a reverse proxy doing
+forward auth).
+.SH OPTIONS
+.TP
+.BI \-config " path"
+Path to the configuration file (default
+.IR arbiter.yaml ).
+Relative paths are resolved against the working directory.
+.TP
+.BI \-port " port"
+TCP port to listen on (default
+.IR 8080 ).
+.TP
+.BI \-bind " addr"
+Interface to bind for TCP (default
+.IR 127.0.0.1 ).
+Use
+.B 0.0.0.0
+to expose the listener beyond loopback, or a socket to keep it local.
+.TP
+.BI \-socket " path"
+Unix socket path to listen on instead of TCP.
+Overrides
+.B \-bind
+and
+.BR \-port .
+.SH FILES
+.TP
+.I arbiter.yaml
+The configuration file (path selectable with
+.BR \-config ).
+Unknown keys are a hard error, not silently ignored.
+Environment placeholders of the form
+.B ${VAR}
+are expanded from the environment before parsing.
+.TP
+.I model_catalog_file
+A separately generated catalog of per-model costs and limits, named by the
+configuration's
+.B model_catalog_file
+key.
+It is inert on write; call
+.B POST /admin/reload
+to pick up a regenerated one.
+.SH SIGNALS
+.TP
+.B SIGINT, SIGTERM
+Shut down gracefully: the config watcher stops, the HTTP server is shut down
+with a 10-second deadline, and the event store is closed.
+.SH EXIT STATUS
+.TP
+.B 0
+Clean shutdown after a signal.
+.TP
+.B 1
+Startup failure (the configuration could not be loaded, the event store or
+the pipeline could not be built, or the listener could not be opened) or a
+shutdown error.
+.SH EXAMPLES
+Start with the default configuration on loopback:
+.PP
+.RS 4
+.EX
+arbiter
+.EE
+.RE
+.PP
+Start with a specific config and a Unix socket:
+.PP
+.RS 4
+.EX
+arbiter \-config ~/.config/arbiter/arbiter.yaml \-socket ~/run/arbiter.sock
+.EE
+.RE
+.PP
+As a user service:
+.PP
+.RS 4
+.EX
+systemctl \-\-user enable \-\-now arbiter.service
+.EE
+.RE
+.SH SEE ALSO
+.BR catalog-convert (1),
+.I docs/configuration.md
+and
+.I docs/routing.md
+in the source repository.

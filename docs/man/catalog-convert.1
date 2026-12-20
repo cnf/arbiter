@@ -1,0 +1,193 @@
+.\" catalog-convert(1): man page for the catalog-convert binary.
+.TH CATALOG-CONVERT 1 "December 2026" "arbiter" "User Commands"
+.SH NAME
+catalog-convert \- convert an upstream model price list into an Arbiter model catalog
+.SH SYNOPSIS
+.B catalog-convert
+.B \-mapping
+.I mapping.yaml
+.RB [ \-config
+.IR arbiter.yaml ]
+.RB [ \-out
+.IR catalog.yaml ]
+.RB [ \-strict ]
+.RB [ \-coverage
+.IR text | json | none ]
+.RB [ \-coverage-out
+.IR path ]
+.RI [ price-list.json ]
+.SH DESCRIPTION
+.B catalog-convert
+reads one or more upstream model price lists named in a mapping file and
+writes an Arbiter model catalog in YAML: one row per model, with costs
+normalized to USD per million tokens and keys rewritten to the provider
+names the configuration declares.
+.PP
+The generated file is meant to be pointed at by the
+.B model_catalog_file
+key of
+.IR arbiter.yaml .
+Regeneration is expected: run it on a schedule and call
+.B POST /admin/reload
+so the running gateway picks the new file up.
+.PP
+A catalog row is joined to a declared model on the exact provider and model
+string. A mismatch is therefore silent unless the coverage report is read, so
+the tool writes one for every model the configuration declares.
+.SH OPTIONS
+.TP
+.BI \-mapping " path"
+Path to the mapping YAML file: which sources to read and which provider key
+each Arbiter provider is filed under in its source.
+Required.
+.TP
+.BI \-config " path"
+Path to
+.IR arbiter.yaml .
+When set, rows are generated only for the providers that configuration
+declares, skipping mapping entries that match none of them, and the models
+it declares are checked for coverage.
+.TP
+.BI \-out " path"
+Write the catalog to this file instead of standard output.
+The write is atomic (a temporary file in the same directory, fsynced and
+renamed into place), so a reader never sees a partial catalog.
+.TP
+.B \-strict
+Exit non-zero if any entry in a source could not be decoded, or if any model
+the configuration declares went unmatched and was not listed under
+.BR manual: .
+Without
+.B \-config
+there is no coverage to check, and provider-level skips are a failure too.
+.TP
+.BI \-coverage " text | json | none"
+Coverage report format (default
+.IR text ).
+Requires
+.BR \-config ,
+which is what declares the models.
+.TP
+.BI \-coverage-out " path"
+Write the coverage report to this file instead of standard error.
+Use with
+.BI \-coverage\ json
+so the report is pure JSON, uncontaminated by the log lines that share
+standard error.
+.SH ARGUMENTS
+The litellm price list may be given as a single positional argument, or read
+from standard input when omitted.
+This is a compatibility path: when the mapping declares a
+.B sources
+list, no positional argument is expected.
+.SH MAPPING FILE
+The mapping YAML is strict: unknown keys are an error.
+.TP
+.B sources
+Upstream files to read, in order.
+Each entry is either a bare path (its kind is sniffed from the content) or an
+object with
+.BR path ,
+optional
+.B name
+(a short handle providers refer to as
+.BR source: )
+and optional
+.BR kind .
+A path may be an
+.B http(s)://
+URL: it is downloaded for the run into a temporary directory that is removed
+afterwards, and a failed download aborts before anything is written.
+Paths resolve relative to the mapping file's own directory.
+.TP
+.B providers
+One entry per Arbiter provider, keyed by the provider name in
+.IR arbiter.yaml ,
+containing any of:
+.B source
+(the
+.B name
+or path of the sources entry it reads; required when there is more than one
+entry),
+.B provider
+(the provider slug in that source),
+.BR key_prefix
+(strips a namespacing prefix from the source's model key),
+.BR namespace
+(adds a prefix to the emitted model name),
+.B match
+(an explicit
+.IR source-key ": " target-key
+copy used when the source does not carry the model under the declared name).
+.TP
+.B manual
+Declared model strings expected to have no upstream data (own presets, or a
+model whose source is not wired up yet).
+They are reported in the coverage summary and never count as failures.
+.SH SOURCE KINDS
+.TP
+.B litellm
+LiteLLM's model_prices_and_context_window.json.
+Flat model names with a litellm_provider field.
+Costs are per token and are scaled to per-million on output.
+.TP
+.B modelsdev-api
+models.dev's api.json.
+Provider-nested, costs already per million tokens (used as-is).
+.TP
+.B modelsdev-models
+models.dev's models.json.
+Flat
+.I <vendor>/<model>
+keys, no cost and no provider dimension.
+.PP
+The cost unit differs per kind; choosing the wrong kind inflates or deflates
+every cost a millionfold.
+.SH COVERAGE
+The coverage report lists, per provider, the declared models that matched a
+catalog row, those declared under
+.B manual:
+as expected to match none, and the unexpected misses.
+The summary line is written to standard error before the report so that the
+report stays the last thing on that stream.
+.SH EXIT STATUS
+.TP
+.B 0
+Success.
+.TP
+.B 1
+Any failure: a bad mapping or source, no rows produced, a download failure, a
+write failure, or a
+.B \-strict
+violation.
+A failure before the write (bad mapping, failed download, no rows) leaves an
+existing catalog untouched.
+A
+.B \-strict
+violation is checked after the catalog has been written, so the new file is in
+place even though the run exited non-zero.
+.SH EXAMPLES
+Generate a catalog from a mapping and the configuration, atomically:
+.PP
+.RS 4
+.EX
+catalog-convert \-mapping mapping.yaml \-config arbiter.yaml \-out catalog.yaml
+.EE
+.RE
+.PP
+A cron job: download and convert, emit a pure-JSON coverage report, fail
+strictly, then reload Arbiter:
+.PP
+.RS 4
+.EX
+catalog-convert \-mapping mapping.yaml \-config arbiter.yaml \-out catalog.yaml \\
+  \-strict \-coverage json \-coverage-out coverage.json &&
+  curl \-fsS \-X POST http://127.0.0.1:8080/admin/reload
+.EE
+.RE
+.SH SEE ALSO
+.BR arbiter (1),
+.I cmd/catalog-convert/mapping.example.yaml
+and
+.I docs/routing.md
+in the source repository.

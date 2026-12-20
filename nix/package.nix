@@ -49,6 +49,11 @@ buildGoModule {
     install -Dm644 cmd/catalog-convert/mapping.example.yaml $out/share/arbiter/mapping.example.yaml
     cp -r docs/examples $out/share/arbiter/examples
 
+    # Man pages for both binaries (docs/man/*.1):
+    #   man arbiter, man catalog-convert
+    install -Dm644 docs/man/arbiter.1 $out/share/man/man1/arbiter.1
+    install -Dm644 docs/man/catalog-convert.1 $out/share/man/man1/catalog-convert.1
+
     # Plain user unit for non-home-manager setups:
     #   systemctl --user link $out/lib/systemd/user/arbiter.service
     mkdir -p $out/lib/systemd/user

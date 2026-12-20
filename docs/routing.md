@@ -426,12 +426,11 @@ reports a problem. Two mapping fields fix opposite mismatches:
 | `key_prefix` | strips from the LiteLLM key | the upstream key is longer than the declared name (`openrouter/anthropic/claude-3.5-sonnet`) |
 | `namespace` | adds to the emitted name | the upstream key is bare but the declared name is namespaced (`claude/claude-sonnet-5`) |
 
-| `alias_prefix` | per declared model, drops it to find a row | forwarding names: OpenRouter's `~deepseek/deepseek-flash-latest` uses the row for `deepseek/deepseek-flash-latest` |
-
-`alias_prefix` is not a rename of the whole provider: it only touches declared
-models that start with it and got no row of their own, so it needs `-config`.
-A forwarding name follows one model across versions, and versions are priced
-alike, so the target's row stands in.
+OpenRouter's `~vendor/model-latest` forwarding names need no field of their own:
+models.dev's `api.json` lists them as rows under `openrouter` (with their own
+cost and limits), so they match like any other key. Adding one to a config
+whose source does not carry it shows up as an ordinary coverage miss and is a
+`manual:` entry like any other unmatchable model.
 
 `key_prefix` and `namespace` may both be set; `key_prefix` is applied first. This is the common case for a
 self-hosted or omniroute-style proxy that fronts another vendor's API under a

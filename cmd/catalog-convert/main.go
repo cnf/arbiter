@@ -178,24 +178,11 @@ func run(args []string, stdout, stderr io.Writer) error {
 		_, _ = fmt.Fprintln(stderr, "skipped "+s)
 	}
 
-	// Forwarding names (alias_prefix) work from the declared models, so they
-	// need -config. Read the declared models once here; coverage below reuses
-	// them.
+	// Read the declared models once here; coverage below is what uses them.
 	var declared map[string][]string
 	if *configPath != "" {
 		if declared, err = declaredModels(*configPath); err != nil {
 			return err
-		}
-		aliased, notes := applyAliasPrefix(rows, declared, m, providerNames)
-		rows = append(rows, aliased...)
-		for _, n := range notes {
-			_, _ = fmt.Fprintln(stderr, "alias "+n)
-		}
-	} else {
-		for _, p := range providerNames {
-			if m.Providers[p].AliasPrefix != "" {
-				_, _ = fmt.Fprintf(stderr, "alias_prefix on %s ignored: it needs -config to know the declared models\n", p)
-			}
 		}
 	}
 

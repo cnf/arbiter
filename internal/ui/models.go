@@ -44,6 +44,13 @@ type modelsProvider struct {
 	Billing  string
 	Timeout  string
 	Models   []modelsRow
+	// CoolingUntil is the end of this provider's active 429 cooldown (#134),
+	// RFC3339 UTC; "" when the provider is not cooling. Shown on the card and
+	// carried as data-expires so the page can grey it without a reload.
+	CoolingUntil string
+	// CoolingLabel is CoolingUntil as a short wall-clock label ("14:40", or
+	// "Mon 14:40" when not today); "" when not cooling.
+	CoolingLabel string
 }
 
 // modelsRow is one declared model.
@@ -148,15 +155,30 @@ func (h *Handler) ModelsHandler(w http.ResponseWriter, r *http.Request) {
 			usage = u
 		}
 	}
-	view.Providers, view.Unmatched = buildModelsView(cfg, usage)
+	cooling := h.coolingProviders()
+	view.Providers, view.Unmatched = buildModelsView(cfg, usage, cooling)
 	h.render(w, r, "models", "models-body", view)
+}
+
+// coolingProviders returns each provider's active cooldown deadline, keyed by
+// provider name; nil when no cooldown source is wired.
+func (h *Handler) coolingProviders() map[string]time.Time {
+	if h.cooldowns == nil {
+		return nil
+	}
+	out := map[string]time.Time{}
+	for _, c := range h.cooldowns.Active() {
+		out[c.Provider] = c.Until
+	}
+	return out
 }
 
 // buildModelsView lays the declared models out per provider and attaches
 // catalog rows and recorded usage to them. Providers sort by name; models
 // keep their config order, which is the operator's own ordering (and the
-// first one is the provider's default).
-func buildModelsView(cfg *config.Config, usage []store.ModelUsage) ([]modelsProvider, int) {
+// first one is the provider's default). cooling maps a provider name to the
+// end of its active cooldown (#134); nil when none is cooling.
+func buildModelsView(cfg *config.Config, usage []store.ModelUsage, cooling map[string]time.Time) ([]modelsProvider, int) {
 	// Later catalog rows win: the config loader appends inline rows after
 	// the catalog file's, and an inline row replaces the file's.
 	catalog := make(map[string]*config.ModelCatalogEntry, len(cfg.ModelCatalog))
@@ -208,6 +230,10 @@ func buildModelsView(cfg *config.Config, usage []store.ModelUsage) ([]modelsProv
 			Endpoint: p.Endpoint,
 			Billing:  p.Billing,
 			Timeout:  p.Timeout,
+		}
+		if until, ok := cooling[n]; ok {
+			mp.CoolingUntil = until.UTC().Format(time.RFC3339)
+			mp.CoolingLabel = fmtResetTime(until, time.Now())
 		}
 		if mp.Billing == "" {
 			mp.Billing = "metered"

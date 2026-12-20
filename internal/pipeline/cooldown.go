@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"sort"
 	"sync"
 	"time"
 )
@@ -54,6 +55,29 @@ func (s *CooldownStore) markCooldown(provider string, until time.Time) {
 	if until.After(s.providers[provider]) {
 		s.providers[provider] = until
 	}
+}
+
+// Cooling is one provider's active cooldown, as the UI shows it (#134).
+type Cooling struct {
+	Provider string
+	Until    time.Time
+}
+
+// Active returns every provider currently in its cooldown window, ordered by
+// provider name. Expired entries are omitted: an elapsed deadline is not a
+// cooldown (see onCooldown), so a caller never has to filter by time itself.
+func (s *CooldownStore) Active() []Cooling {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now()
+	var out []Cooling
+	for provider, until := range s.providers {
+		if now.Before(until) {
+			out = append(out, Cooling{Provider: provider, Until: until})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Provider < out[j].Provider })
+	return out
 }
 
 // ClearForAdmin is Clear exposed as a no-argument function, so main can bind it

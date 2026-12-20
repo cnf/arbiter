@@ -124,6 +124,9 @@ func main() {
 	configureQuota(quotas, cfg)
 	defer quotas.Stop()
 	adminUI.SetQuota(quotas)
+	// 429 cooldowns, shown on the Models page (#134). The store outlives
+	// reloads, so the page reflects the same backoff the pipeline honours.
+	adminUI.SetCooldowns(cooldowns)
 
 	admin := arbiterhttp.NewAdminHandler(func(ctx context.Context) error {
 		return reload(ctx, *configPath, handler, logger, writer, cooldowns, reader, adminUI, quotas)

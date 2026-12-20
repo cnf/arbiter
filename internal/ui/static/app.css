@@ -1824,6 +1824,11 @@ footer.appfoot .viewconfig:hover { color: var(--text-dim); text-decoration: unde
   font-family: var(--sans); font-size: 11.5px; color: var(--text-faint);
   border: 1px solid var(--border-soft); border-radius: var(--radius-md); padding: 0 5px; margin-left: 6px;
 }
+/* Provider cooling marker (#134): the whole provider is backing off after an
+ * upstream 429. Warn colour, not error: it is temporary and routes around it.
+ * modelsCooling.js adds .expired once the deadline passes, greying it out. */
+.models-cooling { color: var(--warn); font-weight: 600; }
+.models-cooling.expired { color: var(--text-faint); font-weight: 400; }
 
 /* ---- endpoints page: reuses the models cards and table ---- */
 .main.endpoints { display: block; overflow-y: auto; min-height: 0; }

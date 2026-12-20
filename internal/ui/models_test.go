@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/cnf/arbiter/internal/config"
+	"github.com/cnf/arbiter/internal/pipeline"
 	"github.com/cnf/arbiter/internal/store"
 	"github.com/cnf/arbiter/pkg/types"
 )
@@ -220,5 +221,83 @@ func TestModelsPageTagsChatAndDecisionModel(t *testing.T) {
 	}
 	if !strings.Contains(rowFor(t, body, "vendor/model"), ">decisions</span>") {
 		t.Error("chat row lost its decisions tag")
+	}
+}
+
+// coolingStub is a CooldownSource for tests (#134).
+type coolingStub struct{ active []pipeline.Cooling }
+
+func (c coolingStub) Active() []pipeline.Cooling { return c.active }
+
+// cardFor returns one provider's card markup, so a cooling assertion is scoped
+// to the provider that is actually cooling. Slices from the card's heading to
+// the next card (or the end of the list), since the card is a nested <div>.
+func cardFor(t *testing.T, body, provider string) string {
+	t.Helper()
+	head := `<div class="config-card models-card">`
+	start := strings.Index(body, `<h2>`+provider+` `)
+	if start < 0 {
+		t.Fatalf("no card for %q in:\n%s", provider, body)
+	}
+	start = strings.LastIndex(body[:start], head)
+	if start < 0 {
+		t.Fatalf("no card wrapper before %q's heading", provider)
+	}
+	end := len(body)
+	if next := strings.Index(body[start+len(head):], head); next >= 0 {
+		end = start + len(head) + next
+	}
+	return body[start:end]
+}
+
+// TestModelsPageShowsProviderCooldown is #134: a provider in 429 backoff shows
+// "cooling until <time>" on its card, carrying the deadline as data-expires;
+// a provider that is not cooling shows no marker.
+func TestModelsPageShowsProviderCooldown(t *testing.T) {
+	h := newTestHandler()
+	h.SetConfig(modelsTestConfig())
+	until := time.Now().Add(90 * time.Second).UTC().Truncate(time.Second)
+	h.SetCooldowns(coolingStub{active: []pipeline.Cooling{{Provider: "claude", Until: until}}})
+
+	body := serve(t, h, "GET", "/admin/ui/models", false).Body.String()
+	claude := cardFor(t, body, "claude")
+	if !strings.Contains(claude, `class="models-cooling"`) {
+		t.Errorf("cooling provider's card has no marker:\n%s", claude)
+	}
+	if !strings.Contains(claude, `data-expires="`+until.Format(time.RFC3339)+`"`) {
+		t.Errorf("cooling marker missing data-expires %s:\n%s", until.Format(time.RFC3339), claude)
+	}
+	if !strings.Contains(claude, "cooling until "+fmtResetTime(until, time.Now())) {
+		t.Errorf("cooling marker missing its label:\n%s", claude)
+	}
+	if openrouter := cardFor(t, body, "openrouter"); strings.Contains(openrouter, "models-cooling") {
+		t.Errorf("a provider that is not cooling carries a marker:\n%s", openrouter)
+	}
+}
+
+// TestModelsPageNoCooldownSourceShowsNoMarker: a handler with no cooldown
+// source wired renders the page exactly as before.
+func TestModelsPageNoCooldownSourceShowsNoMarker(t *testing.T) {
+	h := newTestHandler()
+	h.SetConfig(modelsTestConfig())
+	body := serve(t, h, "GET", "/admin/ui/models", false).Body.String()
+	if strings.Contains(body, "models-cooling") {
+		t.Error("a handler with no cooldown source rendered a cooling marker")
+	}
+}
+
+// TestModelsPageCoolsOnlyLiveProviders: the page reads Active(), so a provider
+// whose cooldown has already ended gets no marker.
+func TestModelsPageCoolsOnlyLiveProviders(t *testing.T) {
+	store := pipeline.NewCooldownStore()
+	// No public way to mark a cooldown is needed: an empty store is the
+	// "nothing cooling" case; the live-entry case is covered above via the stub
+	// and the ordering/expiry rules by pipeline's own Active test.
+	h := newTestHandler()
+	h.SetConfig(modelsTestConfig())
+	h.SetCooldowns(store)
+	body := serve(t, h, "GET", "/admin/ui/models", false).Body.String()
+	if strings.Contains(body, "models-cooling") {
+		t.Error("an empty cooldown store rendered a cooling marker")
 	}
 }

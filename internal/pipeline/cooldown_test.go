@@ -92,6 +92,28 @@ func TestClearCooldownsIsDeliberate(t *testing.T) {
 	}
 }
 
+// TestCooldownActiveListsOnlyLiveEntries is #134: the Models page reads the
+// active cooldowns, so an expired entry must not be listed and the result must
+// be ordered (map iteration would otherwise shuffle the page between loads).
+func TestCooldownActiveListsOnlyLiveEntries(t *testing.T) {
+	s := NewCooldownStore()
+	until := time.Now().Add(time.Minute)
+	s.markCooldown("b", until)
+	s.markCooldown("a", until)
+	s.markCooldown("expired", time.Now().Add(-time.Second))
+
+	got := s.Active()
+	if len(got) != 2 {
+		t.Fatalf("Active() returned %d entries, want 2 (the expired one is not a cooldown): %+v", len(got), got)
+	}
+	if got[0].Provider != "a" || got[1].Provider != "b" {
+		t.Errorf("Active() order = %q, %q; want a, b", got[0].Provider, got[1].Provider)
+	}
+	if !got[0].Until.Equal(until) {
+		t.Errorf("Active()[0].Until = %v, want %v", got[0].Until, until)
+	}
+}
+
 // TestNewPipelineGetsAWorkingCooldownStore proves a nil store does not panic —
 // tests and any caller that does not care about reload survival still work.
 func TestNewPipelineGetsAWorkingCooldownStore(t *testing.T) {

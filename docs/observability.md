@@ -527,6 +527,13 @@ in two tiers, tried in order:
    This tier needs `storage.capture_content: true` — there is nothing to hash
    without it.
 
+**`/admin/ui/models`** lists every model declared in the config — idle ones
+included — with its catalog data (context, max out, prices, hand-entered
+`p50`) beside what the store recorded for it over `?since=`. A provider in a
+429 cooldown shows `cooling until HH:MM` on its card; the cooldown is read
+when the page loads, and the marker greys out once the deadline passes. The
+marker is per **provider**, because that is how cooldowns are keyed.
+
 **`/admin/ui/overview`** answers two questions: where do requests actually go,
 and did the last config change make that better or worse.
 

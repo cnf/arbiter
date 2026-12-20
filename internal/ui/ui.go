@@ -25,6 +25,7 @@ import (
 
 	"github.com/cnf/arbiter/internal/config"
 	"github.com/cnf/arbiter/internal/logging"
+	"github.com/cnf/arbiter/internal/pipeline"
 	"github.com/cnf/arbiter/internal/quota"
 	"github.com/cnf/arbiter/internal/store"
 )
@@ -85,6 +86,9 @@ type Handler struct {
 
 	// quota feeds the Overview's quota card (#90); nil hides it.
 	quota QuotaSource
+
+	// cooldowns feeds the Models page's cooling marker (#134); nil shows none.
+	cooldowns CooldownSource
 
 	// tracer runs a dry run of a request against the live config (#106);
 	// nil hides the dry-run form.
@@ -213,6 +217,19 @@ type QuotaSource interface {
 // default) hides the quota card.
 func (h *Handler) SetQuota(q QuotaSource) {
 	h.quota = q
+}
+
+// CooldownSource is what the Models page reads cooling providers from (#134);
+// *pipeline.CooldownStore in production. An entry is one provider and the
+// instant its 429 backoff ends; expired entries are not returned.
+type CooldownSource interface {
+	Active() []pipeline.Cooling
+}
+
+// SetCooldowns installs the cooldown source. Called once at wiring time; nil
+// (the default) shows no cooling marker on the Models page.
+func (h *Handler) SetCooldowns(c CooldownSource) {
+	h.cooldowns = c
 }
 
 // RejectedConfig is a config load that failed (#107): the previous config

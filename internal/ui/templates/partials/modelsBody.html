@@ -30,7 +30,7 @@ not measured, and sits apart from the recorded columns for that reason. */}}
   <div class="config-card models-card">
     <div class="flow-head">
       <h2>{{.Name}} <span class="models-type">{{.Type}}</span></h2>
-      <span class="hint">{{.Endpoint}} · {{.Billing}} · timeout {{.Timeout}}</span>
+      <span class="hint">{{if .CoolingUntil}}<span class="models-cooling" data-expires="{{.CoolingUntil}}" title="provider is backing off after an upstream 429; requests route around it until this time">cooling until {{.CoolingLabel}}</span> · {{end}}{{.Endpoint}} · {{.Billing}} · timeout {{.Timeout}}</span>
     </div>
     {{if .Models}}
     <table class="models-table">

@@ -93,20 +93,33 @@ var knownKinds = map[string]sourceKind{
 // It accepts either spelling:
 //
 //	sources:
-//	  - litellm-prices.json            # kind sniffed from the file's content
+//	  - litellm-prices.json              # kind sniffed from the file's content
 //	  - {path: api.json, kind: modelsdev-api}
+//	  - {name: md, path: https://models.dev/api.json?type=all}
 //
 // The plain-string form is the convenient one and is what the list is for — a
 // list of downloaded files, no ceremony. The object form exists for the case
 // where sniffing cannot tell (or the operator wants to be certain), and it skips
 // the sniff entirely.
 type sourceSpec struct {
+	// Name is an optional short handle a provider's source: can refer to,
+	// so pinning five providers to one URL means writing the URL once.
+	Name string `yaml:"name,omitempty"`
 	// Path is relative to the mapping file's directory, matching how
 	// model_catalog_file: resolves in Arbiter's own config. An http(s) URL
 	// is downloaded to a temp dir for the run and read from there (#66).
 	Path string `yaml:"path"`
 	// Kind says how to parse it. Empty means sniff it from the file's content.
 	Kind string `yaml:"kind,omitempty"`
+}
+
+// key is how a provider's source: refers to this entry: its name: when given,
+// else its path.
+func (s sourceSpec) key() string {
+	if s.Name != "" {
+		return s.Name
+	}
+	return s.Path
 }
 
 // UnmarshalYAML accepts a bare string (path only, kind sniffed) or an object.

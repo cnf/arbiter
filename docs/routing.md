@@ -332,15 +332,16 @@ go run ./cmd/catalog-convert -mapping mapping.yaml -config arbiter.yaml -out cat
 ```
 
 `-mapping` is required (copy `mapping.example.yaml` and edit). The mapping's
-`sources:` list names the upstream files in **precedence order**, either as bare
-paths (the kind is sniffed from the file's content) or as
-`{path: ..., kind: ...}` when you want to be explicit:
+`sources:` list names the upstream files, either as bare paths (the kind is
+sniffed from the file's content) or as `{path: ..., kind: ...}` when you want to
+be explicit. An entry may carry a `name:` so providers can refer to it by a
+short handle instead of a long URL:
 
 ```yaml
 sources:
-  - litellm-prices.json          # first wins
-  - models-dev-api.json
-  - https://models.dev/models.json   # a URL is downloaded for the run
+  - {name: md, path: https://models.dev/api.json?type=all}
+  - litellm-prices.json
+  - models-dev-models.json
 ```
 
 A source can be an `http(s)://` URL as well as a file. URLs are downloaded to a
@@ -375,13 +376,25 @@ right** — running models.dev's per-million figures through the litellm
 conversion would inflate every cost a millionfold, silently. Each reader owns
 its own unit.
 
-**First source wins**, and there is no per-field merge: a model already emitted
-is never overridden by a later source. Precedence is the list's order and nothing
-else — a rule you can predict without reading the implementation. Each provider
-may name its own `source:`; omitting it uses the first, so mapping files written
-before `sources:` existed keep working. A `source:` naming an unlisted file is an
-error, never a silent fallback — a typo there would build the catalog from the
-wrong file.
+**One source per provider.** Each provider names the source its models come
+from — `source: md` (the entry's `name:`, else its `path`). With more than one
+entry in `sources:` that is **required**: an omitted `source:` is a skip that
+names the valid ones, never a guess. (The earlier behaviour picked the first
+source that happened to contain any row for the provider's key, which is how a
+provider silently bound to the wrong price list and then matched none of its
+declared models.) With a single source the field may be omitted. A `source:`
+naming an unlisted entry is an error, never a silent fallback.
+
+Every run prints the resolved binding per provider on stderr — the file read,
+its kind, the provider key matched and how many rows came out:
+
+```
+source openrouter <- md (modelsdev-api, provider openrouter, 430 rows)
+```
+
+and the coverage report carries the same `source` per provider. Nothing is
+merged across sources: there is no precedence order and no per-field override,
+because a provider only ever reads the one file it names.
 
 The provider-key field depends on the source kind: `litellm_provider` for a
 `litellm` source, `models_dev_provider` for a `modelsdev-api` source, and neither
@@ -439,8 +452,8 @@ go run ./cmd/catalog-convert -mapping mapping.yaml -config arbiter.yaml \
 ```
 
 ```
-claude: 3/3 matched
-openrouter: 2/8 matched (6 manual: @preset/comp, @preset/deepseek-flash, ...)
+claude: 3/3 matched [from litellm-prices.json]
+openrouter: 2/8 matched [from md] (6 manual: @preset/comp, @preset/deepseek-flash, ...)
 total: 19 declared, 5 matched, 14 manual, 0 unexpected
 ```
 

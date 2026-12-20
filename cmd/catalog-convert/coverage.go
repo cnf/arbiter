@@ -33,6 +33,9 @@ import (
 // (always fails, so nobody reads it) — so an operator declares the expected ones
 // under manual: in the mapping file, and only the rest are failures.
 type coverage struct {
+	// Source is the source key (its name:, else its path) that resolved to the
+	// provider. Only set when the provider produced rows.
+	Source string `json:"source,omitempty"`
 	// Matched is declared models that produced a catalog row.
 	Matched []string `json:"matched"`
 	// Manual is declared models that produced no row and are declared expected
@@ -139,6 +142,20 @@ func buildCoverage(declared map[string][]string, rows []config.ModelCatalogEntry
 	return rep
 }
 
+// addSources stamps each provider's resolved source into the report, so the
+// one fact a reader needs most (which file this provider's figures came from)
+// is in the report rather than only in the run's log lines.
+func (rep *coverageReport) addSources(bindings []binding) {
+	for _, b := range bindings {
+		c, ok := rep.Providers[b.Provider]
+		if !ok {
+			continue
+		}
+		c.Source = b.Source
+		rep.Providers[b.Provider] = c
+	}
+}
+
 // renderCoverage writes the report in the requested format. "none" is a no-op,
 // for a caller that only wants the strict gate.
 func renderCoverage(w io.Writer, rep coverageReport, format string) error {
@@ -162,6 +179,9 @@ func renderCoverage(w io.Writer, rep coverageReport, format string) error {
 			c := rep.Providers[p]
 			total := len(c.Matched) + len(c.Manual) + len(c.Unexpected)
 			_, _ = fmt.Fprintf(w, "%s: %d/%d matched", p, len(c.Matched), total)
+			if c.Source != "" {
+				_, _ = fmt.Fprintf(w, " [from %s]", c.Source)
+			}
 			if len(c.Manual) > 0 {
 				_, _ = fmt.Fprintf(w, " (%d manual: %s)", len(c.Manual), joinLimited(c.Manual))
 			}

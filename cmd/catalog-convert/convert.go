@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 
@@ -67,11 +68,12 @@ type litellmEntry struct {
 // not a config error) — see the "catalog is a superset" note in README.md.
 type providerMap struct {
 	// Source names which entry in the mapping file's sources: list this
-	// provider's models come from. Empty means: pick the first source in
-	// sources: order that actually yields a match for this provider (see
-	// pickSource) — not simply the first source listed, so sources: order
-	// stops being a hidden default-binding order and stays what its own docs
-	// promise: precedence for a model that appears in more than one source.
+	// provider's models come from, by its name: or by its path. Required
+	// whenever sources: lists more than one entry — a provider's models come
+	// from exactly one source, so which one it is must be written down rather
+	// than guessed from whatever happens to contain a matching key (that guess
+	// is how a provider silently bound to the wrong file). With a single
+	// source the field is optional and defaults to that one.
 	Source string `yaml:"source,omitempty"`
 	// Provider is the provider key this provider's models are filed under,
 	// used for whichever source kind is picked unless overridden below. Most
@@ -127,15 +129,13 @@ type providerMap struct {
 // wired up) would otherwise fail every run, and a gate that always fails is one
 // nobody reads.
 type mapping struct {
-	// Sources lists the upstream files to read, in precedence order: the first
-	// source that yields a model wins, and a later source never overrides an
-	// entry already emitted. Paths resolve relative to the mapping file's own
-	// directory (like model_catalog_file: in Arbiter's config), so a mapping
-	// sitting next to its downloads can name them plainly.
-	//
-	// Order is the whole precedence rule — there is no merge and no per-field
-	// override, deliberately: a rule you can predict without reading the
-	// implementation is what keeps a silent-failure tool trustworthy.
+	// Sources lists the upstream files to read. Each provider names the one
+	// source its models come from (see providerMap.Source); with a single entry
+	// that name may be left out. A sources: entry may carry a name: to be
+	// referred to by, so a provider can say `source: md` instead of repeating a
+	// long URL. Paths resolve relative to the mapping file's own directory (like
+	// model_catalog_file: in Arbiter's config), so a mapping sitting next to its
+	// downloads can name them plainly.
 	Sources      []sourceSpec           `yaml:"sources,omitempty"`
 	Providers    map[string]providerMap `yaml:"providers"`
 	LatencyMsP50 map[string]int         `yaml:"latency_ms_p50,omitempty"`
@@ -329,16 +329,52 @@ func (pm providerMap) providerKeyFor(kind sourceKind) (key string, needsKey bool
 	return pm.Provider, true
 }
 
-// buildCatalog emits one catalog row per model a provider's configured source
-// yields, for every name in providerNames — in that order, so the caller
-// controls determinism (main.go sorts it). A name with no mapping entry, or
-// whose source matched nothing, is skipped with a reason rather than silently
+// binding records which source a provider's models were read from — the fact
+// that used to be invisible, and the single most useful line when a provider
+// matches fewer models than expected.
+type binding struct {
+	Provider string
+	Source   string
+	Kind     sourceKind
+	// Key is the provider key matched inside the source (empty for the flat
+	// source kind, which has no provider dimension).
+	Key string
+	// Rows is how many catalog rows the provider emitted from this source.
+	Rows int
+	// Skipped is why a provider bound to a source but emitted no rows (empty
+	// when it emitted some).
+	Skipped string
+}
+
+// String renders the binding for stderr: one line per provider, e.g.
+//
+//	openrouter <- md (modelsdev-api, provider openrouter, 430 rows)
+//	omni <- flat.json (modelsdev-models, 408 rows)
+func (b binding) String() string {
+	var parts []string
+	parts = append(parts, string(b.Kind))
+	if b.Key != "" {
+		parts = append(parts, "provider "+b.Key)
+	}
+	parts = append(parts, fmt.Sprintf("%d rows", b.Rows))
+	s := fmt.Sprintf("%s <- %s (%s)", b.Provider, b.Source, strings.Join(parts, ", "))
+	if b.Skipped != "" {
+		s += " — " + b.Skipped
+	}
+	return s
+}
+
+// buildCatalog emits one catalog row per model in the source a provider names,
+// for every name in providerNames — in that order, so the caller controls
+// determinism (main.go sorts it). A name with no mapping entry, or whose
+// source matched nothing, is skipped with a reason rather than silently
 // producing zero rows for it.
 //
-// First-source-wins: a model already emitted for this provider is skipped by a
-// later source and never overridden. Precedence is the mapping file's sources:
-// order and nothing else, so there is no merge logic and no per-field override —
-// a rule you can predict without reading the implementation.
+// One source per provider: a provider reads exactly the source its source:
+// names (the only entry when sources: lists one), so there is no cross-source
+// merge and no precedence rule beyond "the source you named". Which source
+// each provider bound to is returned as a binding and printed on every run —
+// a provider taking the wrong file is otherwise silent.
 //
 // There is no per-model allow-list: pulling everything under a provider key is
 // what removes the old mapping file's maintenance burden (keeping a model list
@@ -346,12 +382,13 @@ func (pm providerMap) providerKeyFor(kind sourceKind) (key string, needsKey bool
 // hasn't declared is simply unused — see README.md's "Model pricing catalog"
 // section.
 //
-// sources is the loaded form of the mapping file's sources: list, keyed by the
-// path as written. A provider's Source names one of them; empty means the
-// first source that actually yields a match for this provider (see pickSource).
-func buildCatalog(sources map[string][]modelRow, sourceOrder []string, kinds map[string]sourceKind, m mapping, providerNames []string) ([]config.ModelCatalogEntry, []string) {
+// sources is the loaded form of the mapping file's sources: list, keyed by each
+// entry's key() (its name:, else its path). A provider's source: names one of
+// them.
+func buildCatalog(sources map[string][]modelRow, sourceOrder []string, kinds map[string]sourceKind, m mapping, providerNames []string) ([]config.ModelCatalogEntry, []string, []binding) {
 	var out []config.ModelCatalogEntry
 	var skips []string
+	var bindings []binding
 
 	for _, p := range providerNames {
 		pm, ok := m.Providers[p]
@@ -360,11 +397,12 @@ func buildCatalog(sources map[string][]modelRow, sourceOrder []string, kinds map
 			continue
 		}
 
-		sourceKey, rows, err := pickSource(pm, sources, sourceOrder, kinds)
+		sourceKey, err := resolveSource(pm, sourceOrder)
 		if err != nil {
 			skips = append(skips, fmt.Sprintf("%s: %v", p, err))
 			continue
 		}
+		rows := sources[sourceKey]
 
 		// Which provider key in the source this provider's models are filed
 		// under. The kinds name it differently, so the mapping says which — a
@@ -385,6 +423,7 @@ func buildCatalog(sources map[string][]modelRow, sourceOrder []string, kinds map
 			skips = append(skips, fmt.Sprintf("%s: mapping entry names no provider key for source %s (set provider, or litellm_provider/models_dev_provider)", p, sourceLabel(sourceKey)))
 			continue
 		}
+		bindings = append(bindings, binding{Provider: p, Source: sourceKey, Kind: sourceKind, Key: wantProvider})
 
 		// Sort this provider's rows before emitting, rather than trusting the
 		// loader to have done it: buildCatalog is called with hand-built rows in
@@ -418,9 +457,10 @@ func buildCatalog(sources map[string][]modelRow, sourceOrder []string, kinds map
 			// same shape as the emitted model.
 			model = pm.Namespace + model
 
-			// First-source-wins. A model already emitted for this provider is
-			// left alone, so ordering the sources: list is the whole precedence
-			// mechanism.
+			// Two source keys can collapse onto one emitted name (a key_prefix
+			// strip or a namespace can make "a/b" and "b" emit the same model).
+			// The first in sorted key order wins; a second row would be a
+			// duplicate.
 			if seen[model] {
 				continue
 			}
@@ -448,67 +488,38 @@ func buildCatalog(sources map[string][]modelRow, sourceOrder []string, kinds map
 			matched++
 		}
 		if matched == 0 {
-			skips = append(skips, fmt.Sprintf("%s: no models found for provider key %q in source %s", p, wantProvider, sourceLabel(sourceKey)))
+			msg := fmt.Sprintf("no models found for provider key %q in source %s", wantProvider, sourceLabel(sourceKey))
+			skips = append(skips, fmt.Sprintf("%s: %s", p, msg))
+			bindings[len(bindings)-1].Skipped = msg
 		}
+		bindings[len(bindings)-1].Rows = matched
 	}
 	sort.Strings(skips)
-	return out, skips
+	return out, skips, bindings
 }
 
-// pickSource resolves a provider's source entry. An explicit Source: is a
-// direct, non-searching lookup — a typo there is an error, not a silent
-// fallback to the first source, because that would build a catalog from the
-// wrong file, exactly the kind of silent wrongness this tool has to avoid.
+// resolveSource picks the one source a provider reads from. A provider names
+// its source when sources: lists more than one entry; with a single entry, an
+// omitted source: defaults to it. The choice is never guessed from the files'
+// contents: a provider whose models are filed under an unfamiliar key (or not
+// carried at all) would otherwise take the first source that happens to have
+// any row for it, which is how a provider binds to the wrong price list
+// without anyone seeing it.
 //
-// An unset Source: searches sources: in order for the first one that actually
-// yields a match for this provider — using whichever provider key applies to
-// each candidate's kind (see providerKeyFor), or "any row" for the flat
-// modelsdev-models kind, which has no provider dimension to match on. This is
-// what makes sources: order a pure precedence list rather than also being a
-// hidden default-binding order: a provider mapping that only sets the
-// litellm-side key no longer silently binds to a models.dev source that
-// happens to be listed first and then fails downstream with a confusing "no
-// provider key" skip. A provider that matches nothing in any source still
-// falls back to the first listed source, so the caller's existing "no models
-// found" skip reports a single, sensible source name rather than an empty one.
-func pickSource(pm providerMap, sources map[string][]modelRow, order []string, kinds map[string]sourceKind) (string, []modelRow, error) {
+// source is a source entry's key(): its name:, else its path. order is the
+// list of valid keys, in the mapping's own order.
+func resolveSource(pm providerMap, order []string) (string, error) {
 	if len(order) == 0 {
-		return "", nil, fmt.Errorf("mapping declares no sources: (add a sources: list naming the upstream files)")
+		return "", fmt.Errorf("mapping declares no sources: (add a sources: list naming the upstream files)")
 	}
 	if pm.Source != "" {
-		rows, ok := sources[pm.Source]
-		if !ok {
-			return "", nil, fmt.Errorf("source %q is not listed in sources: (valid: %s)", pm.Source, strings.Join(order, ", "))
+		if !slices.Contains(order, pm.Source) {
+			return "", fmt.Errorf("source %q is not listed in sources: (valid: %s)", pm.Source, strings.Join(order, ", "))
 		}
-		return pm.Source, rows, nil
+		return pm.Source, nil
 	}
-
-	for _, candidate := range order {
-		key, needsKey := pm.providerKeyFor(kinds[candidate])
-		if needsKey && key == "" {
-			// This kind needs a key and the mapping gave none for it — not a
-			// match, but also not this provider's problem to report against
-			// THIS source; buildCatalog's own check (against whichever source
-			// is eventually picked) is what surfaces that.
-			continue
-		}
-		rows := sources[candidate]
-		if !needsKey {
-			// Flat shape: any row at all counts as a match.
-			if len(rows) > 0 {
-				return candidate, rows, nil
-			}
-			continue
-		}
-		for _, row := range rows {
-			if row.Provider == key {
-				return candidate, rows, nil
-			}
-		}
+	if len(order) > 1 {
+		return "", fmt.Errorf("no source: given and sources: lists %d entries (set source: on this provider to one of: %s)", len(order), strings.Join(order, ", "))
 	}
-	// Nothing matched anywhere: fall back to the first source, unchanged from
-	// the pre-content-aware behavior, so the "no models found" skip below
-	// still names one concrete source.
-	first := order[0]
-	return first, sources[first], nil
+	return order[0], nil
 }

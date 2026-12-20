@@ -6,15 +6,21 @@
 #     -mapping mapping.yaml -config arbiter.yaml -out catalog.yaml
 #
 # ---------------------------------------------------------------------------
-# sources: the upstream files, in PRECEDENCE ORDER.
+# sources: the upstream files each provider's models are read from.
 # ---------------------------------------------------------------------------
 #
 # Each entry is either a bare path (kind sniffed from the file's content) or an
-# object when you want to be explicit:
+# object when you want to be explicit or give it a short name:
 #
 #   sources:
 #     - litellm-prices.json
 #     - {path: api.json, kind: modelsdev-api}
+#     - {name: md, path: "https://models.dev/api.json?type=all"}
+#
+# An entry's name: (else its path) is the handle a provider's `source:` uses.
+# With more than one entry every provider MUST name one; with a single entry
+# it may be omitted. Nothing is merged across sources: a provider reads exactly
+# the one file it names.
 #
 # Paths resolve relative to THIS file's directory, like model_catalog_file: in
 # Arbiter's config — so a mapping sitting next to its downloads names them
@@ -22,8 +28,8 @@
 # failed download aborts without touching the existing catalog:
 #
 #   sources:
-#     - https://models.dev/api.json
-#     - https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json
+#     - {name: md,  path: "https://models.dev/api.json?type=all"}
+#     - {name: lit, path: "https://raw.githubusercontent.com/BerriAI/litellm/refs/heads/main/model_prices_and_context_window.json"}
 #
 # With a sources: list, no positional price list is expected.
 #
@@ -35,25 +41,28 @@
 #   modelsdev-models  models.dev models.json — flat "<vendor>/<model>" keys,
 #                     no cost, no provider dimension
 #
-# First source wins: a model already emitted is never overridden by a later
-# source, and there is no per-field merge. `source:` on a provider entry pins
-# it to one named source explicitly; leaving it unset searches sources: in
-# order for the first one that actually has a matching row for that provider
-# (using whichever provider key applies — see `provider:` below), so listing
-# order is a pure precedence list and never a hidden default binding.
+# Each run prints the resolved binding per provider on stderr — the file read,
+# its kind, the provider key matched and how many rows came out — and the
+# coverage report carries the same source per provider. That line is the first
+# thing to read when a provider matches fewer models than expected.
 #
 # The cost unit differs per kind and is handled by each reader. It is the one
 # thing most worth getting right: models.dev figures run through the litellm
 # conversion would be inflated a millionfold, silently.
 
 sources:
-  - litellm-prices.json        # first wins
-  - models-dev-api.json
+  - {name: md,  path: "https://models.dev/api.json?type=all"}
+  - {name: lit, path: "https://raw.githubusercontent.com/BerriAI/litellm/refs/heads/main/model_prices_and_context_window.json"}
   - models-dev-models.json
 
 # `-config arbiter.yaml` limits generation to the providers it actually
 # declares (skipping any mapping entry with no match there); omit -config and
 # every provider listed below is used instead.
+#
+# `source:` names which entry in sources: this provider's models come from — by
+# the entry's name: when it has one, else by its path. Required when sources:
+# lists more than one entry; optional when it lists a single one. A source:
+# naming an entry not in the list is an error, never a silent fallback.
 #
 # `key_prefix` strips a namespacing prefix the upstream puts on the key
 # (e.g. "openrouter/anthropic/claude-3.5-sonnet") before the remainder becomes
@@ -105,37 +114,49 @@ sources:
 # worth supplying for anything you intend to select by speed).
 
 providers:
+  # Every provider names the source its models come from (source: md = the
+  # models.dev api.json entry above), and the provider key they are filed under
+  # in THAT source. The same slug can differ per source: this example says
+  # openrouter on models.dev; a litellm source would say litellm_provider.
   claude:
-    provider: anthropic          # matches both litellm_provider and
-                                  # models_dev_provider — the common case,
-                                  # since the two kinds usually agree on the
-                                  # provider slug. Use litellm_provider: /
-                                  # models_dev_provider: instead when a
-                                  # provider's slug actually differs between
-                                  # sources (either one, when set, wins over
-                                  # provider: for that kind).
+    source: md
+    provider: anthropic
     namespace: "claude/"        # emit claude/claude-sonnet-5
     latency_ms_p50: 900
 
+  gemini:
+    source: md
+    provider: google            # models.dev calls it google, not gemini
+    litellm_provider: gemini
+
   gpt4:
-    litellm_provider: openai
+    source: md
+    provider: openai
     latency_ms_p50: 1200
 
-  litellm:
-    litellm_provider: openrouter
-    key_prefix: "openrouter/"
-    alias_prefix: "~"            # ~vendor/model-latest -> vendor/model-latest
+  openrouter:
+    source: md
+    provider: openrouter
+    # OpenRouter's ~vendor/model-latest forwarding names are their own rows in
+    # models.dev api.json, so nothing needs stripping to find them.
     latency_ms_p50: 2500
 
   opencode_zen:
-    source: models-dev-api.json
-    models_dev_provider: opencode
+    source: md
+    provider: opencode
 
   omni:
     # An aggregator whose models are already named "<vendor>/<model>" — exactly
     # the flat file's key shape, so no prefix handling is needed or wanted, and
     # no provider key either: that file has no provider dimension.
     source: models-dev-models.json
+
+  # A provider reading the LiteLLM price list: its keys carry a namespace
+  # prefix, so key_prefix strips it before the row is emitted.
+  groq:
+    source: lit
+    litellm_provider: groq
+    key_prefix: "groq/"
 
 # Per-model latency overrides, keyed "provider/model" as Arbiter sees them —
 # i.e. the emitted name, including any namespace. Both spellings resolve, so a

@@ -226,7 +226,7 @@ func TestBuildCatalogCarriesCacheCosts(t *testing.T) {
 		Sources:   []sourceSpec{{Path: "a.json", Kind: "litellm"}},
 		Providers: map[string]providerMap{"claude": {LitellmProvider: "anthropic"}},
 	}
-	got, skips := buildCatalog(sources, []string{"a.json"}, testKinds(m), m, []string{"claude"})
+	got, skips, _ := buildCatalog(sources, []string{"a.json"}, testKinds(m), m, []string{"claude"})
 	if len(skips) != 0 || len(got) != 1 {
 		t.Fatalf("rows=%d skips=%v, want one row and no skips", len(got), skips)
 	}
@@ -718,8 +718,9 @@ func testBuild(entries map[string]litellmEntry, m mapping, providerNames []strin
 	if len(malformed) > 0 {
 		panic("testBuild: unexpected malformed entries: " + malformed[0])
 	}
-	return buildCatalog(map[string][]modelRow{"test": rows}, []string{"test"},
+	a, b, _ := buildCatalog(map[string][]modelRow{"test": rows}, []string{"test"},
 		map[string]sourceKind{"test": kindLitellm}, m, providerNames)
+	return a, b
 }
 
 // entriesAsReader re-encodes a litellm entry map to JSON so it can go back

@@ -155,9 +155,10 @@ func TestModelsDevFlatKeysKeepTheirPrefix(t *testing.T) {
 	}
 }
 
-// TestFirstSourceWins proves the precedence rule: with two sources both holding
-// the same model, the first source's figures are the ones emitted.
-func TestFirstSourceWins(t *testing.T) {
+// TestProviderReadsOnlyItsNamedSource proves a provider is bound to the one
+// source it names, never the other one — and that the same model in another
+// source cannot emit twice or leak into this provider's rows.
+func TestProviderReadsOnlyItsNamedSource(t *testing.T) {
 	first := []modelRow{{
 		Key: "claude-sonnet-5", Provider: "anthropic",
 		InputCostPerMTok: 3, OutputCostPerMTok: 15,
@@ -172,9 +173,8 @@ func TestFirstSourceWins(t *testing.T) {
 		Providers: map[string]providerMap{"claude": {LitellmProvider: "anthropic", Source: "second.json"}},
 	}
 
-	// Point the provider at the SECOND source: it must win for that provider,
-	// since precedence is per-provider source selection, not global order.
-	rows, skips := buildCatalog(sources, []string{"first.json", "second.json"}, testKinds(m), m, []string{"claude"})
+	// The provider names second.json; that is the only source it reads.
+	rows, skips, _ := buildCatalog(sources, []string{"first.json", "second.json"}, testKinds(m), m, []string{"claude"})
 	if len(skips) != 0 {
 		t.Fatalf("unexpected skips: %v", skips)
 	}
@@ -182,22 +182,47 @@ func TestFirstSourceWins(t *testing.T) {
 		t.Fatalf("got %d rows, want 1 — the same model in two sources must not emit twice", len(rows))
 	}
 	if rows[0].InputCostPerMTok != 99 {
-		t.Errorf("InputCostPerMTok = %v, want 99 (the provider's selected source)", rows[0].InputCostPerMTok)
+		t.Errorf("InputCostPerMTok = %v, want 99 (the provider's named source)", rows[0].InputCostPerMTok)
 	}
 }
 
-// TestDefaultSourceIsTheFirst proves an omitted source: resolves to the first
-// listed entry, which is what keeps every pre-sources mapping file working
-// unchanged.
-func TestDefaultSourceIsTheFirst(t *testing.T) {
-	first := []modelRow{{Key: "m", Provider: "p", InputCostPerMTok: 1}}
-	second := []modelRow{{Key: "m", Provider: "p", InputCostPerMTok: 2}}
-	sources := map[string][]modelRow{"a.json": first, "b.json": second}
+// TestSingleSourceDefaultsToIt proves an omitted source: is allowed when
+// sources: lists exactly one entry, and resolves to that one — the pre-sources
+// mapping file keeps working unchanged.
+func TestSingleSourceDefaultsToIt(t *testing.T) {
+	rowsIn := []modelRow{{Key: "m", Provider: "p", InputCostPerMTok: 1}}
+	sources := map[string][]modelRow{"a.json": rowsIn}
 	m := mapping{Providers: map[string]providerMap{"prov": {LitellmProvider: "p"}}}
 
-	rows, _ := buildCatalog(sources, []string{"a.json", "b.json"}, testKinds(m), m, []string{"prov"})
-	if len(rows) != 1 || rows[0].InputCostPerMTok != 1 {
-		t.Fatalf("rows = %+v, want one row from the first source (cost 1)", rows)
+	rows, skips, _ := buildCatalog(sources, []string{"a.json"}, testKinds(m), m, []string{"prov"})
+	if len(skips) != 0 || len(rows) != 1 || rows[0].InputCostPerMTok != 1 {
+		t.Fatalf("rows = %+v skips = %v, want one row from the only source", rows, skips)
+	}
+}
+
+// TestOmittedSourceWithSeveralSourcesIsAnError is the whole point of the
+// change: with more than one source, a provider must say which one it reads.
+// Guessing from file contents is how a provider bound to the wrong list
+// silently (LiteLLM's openrouter rows won over models.dev and matched none of
+// the declared names). The skip names every valid source so the fix is obvious.
+func TestOmittedSourceWithSeveralSourcesIsAnError(t *testing.T) {
+	sources := map[string][]modelRow{
+		"md":      {{Key: "m", Provider: "p"}},
+		"litellm": {{Key: "m", Provider: "p"}},
+	}
+	m := mapping{Providers: map[string]providerMap{"prov": {LitellmProvider: "p"}}}
+
+	rows, skips, _ := buildCatalog(sources, []string{"md", "litellm"}, testKinds(m), m, []string{"prov"})
+	if len(rows) != 0 {
+		t.Errorf("got %d rows, want none — an omitted source with several sources must not guess", len(rows))
+	}
+	if len(skips) != 1 || !strings.Contains(skips[0], "no source:") {
+		t.Fatalf("skips = %v, want one asking for source:", skips)
+	}
+	for _, want := range []string{"md", "litellm"} {
+		if !strings.Contains(skips[0], want) {
+			t.Errorf("skip does not name candidate %q: %s", want, skips[0])
+		}
 	}
 }
 
@@ -208,7 +233,7 @@ func TestUnknownSourceNameIsAnError(t *testing.T) {
 	sources := map[string][]modelRow{"a.json": {{Key: "m", Provider: "p"}}}
 	m := mapping{Providers: map[string]providerMap{"prov": {LitellmProvider: "p", Source: "typo.json"}}}
 
-	rows, skips := buildCatalog(sources, []string{"a.json"}, testKinds(m), m, []string{"prov"})
+	rows, skips, _ := buildCatalog(sources, []string{"a.json"}, testKinds(m), m, []string{"prov"})
 	if len(rows) != 0 {
 		t.Errorf("got %d rows, want none — an unlisted source must not fall back", len(rows))
 	}
@@ -220,7 +245,7 @@ func TestUnknownSourceNameIsAnError(t *testing.T) {
 // TestNoSourcesIsAnError covers the mapping that forgot the list entirely.
 func TestNoSourcesIsAnError(t *testing.T) {
 	m := mapping{Providers: map[string]providerMap{"prov": {LitellmProvider: "p"}}}
-	_, skips := buildCatalog(nil, nil, nil, m, []string{"prov"})
+	_, skips, _ := buildCatalog(nil, nil, nil, m, []string{"prov"})
 	if len(skips) != 1 || !strings.Contains(skips[0], "no sources") {
 		t.Errorf("skips = %v, want one reporting the missing sources list", skips)
 	}
@@ -238,49 +263,19 @@ func TestModelsDevProviderKeyIsSeparate(t *testing.T) {
 		Sources:   []sourceSpec{{Path: "api.json", Kind: "modelsdev-api"}},
 		Providers: map[string]providerMap{"zen": {ModelsDevProvider: "opencode"}},
 	}
-	got, skips := buildCatalog(sources, []string{"api.json"}, testKinds(m), m, []string{"zen"})
+	got, skips, _ := buildCatalog(sources, []string{"api.json"}, testKinds(m), m, []string{"zen"})
 	if len(skips) != 0 || len(got) != 1 {
 		t.Fatalf("rows=%d skips=%v, want one row and no skips", len(got), skips)
 	}
 
 	// Wrong field: litellm_provider must NOT be consulted for a models.dev source.
 	m.Providers["zen"] = providerMap{LitellmProvider: "opencode"}
-	got, skips = buildCatalog(sources, []string{"api.json"}, testKinds(m), m, []string{"zen"})
+	got, skips, _ = buildCatalog(sources, []string{"api.json"}, testKinds(m), m, []string{"zen"})
 	if len(got) != 0 {
 		t.Errorf("got %d rows, want none — litellm_provider must not match a models.dev source", len(got))
 	}
 	if len(skips) != 1 || !strings.Contains(skips[0], "models_dev_provider") {
 		t.Errorf("skips = %v, want one naming the missing models_dev_provider", skips)
-	}
-}
-
-// TestDefaultSourceIsContentAwareNotJustFirst is the sidebug regression: a
-// provider mapping that only sets litellm_provider must resolve against the
-// litellm source regardless of where that source sits in sources: order. Before
-// content-aware default selection, an unset Source: always bound to order[0]
-// positionally, so listing models.dev first made a litellm-only provider
-// silently target the wrong source and fail downstream with a confusing "no
-// provider key" skip instead of finding its actual data.
-func TestDefaultSourceIsContentAwareNotJustFirst(t *testing.T) {
-	litellmRows := []modelRow{{Key: "claude-sonnet-5", Provider: "anthropic", InputCostPerMTok: 3}}
-	modelsDevRows := []modelRow{{Key: "big-pickle", Provider: "opencode", InputCostPerMTok: 1}}
-	sources := map[string][]modelRow{"litellm.json": litellmRows, "api.json": modelsDevRows}
-
-	// models.dev listed FIRST, litellm second — order[0] would be api.json.
-	m := mapping{
-		Sources: []sourceSpec{
-			{Path: "api.json", Kind: "modelsdev-api"},
-			{Path: "litellm.json", Kind: "litellm"},
-		},
-		Providers: map[string]providerMap{"claude": {LitellmProvider: "anthropic"}},
-	}
-
-	rows, skips := buildCatalog(sources, []string{"api.json", "litellm.json"}, testKinds(m), m, []string{"claude"})
-	if len(skips) != 0 {
-		t.Fatalf("unexpected skips: %v — provider should find its litellm source regardless of list order", skips)
-	}
-	if len(rows) != 1 || rows[0].InputCostPerMTok != 3 {
-		t.Fatalf("rows = %+v, want one row from litellm.json (cost 3)", rows)
 	}
 }
 
@@ -307,7 +302,7 @@ func TestGenericProviderKeyCoversBothKinds(t *testing.T) {
 				Sources:   []sourceSpec{{Path: "src", Kind: tc.kind}},
 				Providers: map[string]providerMap{"claude": {Provider: "anthropic"}},
 			}
-			rows, skips := buildCatalog(sources, []string{"src"}, testKinds(m), m, []string{"claude"})
+			rows, skips, _ := buildCatalog(sources, []string{"src"}, testKinds(m), m, []string{"claude"})
 			if len(skips) != 0 || len(rows) != 1 {
 				t.Fatalf("rows=%d skips=%v, want one row and no skips", len(rows), skips)
 			}
@@ -331,7 +326,7 @@ func TestSpecificProviderKeyOverridesGeneric(t *testing.T) {
 			"prov": {Provider: "wrong-slug", LitellmProvider: "actual-slug"},
 		},
 	}
-	got, skips := buildCatalog(sources, []string{"src"}, testKinds(m), m, []string{"prov"})
+	got, skips, _ := buildCatalog(sources, []string{"src"}, testKinds(m), m, []string{"prov"})
 	if len(skips) != 0 || len(got) != 1 {
 		t.Fatalf("rows=%d skips=%v, want one row and no skips — litellm_provider must win over provider:", len(got), skips)
 	}
@@ -382,7 +377,7 @@ func TestBuildCatalogCarriesModelsDevRowThrough(t *testing.T) {
 		Sources:   []sourceSpec{{Path: "api.json", Kind: "modelsdev-api"}},
 		Providers: map[string]providerMap{"zen": {ModelsDevProvider: "opencode"}},
 	}
-	got, skips := buildCatalog(map[string][]modelRow{"api.json": rows}, []string{"api.json"}, testKinds(m), m, []string{"zen"})
+	got, skips, _ := buildCatalog(map[string][]modelRow{"api.json": rows}, []string{"api.json"}, testKinds(m), m, []string{"zen"})
 	if len(skips) != 0 {
 		t.Fatalf("unexpected skips: %v", skips)
 	}
@@ -536,7 +531,7 @@ func TestFlatSourceNeedsNoProviderKey(t *testing.T) {
 		Providers: map[string]providerMap{"omni": {}},
 	}
 
-	got, skips := buildCatalog(sources, []string{"flat.json"},
+	got, skips, _ := buildCatalog(sources, []string{"flat.json"},
 		map[string]sourceKind{"flat.json": kindModelsDev}, m, []string{"omni"})
 	if len(skips) != 0 {
 		t.Fatalf("unexpected skips: %v", skips)

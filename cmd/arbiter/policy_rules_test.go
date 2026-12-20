@@ -655,3 +655,65 @@ func TestPolicyRulesRejectsBadSet(t *testing.T) {
 		t.Errorf("stop+set: err = %v, want a stop error", err)
 	}
 }
+
+// #90 phase 3: a rule's `quota_used_below` guard parses into a window ->
+// threshold map; a bad shape or an out-of-range threshold is a load error
+// (silently dropping it would turn the guarded rule into a catch-all).
+func TestPolicyRulesParsesQuotaUsedBelow(t *testing.T) {
+	cfg := map[string]interface{}{
+		"rules": []interface{}{
+			map[string]interface{}{
+				"provider": "claude",
+				"when":     map[string]interface{}{"quota_used_below": map[string]interface{}{"5h": 0.9, "7d": 0.8}},
+			},
+		},
+	}
+	rules, err := policyRules(cfg)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	got := rules[0].When.QuotaUsedBelow
+	if len(got) != 2 || got["5h"] != 0.9 || got["7d"] != 0.8 {
+		t.Fatalf("QuotaUsedBelow = %v, want {5h:0.9 7d:0.8}", got)
+	}
+}
+
+func TestPolicyRulesRejectsBadQuotaUsedBelow(t *testing.T) {
+	for name, w := range map[string]interface{}{
+		"not a map":      map[string]interface{}{"quota_used_below": 0.9},
+		"non-number":     map[string]interface{}{"quota_used_below": map[string]interface{}{"5h": "high"}},
+		"not a fraction": map[string]interface{}{"quota_used_below": map[string]interface{}{"5h": 90}},
+		"zero":           map[string]interface{}{"quota_used_below": map[string]interface{}{"5h": 0}},
+		"negative":       map[string]interface{}{"quota_used_below": map[string]interface{}{"5h": -0.1}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg := map[string]interface{}{
+				"rules": []interface{}{map[string]interface{}{"provider": "claude", "when": w}},
+			}
+			if _, err := policyRules(cfg); err == nil {
+				t.Fatal("expected an error")
+			}
+		})
+	}
+}
+
+// The quota guard alone counts as a predicate (not a catch-all), and a
+// misspelled spelling is reported as an unknown key rather than ignored.
+func TestPolicyRulesQuotaGuardIsAPredicate(t *testing.T) {
+	cfg := map[string]interface{}{
+		"rules": []interface{}{
+			map[string]interface{}{"provider": "claude", "when": map[string]interface{}{"quota_used_below": map[string]interface{}{"5h": 0.5}}},
+		},
+	}
+	if _, err := policyRules(cfg); err != nil {
+		t.Fatalf("a quota guard alone should count as a predicate, got %v", err)
+	}
+	bad := map[string]interface{}{
+		"rules": []interface{}{
+			map[string]interface{}{"provider": "claude", "when": map[string]interface{}{"quota_used_bellow": map[string]interface{}{"5h": 0.5}}},
+		},
+	}
+	if _, err := policyRules(bad); err == nil {
+		t.Fatal("a misspelled quota condition should be rejected as an unknown key")
+	}
+}

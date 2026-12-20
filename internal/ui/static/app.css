@@ -1527,6 +1527,13 @@ tr.more-row > td { padding: 12px 1rem; text-align: center; }
 .quota-row .q-err { color: var(--err); }
 .quota-row .q-kind { color: var(--text-faint); font-style: italic; }
 .quota-row .q-money { font-family: var(--mono); font-weight: 700; }
+/* Sparkline of the current window's recorded utilization (#133): a tiny
+ * stroked curve, no fill, in the window's own level colour via currentColor. */
+.quota-row .q-spark { vertical-align: middle; }
+.quota-row .q-spark path { fill: none; stroke: var(--text-faint); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+.quota-row .q-win.ok .q-spark path { stroke: var(--ok); }
+.quota-row .q-win.warn .q-spark path { stroke: var(--warn); }
+.quota-row .q-win.err .q-spark path { stroke: var(--err); }
 
 /* ---- KPI strip ---- */
 .kpi-strip {

@@ -1,0 +1,128 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/cnf/arbiter/internal/config"
+	"github.com/cnf/arbiter/internal/logging"
+	"github.com/cnf/arbiter/internal/pipeline"
+	"github.com/cnf/arbiter/internal/store"
+	"github.com/cnf/arbiter/pkg/types"
+)
+
+// fakeCPAAt serves a CPA credentials listing with claude's 5h window at the
+// given utilization, resetting in an hour.
+func fakeCPAAt(t *testing.T, utilization string) *httptest.Server {
+	t.Helper()
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprintf(w, `{"files":[{"name":"claude-main.json","provider":"claude","quota":{
+			"observed_at":%q,
+			"signals":{
+				"Anthropic-Ratelimit-Unified-5h-Utilization":%q,
+				"Anthropic-Ratelimit-Unified-5h-Status":"allowed",
+				"Anthropic-Ratelimit-Unified-5h-Reset":%q
+			}}}]}`,
+			time.Now().UTC().Format(time.RFC3339),
+			utilization,
+			strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10))
+	}))
+}
+
+// quotaGuardTrace builds the real pipeline over a policy router guarded on
+// `quota_used_below: {"5h": 0.9}` against a fake CPA at utilization, waits for
+// the tracker to see that reading, and returns the traced route's provider.
+func quotaGuardTrace(t *testing.T, utilization string) string {
+	t.Helper()
+	cpa := fakeCPAAt(t, utilization)
+	defer cpa.Close()
+
+	cfgPath := filepath.Join(t.TempDir(), "arbiter.yaml")
+	yaml := `
+providers:
+  sub:
+    type: "anthropic"
+    endpoint: "http://localhost:1"
+    models: ["sub-model"]
+    billing: "subscription"
+    quota:
+      cliproxyapi:
+        url: "` + cpa.URL + `"
+        management_key: "k"
+        poll_every: "10s"
+  metered:
+    type: "openai"
+    endpoint: "http://localhost:2/v1"
+    models: ["metered-model"]
+routers:
+  - name: "primary"
+    type: "policy"
+    config:
+      rules:
+        - when: { quota_used_below: { "5h": 0.9 } }
+          provider: "sub"
+        - when: {}
+          provider: "metered"
+`
+	if err := os.WriteFile(cfgPath, []byte(yaml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(cfgPath)
+	if err != nil {
+		t.Fatalf("config.Load: %v", err)
+	}
+
+	logger := logging.NewStdoutLogger("error")
+	quotas := newQuotaTracker(logger, nil)
+	defer quotas.Stop()
+	configureQuota(quotas, cfg)
+	// Wait for the first poll so the reading the guard consults is real.
+	want, _ := strconv.ParseFloat(utilization, 64)
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		if u, ok := quotas.WindowUtilization("sub", "5h"); ok && u == want {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("tracker never observed the 5h window (%s) from the fake CPA", utilization)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	p, err := buildPipeline(cfg, logger, store.NoopWriter{}, pipeline.NewCooldownStore(), nil, quotas)
+	if err != nil {
+		t.Fatalf("buildPipeline: %v", err)
+	}
+	// An empty model reaches rule matching: a declared model would route
+	// literally and bypass the policy router — by design.
+	tr := p.Trace(context.Background(), &types.NormalizedRequest{Model: ""})
+	if tr.Err != nil {
+		t.Fatalf("Trace: %v", tr.Err)
+	}
+	return tr.Route.Provider
+}
+
+// #90 phase 3 end to end, through the real wiring: the tracker polls a fake
+// CLIProxyAPI, and a policy rule guarded on `quota_used_below: {"5h": 0.9}`
+// takes traffic while the window is under the threshold and is SKIPPED once it
+// is at or over it, so the catch-all rule after it takes over. Both halves are
+// asserted: without the under-threshold half, "no quota source at all" (which
+// also skips the rule) would pass the test.
+func TestQuotaGuardWiringTakesTrafficOffAFullSubscription(t *testing.T) {
+	if got := quotaGuardTrace(t, "0.50"); got != "sub" {
+		t.Errorf("at 50%% used: provider = %q, want sub (the guarded rule applies)", got)
+	}
+	if got := quotaGuardTrace(t, "0.95"); got != "metered" {
+		t.Errorf("at 95%% used: provider = %q, want metered (the guarded rule must be skipped)", got)
+	}
+	if got := quotaGuardTrace(t, "0.90"); got != "metered" {
+		t.Errorf("at exactly the 0.9 threshold: provider = %q, want metered (at the threshold is not below it)", got)
+	}
+}

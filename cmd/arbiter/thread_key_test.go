@@ -90,7 +90,7 @@ logging:
 		t.Fatalf("load: %v", err)
 	}
 	rec := &threadRecorder{}
-	p, err := buildPipeline(cfg, logging.NewStdoutLogger("error"), rec, nil, nil)
+	p, err := buildPipeline(cfg, logging.NewStdoutLogger("error"), rec, nil, nil, nil)
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}

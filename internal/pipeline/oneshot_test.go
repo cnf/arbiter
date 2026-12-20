@@ -226,7 +226,7 @@ func TestEmbeddingsRouterRule(t *testing.T) {
 		{When: router.PolicyCondition{}, Provider: "d-chatonly"}, // matches everything, chat target: skipped
 		{When: router.PolicyCondition{RequestKind: types.RequestKindEmbedding}, Provider: "c-local"},
 	}
-	pr := router.NewPolicyRouter("p", rules, providers, nil, nil)
+	pr := router.NewPolicyRouter("p", rules, providers, nil, nil, nil)
 	p, fe, w := newEmbedPipeline(t, pr, nil, nil)
 	if _, err := p.ExecuteEmbeddings(context.Background(), []byte(`{"input":"x"}`), "t1"); err != nil {
 		t.Fatalf("ExecuteEmbeddings: %v", err)
@@ -431,7 +431,7 @@ func TestRerankRouterRule(t *testing.T) {
 		{When: router.PolicyCondition{RequestKind: types.RequestKindEmbedding}, Provider: "c-jina"},
 		{When: router.PolicyCondition{RequestKind: types.RequestKindRerank}, Provider: "c-jina"},
 	}
-	p, fr, _ := newRerankPipeline(t, router.NewPolicyRouter("p", rules, rerankProviders(), nil, nil))
+	p, fr, _ := newRerankPipeline(t, router.NewPolicyRouter("p", rules, rerankProviders(), nil, nil, nil))
 	if _, err := p.ExecuteOneShot(context.Background(), types.EndpointRerank, []byte(`{"query":"q","documents":["a"]}`), "t"); err != nil {
 		t.Fatal(err)
 	}

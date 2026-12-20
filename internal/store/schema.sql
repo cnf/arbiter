@@ -288,3 +288,36 @@ CREATE TABLE IF NOT EXISTS affinity_pins (
 );
 -- Feeds the expiry sweep, which deletes pins whose deadline has passed.
 CREATE INDEX IF NOT EXISTS idx_affinity_expires ON affinity_pins(expires_at);
+
+-- ---------------------------------------------------------------------------
+-- Quota samples (#133)
+-- ---------------------------------------------------------------------------
+-- One row per credential window each time the upstream's reported figure
+-- MOVES: a sample is written only when quota.observed_at differs from the last
+-- sample for that provider/credential/window, because polling a source returns
+-- the same values until a real request goes through the credential. Without
+-- that dedupe a 60s poll would write ~1440 identical rows a day per credential.
+--
+-- observed_at is the upstream's own timestamp (when the credential last served
+-- a request, which is what produced these values); polled_at is when Arbiter
+-- read them. utilization is Anthropic's 0..1 number, status its word
+-- (allowed / allowed_warning / rejected), reset_at the window's reset instant.
+-- The point of keeping the history is to see how fast a window fills and to
+-- find an implied tokens-per-utilization figure over one window period; the
+-- values themselves are a snapshot, not a time series: there is no row while
+-- nothing moved.
+CREATE TABLE IF NOT EXISTS quota_samples (
+    id          INTEGER PRIMARY KEY,
+    provider    TEXT NOT NULL,              -- Arbiter provider name
+    credential  TEXT NOT NULL DEFAULT '',   -- source's credential id (CPA filename, key label)
+    upstream    TEXT NOT NULL DEFAULT '',   -- vendor id the source names (claude, openrouter)
+    window      TEXT NOT NULL,              -- "5h", "7d", "daily", "total", ...
+    utilization REAL NOT NULL,              -- 0..1
+    status      TEXT NOT NULL DEFAULT '',
+    reset_at    TIMESTAMP,
+    observed_at TIMESTAMP NOT NULL,
+    polled_at   TIMESTAMP NOT NULL
+);
+-- Feeds both the dedupe lookup (latest row per credential/window) and the
+-- windowed read the Overview sparkline uses.
+CREATE INDEX IF NOT EXISTS idx_quota_samples_when ON quota_samples(provider, credential, window, observed_at);

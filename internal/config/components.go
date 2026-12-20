@@ -194,6 +194,12 @@ type PolicyWhenOptions struct {
 	// The rule's target must accept every listed input (text, image,
 	// file); if it cannot, the rule is skipped and matching continues.
 	RequiresInputModalities []string `yaml:"requires_input_modalities,omitempty"`
+	// Skip this rule unless the target provider's quota windows are below
+	// these used fractions (0..1): { "5h": 0.9 } means the rule applies only
+	// while the 5-hour window is under 90% used. A window with no usable
+	// reading (nothing observed, too old, or already reset) skips the rule
+	// too: unknown is not "fine".
+	QuotaUsedBelow map[string]float64 `yaml:"quota_used_below,omitempty"`
 }
 
 // PolicySetOptions is a rule's set: block.

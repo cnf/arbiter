@@ -43,7 +43,7 @@ func TestPolicySkipsRuleWhoseTargetLacksModality(t *testing.T) {
 		"textonly/m": {"text"},
 		"vision/m":   {"text", "image"},
 	}}
-	pr := NewPolicyRouter("test", rules, capProviders(), nil, cat)
+	pr := NewPolicyRouter("test", rules, capProviders(), nil, cat, nil)
 
 	route, err := pr.Route(context.Background(), capReq(), types.Signals{})
 	if err != nil {
@@ -64,7 +64,7 @@ func TestPolicyUsesRuleWhoseTargetHasModality(t *testing.T) {
 	cat := capCatalog{modalities: map[string][]string{
 		"vision/m": {"text", "image"},
 	}}
-	pr := NewPolicyRouter("test", rules, capProviders(), nil, cat)
+	pr := NewPolicyRouter("test", rules, capProviders(), nil, cat, nil)
 
 	route, err := pr.Route(context.Background(), capReq(), types.Signals{})
 	if err != nil {
@@ -90,7 +90,7 @@ func TestPolicySkipsRuleWhenModalitiesAreUnknown(t *testing.T) {
 		"known/m": {"text", "image"},
 		"blank/m": {},
 	}}
-	pr := NewPolicyRouter("test", rules, capProviders(), nil, cat)
+	pr := NewPolicyRouter("test", rules, capProviders(), nil, cat, nil)
 
 	route, err := pr.Route(context.Background(), capReq(), types.Signals{})
 	if err != nil {
@@ -109,7 +109,7 @@ func TestPolicySkipsGuardedRuleWithNoCatalog(t *testing.T) {
 		{When: PolicyCondition{RequiresInputModalities: []string{"image"}}, Provider: "vision"},
 		{When: PolicyCondition{}, Provider: "plain"},
 	}
-	pr := NewPolicyRouter("test", rules, capProviders(), nil, nil) // no catalog
+	pr := NewPolicyRouter("test", rules, capProviders(), nil, nil, nil) // no catalog
 
 	route, err := pr.Route(context.Background(), capReq(), types.Signals{})
 	if err != nil {
@@ -130,7 +130,7 @@ func TestPolicyUnscopedRulesUnaffected(t *testing.T) {
 	cat := capCatalog{modalities: map[string][]string{
 		"vision/m": {"text"}, // would fail an image guard; there is none
 	}}
-	pr := NewPolicyRouter("test", rules, capProviders(), nil, cat)
+	pr := NewPolicyRouter("test", rules, capProviders(), nil, cat, nil)
 
 	route, err := pr.Route(context.Background(), capReq(), types.Signals{Domain: "code_generation"})
 	if err != nil {
@@ -152,7 +152,7 @@ func TestPolicyErrorsWhenEveryGuardedRuleIsSkipped(t *testing.T) {
 	cat := capCatalog{modalities: map[string][]string{
 		"textonly/m": {"text"},
 	}}
-	pr := NewPolicyRouter("test", rules, capProviders(), nil, cat)
+	pr := NewPolicyRouter("test", rules, capProviders(), nil, cat, nil)
 
 	if _, err := pr.Route(context.Background(), capReq(), types.Signals{}); err == nil {
 		t.Error("Route returned no error, want a no-match error so a chained router can fall through")

@@ -23,7 +23,7 @@ func variantTestPipeline(fu *fakeUpstream, model string) *Pipeline {
 	}, provs, nil, nil)
 	policy := router.NewPolicyRouter("test", []router.PolicyRule{
 		{When: router.PolicyCondition{}, Provider: "other"},
-	}, provs, resolver, nil)
+	}, provs, resolver, nil, nil)
 	return NewPipeline(nil, fakeNormalizer{model: model}, fakeDenormalizer{}, nil, policy, fu, provs, nil, nil, nil, fakeLogger{}, time.Minute, resolver, nil, nil, nil, nil)
 }
 

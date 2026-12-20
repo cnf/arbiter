@@ -8,16 +8,72 @@ import (
 	"github.com/cnf/arbiter/internal/config"
 	"github.com/cnf/arbiter/internal/logging"
 	"github.com/cnf/arbiter/internal/quota"
+	"github.com/cnf/arbiter/internal/store"
 )
 
 // newQuotaTracker builds the process-wide quota tracker (#90). Like the
 // cooldown store it outlives reloads; configureQuota points it at the
 // current config's sources.
-func newQuotaTracker(logger logging.Logger) *quota.Tracker {
-	return quota.NewTracker(func(provider string, err error) {
+//
+// When sampler is non-nil every successful poll's subscription windows are
+// recorded as samples (#133), so the Overview can show how fast a window fills.
+// nil (no store, or tests) simply keeps no history.
+func newQuotaTracker(logger logging.Logger, sampler store.QuotaSampler) *quota.Tracker {
+	t := quota.NewTracker(func(provider string, err error) {
 		logger.LogError(context.Background(), "warn", err,
 			map[string]interface{}{"phase": "quota_poll", "provider": provider})
 	})
+	if sampler != nil {
+		t.SetSampleRecorder(func(snaps []quota.Snapshot) {
+			samples := quotaSamples(snaps)
+			if len(samples) == 0 {
+				return
+			}
+			if _, err := sampler.SaveQuotaSamples(context.Background(), samples); err != nil {
+				logger.LogError(context.Background(), "warn", err,
+					map[string]interface{}{"phase": "quota_samples"})
+			}
+		})
+	}
+	return t
+}
+
+// quotaSampler returns the writer as a QuotaSampler when it is one: a store
+// configured means samples are kept, the no-op writer means none are.
+func quotaSampler(w store.Writer) store.QuotaSampler {
+	if qs, ok := w.(store.QuotaSampler); ok {
+		return qs
+	}
+	return nil
+}
+
+// quotaSamples turns a poll's snapshots into store rows, one per subscription
+// window. Metered credit (OpenRouter) is skipped on purpose: it is read live
+// each poll and its ObservedAt is the poll time, so every poll would look like
+// a new sample and the history would be the poll log rather than the window's
+// fill. A snapshot without an upstream observation (the CPA placeholder, or a
+// metered reading) has nothing to date a sample by.
+func quotaSamples(snaps []quota.Snapshot) []store.QuotaSample {
+	var out []store.QuotaSample
+	for _, s := range snaps {
+		if s.Metered || s.ObservedAt.IsZero() {
+			continue
+		}
+		for _, w := range s.Windows {
+			out = append(out, store.QuotaSample{
+				Provider:    s.Provider,
+				Credential:  s.Credential,
+				Upstream:    s.Upstream,
+				Window:      w.Name,
+				Utilization: w.Utilization,
+				Status:      w.Status,
+				ResetAt:     w.ResetAt,
+				ObservedAt:  s.ObservedAt,
+				PolledAt:    s.PolledAt,
+			})
+		}
+	}
+	return out
 }
 
 // pollEvery parses a validated poll_every, defaulting when unset.

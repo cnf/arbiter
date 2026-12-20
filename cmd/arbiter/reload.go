@@ -107,7 +107,7 @@ func reload(ctx context.Context, path string, handler *arbiterhttp.Handler, logg
 		return err
 	}
 
-	p, err := buildPipeline(cfg, logger, writer, cooldowns, reader)
+	p, err := buildPipeline(cfg, logger, writer, cooldowns, reader, quotas)
 	if err != nil {
 		logger.LogError(ctx, "error", err, map[string]interface{}{"phase": "config_reload_build"})
 		slog.Warn("config reload rejected; keeping previous configuration", "config", path)

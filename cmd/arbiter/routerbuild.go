@@ -14,7 +14,7 @@ import (
 // of shape. An alias is advertised with Provider "alias" rather than a
 // resolved target, since group/force aliases don't resolve to one fixed
 // provider.
-func buildRouter(rc config.RouterConfig, providers map[string]types.ProviderConfig, resolver *router.AliasResolver, catalog router.CostLatencyLookup) (router.Router, error) {
+func buildRouter(rc config.RouterConfig, providers map[string]types.ProviderConfig, resolver *router.AliasResolver, catalog router.CostLatencyLookup, quota router.QuotaLookup) (router.Router, error) {
 	switch rc.Type {
 	case "simple":
 		defaultProvider, _ := rc.Config["default_provider"].(string)
@@ -28,7 +28,7 @@ func buildRouter(rc config.RouterConfig, providers map[string]types.ProviderConf
 		if err != nil {
 			return nil, err
 		}
-		return router.NewPolicyRouter(rc.Name, rules, providers, resolver, catalog), nil
+		return router.NewPolicyRouter(rc.Name, rules, providers, resolver, catalog, quota), nil
 	default:
 		return nil, fmt.Errorf("unknown router type %q", rc.Type)
 	}

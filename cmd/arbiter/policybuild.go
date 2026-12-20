@@ -124,6 +124,16 @@ func policyRules(cfg map[string]interface{}) ([]router.PolicyRule, error) {
 					}
 				}
 			}
+			// Quota guard on the rule's target (#90 phase 3): a map of window
+			// name to used fraction, validated in checkWhenValueShapes.
+			if q, ok := w["quota_used_below"].(map[string]interface{}); ok {
+				when.QuotaUsedBelow = make(map[string]float64, len(q))
+				for win, v := range q {
+					if f, ok := toFloat(v); ok {
+						when.QuotaUsedBelow[win] = f
+					}
+				}
+			}
 
 			// A non-empty `when` that sets no predicate is a catch-all the
 			// operator almost certainly did not intend. It parses to the zero
@@ -167,6 +177,7 @@ var whenKeys = []string{
 	"workload",
 	"request_kind",
 	"requires_input_modalities",
+	"quota_used_below",
 }
 
 // rejectUnknownWhenKeys fails a rule that sets any `when` key the parser does
@@ -201,7 +212,7 @@ func rejectUnknownWhenKeys(ruleIndex int, w map[string]interface{}) error {
 // wrote on purpose, and the two must not be treated alike.
 func whenSetsAnyPredicate(c router.PolicyCondition) bool {
 	return c.Domain != "" || c.Difficulty != "" || c.Effort != "" || c.Workload != "" || c.RequestKind != "" ||
-		c.Capabilities != nil || c.Tags != nil || c.RequiresInputModalities != nil
+		c.Capabilities != nil || c.Tags != nil || c.RequiresInputModalities != nil || c.QuotaUsedBelow != nil
 }
 
 // checkWhenValueShapes rejects a known key carrying a value of the wrong type.
@@ -233,7 +244,47 @@ func checkWhenValueShapes(ruleIndex int, w map[string]interface{}) error {
 			}
 		}
 	}
+	// quota_used_below: a map of window name to a used fraction in [0, 1].
+	// A non-number or out-of-range threshold would either be dropped (turning
+	// the guard into a no-op and the rule into a catch-all) or read as an
+	// impossible limit, so both are load errors naming the window.
+	if v, ok := w["quota_used_below"]; ok {
+		m, isMap := v.(map[string]interface{})
+		if !isMap {
+			return fmt.Errorf("rule %d: `quota_used_below` must be a map of window name to a used fraction, e.g. {5h: 0.9}", ruleIndex)
+		}
+		for win, raw := range m {
+			f, isNum := toFloat(raw)
+			if !isNum {
+				return fmt.Errorf("rule %d: `quota_used_below.%s` must be a number between 0 and 1 (a used fraction, 0.9 = 90%% used)", ruleIndex, win)
+			}
+			if f <= 0 || f > 1 {
+				return fmt.Errorf("rule %d: `quota_used_below.%s` = %v is not a used fraction: give a number above 0 and at most 1 (0.9 = 90%% used)", ruleIndex, win, f)
+			}
+		}
+	}
 	return nil
+}
+
+// toFloat accepts the numeric shapes a YAML-decoded value can hold.
+func toFloat(v interface{}) (float64, bool) {
+	switch n := v.(type) {
+	case float64:
+		return n, true
+	case float32:
+		return float64(n), true
+	case int:
+		return float64(n), true
+	case int64:
+		return float64(n), true
+	case int32:
+		return float64(n), true
+	case uint64:
+		return float64(n), true
+	case uint:
+		return float64(n), true
+	}
+	return 0, false
 }
 
 // containsString reports whether want is in list.

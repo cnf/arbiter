@@ -95,7 +95,7 @@ func (h *Handler) OverviewLiveHandler(w http.ResponseWriter, r *http.Request) {
 
 	if quotaGen != haveQuota && h.quota != nil {
 		var buf bytes.Buffer
-		if err := set.ExecuteTemplate(&buf, "overview-quota", quotaRows(h.quota.Snapshots(), time.Now())); err != nil {
+		if err := set.ExecuteTemplate(&buf, "overview-quota", h.quotaRows(ctx, time.Now())); err != nil {
 			h.logger.LogError(ctx, "warn", err, map[string]interface{}{"phase": "admin_ui_overview_live_render"})
 			writeJSONError(w, http.StatusInternalServerError, "rendering failed")
 			return

@@ -137,6 +137,16 @@ windows (the limiting one underlined), when each resets, and "as of N min ago
 (last request)"; a window whose reset time has passed shows "no newer data"
 instead of its old percentage. A failed poll keeps the last values, flagged.
 
+Each time the reported figure **moves**, the poll writes a sample to
+`quota_samples` (one row per provider, credential, window, timestamped by the
+upstream's own `observed_at`; polling an idle credential repeats identical
+numbers and adds nothing). The current window's samples are drawn on the
+Overview as a sparkline beside its percentage, with the sample count and the
+first → last utilization in the tooltip. Metered credit (OpenRouter) is not
+sampled: it is read live each poll, so its history would be the poll log rather
+than the window's fill. The samples are what an implied "tokens per window"
+figure would later be measured from.
+
 ### OpenRouter credit (#97)
 
 OpenRouter is metered, not a subscription, so its card is labelled **metered

@@ -18,9 +18,9 @@ wrapper is always rendered so a card that appears after load has a home. */}}
         {{if .Metered}}<span class="q-kind" title="pay-per-use credit, not a subscription window">metered credit</span>{{end}}
         {{with .Balance}}<span class="q-money">{{.}}</span>{{end}}
         {{with .Today}}<span class="q-money">{{.}}</span>{{end}}
-        {{range .Windows}}
+        {{range .Windows}}{{$w := .}}
         <span class="q-win {{.Level}}{{if .Limiting}} limiting{{end}}"{{if .Limiting}} title="the window currently limiting this account"{{end}}>
-          <b>{{.Name}}</b> {{with .Pct}}<span class="q-pct">{{.}}</span>{{end}} <span class="q-reset">{{.Reset}}</span>
+          <b>{{.Name}}</b> {{with .Pct}}<span class="q-pct">{{.}}</span>{{end}} <span class="q-reset">{{.Reset}}</span>{{with .Spark}} <svg class="q-spark" width="64" height="16" viewBox="0 0 64 16" role="img" aria-label="{{$w.SparkTitle}}"><title>{{$w.SparkTitle}}</title><path d="{{.}}"/></svg>{{end}}
         </span>
         {{else}}{{if not .Metered}}<span class="q-none">no quota data yet</span>{{end}}
         {{end}}

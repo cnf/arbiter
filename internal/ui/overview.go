@@ -380,7 +380,7 @@ func (h *Handler) OverviewHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if h.quota != nil {
-		view.Quota = quotaRows(h.quota.Snapshots(), time.Now())
+		view.Quota = h.quotaRows(r.Context(), time.Now())
 	}
 	view.Flow = buildSankey(edges)
 	view.EdgeCount = len(edges)

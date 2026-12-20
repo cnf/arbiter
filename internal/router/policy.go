@@ -3,6 +3,7 @@ package router
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 
 	arbitererrors "github.com/cnf/arbiter/pkg/errors"
@@ -61,6 +62,28 @@ type PolicyCondition struct {
 	// ACCEPTS — and folding them together would silently change what every
 	// existing `when: {capabilities: ...}` rule means.
 	RequiresInputModalities []string
+
+	// QuotaUsedBelow guards the rule's TARGET provider against its
+	// subscription quota windows (#90 phase 3): key is a window name ("5h",
+	// "7d"), value a used fraction (0..1) that must be strictly BELOW the
+	// threshold for the rule to apply. Like RequiresInputModalities it is a
+	// target guard evaluated after the target resolves, so a rule over
+	// threshold is skipped and matching continues to the next rule.
+	//
+	// Unknown counts as over: a window the tracker has no usable reading for
+	// (nothing observed yet, the reading older than quota.StaleAfter, or the
+	// window already past its reset) does NOT let the rule apply. Moving
+	// traffic off a subscription whose window just reset is the wrong safe
+	// direction — the numbers are simply not known yet.
+	QuotaUsedBelow map[string]float64
+}
+
+// QuotaLookup answers how much of a subscription window the provider's traffic
+// has used (#90 phase 3). ok=false means unknown: no reading, a reading too
+// old to trust, or one describing a window that has already reset. Unknown is
+// treated as "cannot show this rule applies", never as "fine".
+type QuotaLookup interface {
+	WindowUtilization(provider, window string) (utilization float64, ok bool)
 }
 
 // Matches reports whether signals satisfy this condition.
@@ -138,6 +161,18 @@ func (c PolicyCondition) String() string {
 	}
 	if len(c.RequiresInputModalities) > 0 {
 		parts = append(parts, fmt.Sprintf("requires_input_modalities=%v", c.RequiresInputModalities))
+	}
+	if len(c.QuotaUsedBelow) > 0 {
+		// Sorted so the description is stable between renders (a map's order
+		// is random) and matches the recorded rationale.
+		windows := make([]string, 0, len(c.QuotaUsedBelow))
+		for w := range c.QuotaUsedBelow {
+			windows = append(windows, w)
+		}
+		sort.Strings(windows)
+		for _, w := range windows {
+			parts = append(parts, fmt.Sprintf("quota:%s<%.2g", w, c.QuotaUsedBelow[w]))
+		}
 	}
 	if len(parts) == 0 {
 		return "match all"
@@ -217,20 +252,28 @@ type PolicyRouter struct {
 	// assumed to pass — an unverifiable claim must not route a request to a
 	// model that may reject it.
 	catalog CostLatencyLookup
+
+	// quota answers how full a provider's subscription windows are (#90 phase
+	// 3), for rules guarding on `quota_used_below`. nil when no quota source
+	// is configured: a guards rule cannot be verified then, and is skipped
+	// rather than assumed to pass, same as a missing catalog row above.
+	quota QuotaLookup
 }
 
 // NewPolicyRouter creates a signals-driven router. resolver may be nil when
 // the config declares no aliases, in which case rules must use the literal
 // provider/model form. catalog may be nil when no cost/latency catalog is
 // configured; it is only consulted by rules that set
-// RequiresInputModalities.
-func NewPolicyRouter(name string, rules []PolicyRule, providerConfig map[string]types.ProviderConfig, resolver *AliasResolver, catalog CostLatencyLookup) *PolicyRouter {
+// RequiresInputModalities. quota may be nil when no quota source is
+// configured; it is only consulted by rules that set QuotaUsedBelow.
+func NewPolicyRouter(name string, rules []PolicyRule, providerConfig map[string]types.ProviderConfig, resolver *AliasResolver, catalog CostLatencyLookup, quota QuotaLookup) *PolicyRouter {
 	return &PolicyRouter{
 		name:           name,
 		rules:          rules,
 		providerConfig: providerConfig,
 		resolver:       resolver,
 		catalog:        catalog,
+		quota:          quota,
 	}
 }
 
@@ -289,6 +332,12 @@ func (pr *PolicyRouter) Route(ctx context.Context, req *types.NormalizedRequest,
 		// skipped so the next rule can name a bigger model.
 		if why := pr.windowMiss(req, route); why != "" {
 			sizeMisses = append(sizeMisses, fmt.Sprintf("rule %d (%s) -> %s/%s: %s", i, rule.When, route.Provider, route.Model, why))
+			continue
+		}
+		// And for quota (#90 phase 3): a target provider whose subscription
+		// window is at or over the rule's threshold — or whose reading is
+		// unknown — is skipped, so the rule after it takes the traffic.
+		if pr.quotaMiss(rule.When, route) {
 			continue
 		}
 
@@ -358,6 +407,31 @@ func (pr *PolicyRouter) unmetModalities(when PolicyCondition, route types.Route)
 		}
 	}
 	return unmet
+}
+
+// quotaMiss reports whether route's provider fails the rule's quota guard: a
+// window at or over its threshold, or one whose reading is unknown (no reading,
+// stale, or already reset). Unknown counts as a miss for the same reason a
+// missing catalog row skips a modalities rule: an unverifiable guard must not
+// route traffic to a provider that may be full.
+//
+// Strictly below is the bar: `quota_used_below: {"5h": 0.9}` applies at 0.899
+// and stops at 0.9, so the number an operator reads in the config is the
+// number the window stops at.
+func (pr *PolicyRouter) quotaMiss(when PolicyCondition, route types.Route) bool {
+	if len(when.QuotaUsedBelow) == 0 {
+		return false
+	}
+	if pr.quota == nil {
+		return true
+	}
+	for window, threshold := range when.QuotaUsedBelow {
+		used, ok := pr.quota.WindowUtilization(route.Provider, window)
+		if !ok || used >= threshold {
+			return true
+		}
+	}
+	return false
 }
 
 // windowMiss says why route's model cannot take req, or "" when it can. See

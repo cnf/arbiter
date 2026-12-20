@@ -27,6 +27,14 @@
 #                     what makes "send image traffic to the vision model,
 #                     everything else here" work without writing the negative
 #                     case.
+#   quota_used_below — demands the TARGET PROVIDER's subscription quota windows
+#                     are under the given used fractions: { "5h": 0.9 } = the
+#                     rule applies only while the 5-hour window is under 90%
+#                     used. SKIPPED (matching continues) when a window is at or
+#                     over its threshold, or when its reading is unknown
+#                     (nothing observed, older than an hour, or already reset).
+#                     Needs a `quota:` block on the provider — see
+#                     docs/examples/provider-billing-quota.yaml.
 #
 # A rule may also carry `set:` — the reasoning request sent upstream:
 #   effort:   any value, sent verbatim, or `clear` to send none

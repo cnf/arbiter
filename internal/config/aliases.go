@@ -216,8 +216,10 @@ func checkCatalogMode(i int, e ModelCatalogEntry, p ProviderConfig) error {
 		list, key = p.Embeddings, "embeddings"
 	case ModeRerank:
 		list, key = p.Rerank, "rerank"
+	case ModeDecisions:
+		list, key = p.Decisions, "decisions"
 	default:
-		return arbitererrors.NewConfigError(fmt.Sprintf("model_catalog[%d]: %s/%s: unknown mode %q (want %q, %q or %q)", i, e.Provider, e.Model, e.Mode, ModeChat, ModeEmbedding, ModeRerank), nil)
+		return arbitererrors.NewConfigError(fmt.Sprintf("model_catalog[%d]: %s/%s: unknown mode %q (want %q, %q, %q or %q)", i, e.Provider, e.Model, e.Mode, ModeChat, ModeEmbedding, ModeRerank, ModeDecisions), nil)
 	}
 	if modelDeclaredIn(list, e.Model) {
 		return nil

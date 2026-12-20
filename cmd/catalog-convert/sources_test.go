@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/cnf/arbiter/internal/config"
 )
 
 // Multiple sources. The precedence rule is first-source-wins and nothing else —
@@ -546,5 +548,45 @@ func TestFlatSourceNeedsNoProviderKey(t *testing.T) {
 	}
 	if got[0].Model != "anthropic/claude-sonnet-5" {
 		t.Errorf("Model = %q, want the flat key used verbatim", got[0].Model)
+	}
+}
+
+// TestModelsDevTypeSetsMode proves models.dev's `type` becomes the catalog's
+// mode for the kinds Arbiter serves — embedding, rerank, decision — and that a
+// kind Arbiter has no endpoint for (image, video, speech, realtime) is skipped
+// rather than emitted as chat. models.dev is the only source that types the
+// decision models.
+func TestModelsDevTypeSetsMode(t *testing.T) {
+	raw := `{"p":{"id":"p","models":{
+	  "embed":{"type":"embedding","cost":{"input":0.1,"output":0}},
+	  "rer":{"type":"reranking","cost":{"input":0.01,"output":0}},
+	  "dec":{"type":"decision","cost":{"input":0.1,"output":0}},
+	  "chatty":{"type":"chat"},
+	  "plain":{},
+	  "img":{"type":"image"},
+	  "tts":{"type":"speech"},
+	  "live":{"type":"realtime"}}}}`
+
+	rows, _, err := readModelsDevAPI(strings.NewReader(raw))
+	if err != nil {
+		t.Fatalf("readModelsDevAPI: %v", err)
+	}
+	got := map[string]string{}
+	for _, r := range rows {
+		got[r.Key] = r.Mode
+	}
+	want := map[string]string{
+		"embed": config.ModeEmbedding, "rer": config.ModeRerank,
+		"dec": config.ModeDecisions, "chatty": "", "plain": "",
+	}
+	for k, m := range want {
+		if mode, ok := got[k]; !ok || mode != m {
+			t.Errorf("%s: mode = %q (present=%v), want %q", k, mode, ok, m)
+		}
+	}
+	for _, k := range []string{"img", "tts", "live"} {
+		if _, ok := got[k]; ok {
+			t.Errorf("%s: emitted as a row, want it skipped (no Arbiter endpoint for that kind)", k)
+		}
 	}
 }

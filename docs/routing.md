@@ -292,7 +292,7 @@ policy rules can route on:
 | `input_modalities` | What the model accepts: `text`, `image`, `file` |
 | `max_input_tokens` | Input context window |
 | `max_output_tokens` | Output limit |
-| `mode` | `embedding` or `rerank`; omitted for chat. Load fails if such a row's model is not listed under the provider's `embeddings:` / `rerank:` |
+| `mode` | `embedding`, `rerank` or `decision`; omitted for chat. Load fails if such a row's model is not listed under the provider's `embeddings:` / `rerank:` / `decisions:` |
 | `cost_per_query` | Flat price per request, US dollars (per-query rerank: Cohere, Bedrock, Vertex). Added to the token prices; a Cohere reply's billed search units multiply it |
 | `metadata` | Free-form; forwarded to `/v1/models` verbatim |
 
@@ -375,6 +375,11 @@ Three kinds are supported:
 right** — running models.dev's per-million figures through the litellm
 conversion would inflate every cost a millionfold, silently. Each reader owns
 its own unit.
+
+`modelsdev-api` also carries a model's kind in `type` — `embedding`,
+`reranking` and `decision` map to the catalog's `mode: embedding` / `rerank` /
+`decision`, and kinds Arbiter has no endpoint for (image, video, speech,
+transcription, realtime) are left out rather than emitted as chat.
 
 **One source per provider.** Each provider names the source its models come
 from — `source: md` (the entry's `name:`, else its `path`). With more than one

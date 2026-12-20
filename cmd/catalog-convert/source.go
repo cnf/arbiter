@@ -253,6 +253,11 @@ func readLitellm(r io.Reader) ([]modelRow, []string, error) {
 // modelsDevModel is the subset of a models.dev model object this converter
 // consumes. Fields are pointers/absent-able where the upstream omits them.
 type modelsDevModel struct {
+	// Type is models.dev's model kind: absent (chat), "chat", "embedding",
+	// "reranking", "decision", or one Arbiter cannot serve (image, video,
+	// speech, transcription, realtime). It is the only source that states a
+	// model's kind for our one-shot endpoints; LiteLLM's mode does the same.
+	Type             string `json:"type"`
 	Attachment       *bool  `json:"attachment"`
 	Reasoning        *bool  `json:"reasoning"`
 	ToolCall         *bool  `json:"tool_call"`
@@ -297,7 +302,9 @@ func readModelsDevAPI(r io.Reader) ([]modelRow, []string, error) {
 	rows := make([]modelRow, 0, len(providers))
 	for pkey, pv := range providers {
 		for id, m := range pv.Models {
-			rows = append(rows, modelsDevRow(id, pkey, m))
+			if row, ok := modelsDevRow(id, pkey, m); ok {
+				rows = append(rows, row)
+			}
 		}
 	}
 	return rows, nil, nil
@@ -314,7 +321,9 @@ func readModelsDevFlat(r io.Reader) ([]modelRow, []string, error) {
 
 	rows := make([]modelRow, 0, len(models))
 	for id, m := range models {
-		rows = append(rows, modelsDevRow(id, "", m))
+		if row, ok := modelsDevRow(id, "", m); ok {
+			rows = append(rows, row)
+		}
 	}
 	return rows, nil, nil
 }
@@ -324,10 +333,18 @@ func readModelsDevFlat(r io.Reader) ([]modelRow, []string, error) {
 // Costs here are ALREADY per million tokens, so they are used as-is — no
 // perMTok. Scaling them would inflate every figure a millionfold, which is the
 // most dangerous thing in this file.
-func modelsDevRow(id, provider string, m modelsDevModel) modelRow {
+func modelsDevRow(id, provider string, m modelsDevModel) (modelRow, bool) {
+	// Only the kinds Arbiter serves are catalog rows. A model models.dev types
+	// as image/video/speech/realtime has no endpoint here and its price is per
+	// image or per second in many cases — same rule as the litellm reader.
+	mode, ok := modelsDevMode(m.Type)
+	if !ok {
+		return modelRow{}, false
+	}
 	row := modelRow{
 		Key:      id,
 		Provider: provider,
+		Mode:     mode,
 		Metadata: modelsDevMetadata(m),
 	}
 	if m.Cost != nil {
@@ -357,7 +374,27 @@ func modelsDevRow(id, provider string, m modelsDevModel) modelRow {
 	if m.Modalities != nil {
 		row.InputModalities = modelsDevModalities(m.Modalities.Input)
 	}
-	return row
+	return row, true
+}
+
+// modelsDevMode maps models.dev's `type` onto a catalog mode and reports
+// whether Arbiter can serve that kind at all. Absent/chat rows carry no mode —
+// stating chat on every row would rewrite every existing catalog file. A kind
+// Arbiter has no endpoint for (image, video, speech, transcription, realtime)
+// is skipped rather than emitted as a chat row.
+func modelsDevMode(t string) (string, bool) {
+	switch t {
+	case "", "chat":
+		return "", true
+	case "embedding":
+		return config.ModeEmbedding, true
+	case "reranking":
+		return config.ModeRerank, true
+	case "decision":
+		return config.ModeDecisions, true
+	default:
+		return "", false
+	}
 }
 
 // modelsDevModalities maps models.dev's vocabulary onto Arbiter's normalized

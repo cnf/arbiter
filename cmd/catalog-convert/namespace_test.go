@@ -21,7 +21,7 @@ func TestBuildCatalogAppliesNamespace(t *testing.T) {
 	}
 	m := mapping{
 		Providers: map[string]providerMap{
-			"claude": {LitellmProvider: "anthropic", Namespace: "claude/"},
+			"claude": {Provider: "anthropic", Namespace: "claude/"},
 		},
 	}
 
@@ -48,10 +48,10 @@ func TestBuildCatalogNamespaceEmptyIsUnchanged(t *testing.T) {
 		"claude-sonnet-5": {LitellmProvider: "anthropic", Mode: "chat"},
 	}
 	withoutNamespace := mapping{
-		Providers: map[string]providerMap{"claude": {LitellmProvider: "anthropic"}},
+		Providers: map[string]providerMap{"claude": {Provider: "anthropic"}},
 	}
 	withEmptyNamespace := mapping{
-		Providers: map[string]providerMap{"claude": {LitellmProvider: "anthropic", Namespace: ""}},
+		Providers: map[string]providerMap{"claude": {Provider: "anthropic", Namespace: ""}},
 	}
 
 	a, _ := testBuild(entries, withoutNamespace, []string{"claude"})
@@ -76,9 +76,9 @@ func TestBuildCatalogNamespaceComposesWithKeyPrefix(t *testing.T) {
 	m := mapping{
 		Providers: map[string]providerMap{
 			"proxy": {
-				LitellmProvider: "openrouter",
-				KeyPrefix:       "openrouter/",
-				Namespace:       "proxy/",
+				Provider:  "openrouter",
+				KeyPrefix: "openrouter/",
+				Namespace: "proxy/",
 			},
 		},
 	}
@@ -97,30 +97,6 @@ func TestBuildCatalogNamespaceComposesWithKeyPrefix(t *testing.T) {
 	}
 }
 
-// TestBuildCatalogLatencyKeyUsesNamespacedName proves the latency override keys
-// stay the same shape as the emitted model. The mapping file already documents
-// them as "provider/model as Arbiter sees them", and its example entries are
-// already written namespaced — so a namespace must not silently orphan them.
-func TestBuildCatalogLatencyKeyUsesNamespacedName(t *testing.T) {
-	entries := map[string]litellmEntry{
-		"claude-sonnet-5": {LitellmProvider: "anthropic", Mode: "chat"},
-	}
-	m := mapping{
-		Providers: map[string]providerMap{
-			"claude": {LitellmProvider: "anthropic", Namespace: "claude/", LatencyMsP50: 900},
-		},
-		LatencyMsP50: map[string]int{"claude/claude-sonnet-5": 750},
-	}
-
-	rows, _ := testBuild(entries, m, []string{"claude"})
-	if len(rows) != 1 {
-		t.Fatalf("got %d rows, want 1", len(rows))
-	}
-	if rows[0].LatencyMsP50 != 750 {
-		t.Errorf("LatencyMsP50 = %d, want 750 — the override must match the namespaced emitted name, not the bare one", rows[0].LatencyMsP50)
-	}
-}
-
 // TestBuildCatalogNamespaceReachesCapabilities proves namespace applies to the
 // whole row, not just identity — the capabilities are the reason the join
 // matters, so a namespaced row must still carry its modalities.
@@ -134,7 +110,7 @@ func TestBuildCatalogNamespaceReachesCapabilities(t *testing.T) {
 	}
 	m := mapping{
 		Providers: map[string]providerMap{
-			"claude": {LitellmProvider: "anthropic", Namespace: "claude/"},
+			"claude": {Provider: "anthropic", Namespace: "claude/"},
 		},
 	}
 
@@ -150,57 +126,6 @@ func TestBuildCatalogNamespaceReachesCapabilities(t *testing.T) {
 	}
 }
 
-// TestBuildCatalogLatencyKeyUsesBareName covers the other spelling: a key
-// written against the bare litellm name must keep working once a namespace is
-// set, because namespace and latency keys are written independently in the
-// mapping file and neither shape can be assumed.
-func TestBuildCatalogLatencyKeyUsesBareName(t *testing.T) {
-	entries := map[string]litellmEntry{
-		"claude-sonnet-5": {LitellmProvider: "anthropic", Mode: "chat"},
-	}
-	m := mapping{
-		Providers: map[string]providerMap{
-			"claude": {LitellmProvider: "anthropic", Namespace: "claude/", LatencyMsP50: 900},
-		},
-		LatencyMsP50: map[string]int{"claude/claude-sonnet-5": 750},
-	}
-
-	rows, _ := testBuild(entries, m, []string{"claude"})
-	if len(rows) != 1 {
-		t.Fatalf("got %d rows, want 1", len(rows))
-	}
-	// The emitted name is namespaced, so the lookup key would otherwise become
-	// "claude/claude/claude-sonnet-5" and match nothing.
-	if rows[0].Model != "claude/claude-sonnet-5" {
-		t.Fatalf("Model = %q, want claude/claude-sonnet-5", rows[0].Model)
-	}
-	if rows[0].LatencyMsP50 != 750 {
-		t.Errorf("LatencyMsP50 = %d, want 750 — a bare-name override must not be orphaned by a namespace", rows[0].LatencyMsP50)
-	}
-}
-
-// TestBuildCatalogLatencyFallsBackToProviderDefault proves the override is
-// genuinely optional: with no per-model key at all, the provider default still
-// applies and nothing is lost.
-func TestBuildCatalogLatencyFallsBackToProviderDefault(t *testing.T) {
-	entries := map[string]litellmEntry{
-		"claude-sonnet-5": {LitellmProvider: "anthropic", Mode: "chat"},
-	}
-	m := mapping{
-		Providers: map[string]providerMap{
-			"claude": {LitellmProvider: "anthropic", Namespace: "claude/", LatencyMsP50: 900},
-		},
-	}
-
-	rows, _ := testBuild(entries, m, []string{"claude"})
-	if len(rows) != 1 {
-		t.Fatalf("got %d rows, want 1", len(rows))
-	}
-	if rows[0].LatencyMsP50 != 900 {
-		t.Errorf("LatencyMsP50 = %d, want the provider default 900", rows[0].LatencyMsP50)
-	}
-}
-
 // TestMappingAcceptsNamespace proves the strict decoder knows the field. The
 // decoder runs with KnownFields(true), so a field missing from the struct is a
 // load-time error rather than a silent ignore — which would make every mapping
@@ -210,7 +135,7 @@ func TestMappingAcceptsNamespace(t *testing.T) {
 	dec := yaml.NewDecoder(strings.NewReader(`
 providers:
   claude:
-    litellm_provider: anthropic
+    provider: anthropic
     namespace: "claude/"
 `))
 	dec.KnownFields(true)

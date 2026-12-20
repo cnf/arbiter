@@ -628,10 +628,6 @@
           },
           "type": "array"
         },
-        "latency_ms_p50": {
-          "description": "Typical (median) latency in milliseconds; used by group select: fastest.",
-          "type": "integer"
-        },
         "max_input_tokens": {
           "description": "The model's context window in tokens. Routing skips models whose window is too small for a request; omitted means unknown.",
           "type": "integer"
@@ -646,7 +642,7 @@
           "type": "object"
         },
         "mode": {
-          "description": "What kind of model this is: chat, embedding or rerank. Omitted means chat. A row marked embedding or rerank must be for a model listed under the provider's embeddings or rerank, or load fails.",
+          "description": "What kind of model this is: chat, embedding, rerank or decision. Omitted means chat. A row marked embedding, rerank or decision must be for a model listed under the provider's embeddings, rerank or decisions list, or load fails.",
           "type": "string"
         },
         "model": {

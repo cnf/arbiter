@@ -140,13 +140,11 @@ type ModelCatalogEntry struct {
 	//
 	// #127. Omitted means 0.
 	CostPerQuery float64 `yaml:"cost_per_query,omitempty"`
-	// Typical (median) latency in milliseconds; used by group select:
-	// fastest.
-	LatencyMsP50 int `yaml:"latency_ms_p50,omitempty"`
 
-	// What kind of model this is: chat, embedding or rerank. Omitted means
-	// chat. A row marked embedding or rerank must be for a model listed
-	// under the provider's embeddings or rerank, or load fails.
+	// What kind of model this is: chat, embedding, rerank or decision.
+	// Omitted means chat. A row marked embedding, rerank or decision must be
+	// for a model listed under the provider's embeddings, rerank or
+	// decisions list, or load fails.
 	//
 	// #127. The provider's lists decide what a model is used for; this only
 	// lets a generated catalog catch an embedder filed under models.
@@ -885,6 +883,7 @@ const (
 	ModeChat      = "chat"
 	ModeEmbedding = "embedding"
 	ModeRerank    = "rerank"
+	ModeDecisions = "decision"
 )
 
 // declaresAny reports whether the provider declares model in any of its

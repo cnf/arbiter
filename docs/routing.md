@@ -249,15 +249,17 @@ A `group` alias's `select:` decides which member becomes the primary:
 | `random` (default) | a random member |
 | `cheapest_input` | lowest `input_cost_per_mtok` |
 | `cheapest_output` | lowest `output_cost_per_mtok` |
-| `fastest` | lowest `latency_ms_p50` |
+| `fastest` | lowest latency (no latency data is collected yet: with none, the first member that has a catalog row wins) |
 | `ordered` | always the first-listed member |
 
 A complete, loadable config (three members, `model_catalog` with cost and
 capability fields) is in
 **[docs/examples/router-group-select.yaml](examples/router-group-select.yaml)**.
 
-The cost/latency strategies read the `model_catalog` block — static figures,
-keyed by provider+model, in USD per million tokens and milliseconds. Members
+The cost strategies read the `model_catalog` block — static figures, keyed by
+provider+model, in USD per million tokens. (The catalog carries no latency:
+`latency_ms_p50` was dropped as it was hand-entered and almost never present, so
+`fastest` has nothing to rank on until measured latencies feed it.) Members
 with no catalog entry are treated as *unknown cost* and rank last rather than
 erroring; if no member has an entry (or no catalog is configured), selection
 falls back to the first-listed member, deterministically, so a missing row is
@@ -292,7 +294,7 @@ policy rules can route on:
 | `input_modalities` | What the model accepts: `text`, `image`, `file` |
 | `max_input_tokens` | Input context window |
 | `max_output_tokens` | Output limit |
-| `mode` | `embedding` or `rerank`; omitted for chat. Load fails if such a row's model is not listed under the provider's `embeddings:` / `rerank:` |
+| `mode` | `embedding`, `rerank` or `decision`; omitted for chat. Load fails if such a row's model is not listed under the provider's `embeddings:` / `rerank:` / `decisions:` |
 | `cost_per_query` | Flat price per request, US dollars (per-query rerank: Cohere, Bedrock, Vertex). Added to the token prices; a Cohere reply's billed search units multiply it |
 | `metadata` | Free-form; forwarded to `/v1/models` verbatim |
 
@@ -332,15 +334,16 @@ go run ./cmd/catalog-convert -mapping mapping.yaml -config arbiter.yaml -out cat
 ```
 
 `-mapping` is required (copy `mapping.example.yaml` and edit). The mapping's
-`sources:` list names the upstream files in **precedence order**, either as bare
-paths (the kind is sniffed from the file's content) or as
-`{path: ..., kind: ...}` when you want to be explicit:
+`sources:` list names the upstream files, either as bare paths (the kind is
+sniffed from the file's content) or as `{path: ..., kind: ...}` when you want to
+be explicit. An entry may carry a `name:` so providers can refer to it by a
+short handle instead of a long URL:
 
 ```yaml
 sources:
-  - litellm-prices.json          # first wins
-  - models-dev-api.json
-  - https://models.dev/models.json   # a URL is downloaded for the run
+  - {name: md, path: https://models.dev/api.json?type=all}
+  - litellm-prices.json
+  - models-dev-models.json
 ```
 
 A source can be an `http(s)://` URL as well as a file. URLs are downloaded to a
@@ -375,21 +378,40 @@ right** — running models.dev's per-million figures through the litellm
 conversion would inflate every cost a millionfold, silently. Each reader owns
 its own unit.
 
-**First source wins**, and there is no per-field merge: a model already emitted
-is never overridden by a later source. Precedence is the list's order and nothing
-else — a rule you can predict without reading the implementation. Each provider
-may name its own `source:`; omitting it uses the first, so mapping files written
-before `sources:` existed keep working. A `source:` naming an unlisted file is an
-error, never a silent fallback — a typo there would build the catalog from the
-wrong file.
+`modelsdev-api` also carries a model's kind in `type` — `embedding`,
+`reranking` and `decision` map to the catalog's `mode: embedding` / `rerank` /
+`decision`, and kinds Arbiter has no endpoint for (image, video, speech,
+transcription, realtime) are left out rather than emitted as chat.
 
-The provider-key field depends on the source kind: `litellm_provider` for a
-`litellm` source, `models_dev_provider` for a `modelsdev-api` source, and neither
-for the flat `modelsdev-models` shape (that file has no provider dimension — its
-keys are already `<vendor>/<model>`, which is exactly how a prefixing aggregator
-names its models). The two fields are separate rather than one because they name
-different namespaces: a `litellm` value used against a models.dev source would
-silently match nothing.
+**One source per provider.** Each provider names the source its models come
+from — `source: md` (the entry's `name:`, else its `path`). With more than one
+entry in `sources:` that is **required**: an omitted `source:` is a skip that
+names the valid ones, never a guess. (The earlier behaviour picked the first
+source that happened to contain any row for the provider's key, which is how a
+provider silently bound to the wrong price list and then matched none of its
+declared models.) With a single source the field may be omitted. A `source:`
+naming an unlisted entry is an error, never a silent fallback.
+
+Every run prints the resolved binding per provider on stderr — the file read,
+its kind, the provider key matched and how many rows came out:
+
+```
+source openrouter <- md (modelsdev-api, provider openrouter, 430 rows)
+```
+
+and the coverage report carries the same `source` per provider. Nothing is
+merged across sources: there is no precedence order and no per-field override,
+because a provider only ever reads the one file it names.
+
+The provider-key field is one `provider:` — the slug that the named source itself
+uses (`litellm_provider` in a `litellm` file, the provider key under
+`models.dev`'s nested map) — and is neither needed nor accepted for the flat
+`modelsdev-models` shape, which has no provider dimension (its keys are already
+`<vendor>/<model>`, which is exactly how a prefixing aggregator names its
+models). The old per-kind `litellm_provider:` / `models_dev_provider:` mapping
+fields are gone: with the source named per provider they were redundant, and
+mapping parsing rejects unknown keys, so an old mapping carrying them fails
+loudly instead of silently ignoring the line.
 
 `-config` (optional) points at `arbiter.yaml` and limits generation to the
 providers it actually declares — skipping (with a reason on stderr) any mapping
@@ -413,12 +435,40 @@ reports a problem. Two mapping fields fix opposite mismatches:
 | `key_prefix` | strips from the LiteLLM key | the upstream key is longer than the declared name (`openrouter/anthropic/claude-3.5-sonnet`) |
 | `namespace` | adds to the emitted name | the upstream key is bare but the declared name is namespaced (`claude/claude-sonnet-5`) |
 
-| `alias_prefix` | per declared model, drops it to find a row | forwarding names: OpenRouter's `~deepseek/deepseek-flash-latest` uses the row for `deepseek/deepseek-flash-latest` |
+OpenRouter's `~vendor/model-latest` forwarding names need no field of their own:
+models.dev's `api.json` lists them as rows under `openrouter` (with their own
+cost and limits), so they match like any other key. A forwarding name the
+source does **not** carry is what `match:` is for (below).
 
-`alias_prefix` is not a rename of the whole provider: it only touches declared
-models that start with it and got no row of their own, so it needs `-config`.
-A forwarding name follows one model across versions, and versions are priced
-alike, so the target's row stands in.
+### Matching a declared name to another row (`match:`)
+
+A provider's `match:` maps an emitted model name to the **source row key** it
+should copy instead. It covers the cases no prefix rule can express, because the
+leaf name differs or the row lives in another provider's section:
+
+```yaml
+providers:
+  openrouter:
+    source: md
+    provider: openrouter
+    match:
+      "mongodb/voyage-4-lite": "voyage/voyage-4-lite"     # Voyage's model, OpenRouter's name
+      "mongodb/rerank-3-lite": "voyage/rerank-3-lite"
+      "google/gemini-embedding-2": "gemini-embedding-2"  # google's own section
+      "~google/gemini-hydrogen-latest": "google/gemini-4-hydrogen"  # what it points at today
+  gemini:
+    source: md
+    provider: google
+    match:
+      "gemini-decision-2": "google/gemini-decision-2"    # the prefixed row, verified live
+```
+
+Rules: the target is looked up in the provider's **own** section first (its own
+row beats a reseller's copy of the same key), then anywhere in the source; the
+copied row keeps its cost/limits/modalities and is emitted under the map key,
+with the normal latency lookup. An exact row for the name wins over a match. A
+match whose target has no row is a skip naming both, never a guess; an unmatched
+declared model is still an ordinary coverage miss (or `manual:`).
 
 `key_prefix` and `namespace` may both be set; `key_prefix` is applied first. This is the common case for a
 self-hosted or omniroute-style proxy that fronts another vendor's API under a
@@ -439,8 +489,8 @@ go run ./cmd/catalog-convert -mapping mapping.yaml -config arbiter.yaml \
 ```
 
 ```
-claude: 3/3 matched
-openrouter: 2/8 matched (6 manual: @preset/comp, @preset/deepseek-flash, ...)
+claude: 3/3 matched [from litellm-prices.json]
+openrouter: 2/8 matched [from md] (6 manual: @preset/comp, @preset/deepseek-flash, ...)
 total: 19 declared, 5 matched, 14 manual, 0 unexpected
 ```
 

@@ -103,12 +103,16 @@ func run(args []string, stdout, stderr io.Writer) error {
 		if s.Path == "" {
 			return fmt.Errorf("mapping has a sources: entry with no path")
 		}
+		key := s.key()
+		if _, dup := kinds[key]; dup {
+			return fmt.Errorf("mapping names two sources %q (each sources: entry needs a distinct name: or path)", key)
+		}
 		// An empty kind is sniffed from the file's content — see sniffKind.
 		var kind sourceKind
 		if s.Kind != "" {
 			k, ok := knownKinds[s.Kind]
 			if !ok {
-				return fmt.Errorf("source %s: unknown kind %q (want one of %s)", s.Path, s.Kind, kindList())
+				return fmt.Errorf("source %s: unknown kind %q (want one of %s)", key, s.Kind, kindList())
 			}
 			kind = k
 		}
@@ -128,12 +132,12 @@ func run(args []string, stdout, stderr io.Writer) error {
 		if err != nil {
 			return err
 		}
-		kinds[s.Path] = kindUsed
+		kinds[key] = kindUsed
 		for _, b := range bad {
 			malformed = append(malformed, fmt.Sprintf("%s: %s", sourceLabel(s.Path), b))
 		}
-		sources[s.Path] = rows
-		sourceOrder = append(sourceOrder, s.Path)
+		sources[key] = rows
+		sourceOrder = append(sourceOrder, key)
 	}
 
 	if len(sourceOrder) == 0 {
@@ -166,29 +170,19 @@ func run(args []string, stdout, stderr io.Writer) error {
 		_, _ = fmt.Fprintln(stderr, "skipped "+s)
 	}
 
-	rows, skips := buildCatalog(sources, sourceOrder, kinds, m, providerNames)
+	rows, skips, bindings := buildCatalog(sources, sourceOrder, kinds, m, providerNames)
+	for _, b := range bindings {
+		_, _ = fmt.Fprintln(stderr, "source "+b.String())
+	}
 	for _, s := range skips {
 		_, _ = fmt.Fprintln(stderr, "skipped "+s)
 	}
 
-	// Forwarding names (alias_prefix) work from the declared models, so they
-	// need -config. Read the declared models once here; coverage below reuses
-	// them.
+	// Read the declared models once here; coverage below is what uses them.
 	var declared map[string][]string
 	if *configPath != "" {
 		if declared, err = declaredModels(*configPath); err != nil {
 			return err
-		}
-		aliased, notes := applyAliasPrefix(rows, declared, m, providerNames)
-		rows = append(rows, aliased...)
-		for _, n := range notes {
-			_, _ = fmt.Fprintln(stderr, "alias "+n)
-		}
-	} else {
-		for _, p := range providerNames {
-			if m.Providers[p].AliasPrefix != "" {
-				_, _ = fmt.Fprintf(stderr, "alias_prefix on %s ignored: it needs -config to know the declared models\n", p)
-			}
 		}
 	}
 
@@ -196,9 +190,9 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return fmt.Errorf("no catalog rows produced; check the mapping and that the sources are the expected files")
 	}
 
-	sourceName := sourceLabel(sourceOrder[0])
+	sourceName := sourceOrder[0]
 	if len(sourceOrder) > 1 {
-		sourceName = fmt.Sprintf("%s (+%d more)", sourceLabel(sourceOrder[0]), len(sourceOrder)-1)
+		sourceName = fmt.Sprintf("%s (+%d more)", sourceName, len(sourceOrder)-1)
 	}
 
 	var buf bytes.Buffer
@@ -241,6 +235,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 	unexpected := 0
 	if *configPath != "" {
 		rep := buildCoverage(declared, rows, m.Manual)
+		rep.addSources(bindings)
 		unexpected = rep.Totals.Unexpected
 		// A report destined for a parser goes to its own file when asked, so the
 		// skip lines and summary above cannot contaminate it. Without this, a

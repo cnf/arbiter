@@ -775,3 +775,30 @@ classifiers:
 		t.Fatalf("decisions_type = %q", cfg.Providers["openai"].DecisionsType)
 	}
 }
+
+// A catalog row marked decision must be for a model the provider lists under
+// decisions:, or load fails — the same guard the embedding and rerank modes
+// carry (#127). models.dev is what now types the decision models, so a
+// generated catalog can trip this check.
+func TestCatalogDecisionModeMustBeListedUnderDecisions(t *testing.T) {
+	ok := loadConfigOK(t, decisionsBase+`
+model_catalog:
+  - provider: "or-decisions"
+    model: "~typesafe/jev-latest"
+    mode: "decision"
+    input_cost_per_mtok: 0.021
+`)
+	if len(ok.ModelCatalog) != 1 || ok.ModelCatalog[0].Mode != ModeDecisions {
+		t.Fatalf("ModelCatalog = %+v, want the decision row loaded", ok.ModelCatalog)
+	}
+
+	err := loadConfig(t, decisionsBase+`
+model_catalog:
+  - provider: "claude"
+    model: "claude-3-haiku"
+    mode: "decision"
+`)
+	if err == nil || !strings.Contains(err.Error(), "does not list it under decisions") {
+		t.Fatalf("err = %v, want a decision-mode mismatch naming decisions", err)
+	}
+}

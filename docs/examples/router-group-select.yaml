@@ -7,11 +7,11 @@
 #   random            (default) a random member
 #   cheapest_input    lowest input_cost_per_mtok
 #   cheapest_output   lowest output_cost_per_mtok
-#   fastest           lowest latency_ms_p50
+#   fastest           lowest latency (no latency data collected yet)
 #   ordered           always the first-listed member
 #
-# The cost/latency strategies read `model_catalog` — static figures, keyed by
-# provider+model, in USD per million tokens and milliseconds. A member with
+# The cost strategies read `model_catalog` — static figures, keyed by
+# provider+model, in USD per million tokens. A member with
 # no catalog entry is "unknown cost" and ranks last rather than erroring; if
 # NO member has an entry (or no catalog is configured at all), selection
 # falls back to the first-listed member, deterministically.
@@ -68,12 +68,10 @@ model_catalog:                         # hand-managed; wins on conflict with mod
     model: "openrouter/free"
     input_cost_per_mtok: 0
     output_cost_per_mtok: 0
-    latency_ms_p50: 2500
   - provider: "claude"
     model: "claude-3-haiku-20250307"
     input_cost_per_mtok: 0.25
     output_cost_per_mtok: 1.25
-    latency_ms_p50: 900
     input_modalities: ["text", "image"]   # what the model accepts
     max_input_tokens: 200000
     metadata:                             # free-form, forwarded to /v1/models

@@ -263,7 +263,7 @@ func TestFloatTokenLimitsDoNotDropTheEntry(t *testing.T) {
 		t.Fatalf("got %d entries, want 1", len(entries))
 	}
 
-	m := mapping{Providers: map[string]providerMap{"xai": {LitellmProvider: "xai"}}}
+	m := mapping{Providers: map[string]providerMap{"xai": {Provider: "xai"}}}
 	rows, _ := testBuild(entries, m, []string{"xai"})
 	if len(rows) != 1 {
 		t.Fatalf("got %d rows, want 1 — the model must survive with its cost", len(rows))

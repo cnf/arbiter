@@ -548,15 +548,26 @@ GROUP BY session_key`
 	return s, true, nil
 }
 
-// SessionlessRequestCount counts the requests in a window that have no session
-// key at all. It is what keeps those requests visible in the sessions index
-// rather than silently absent from it.
+// SessionlessRequestCount counts the chat requests in a window that have no
+// session key at all. It is what keeps those requests visible in the sessions
+// index rather than silently absent from it.
+//
+// One-shot calls (embeddings, rerank — #127) are left out: they never carry a
+// session key by design, so counting them here only reads as conversations
+// that failed to pin. The Endpoints page shows them. They stay in every other
+// total (Overview, Models): Arbiter routed them, and they cost and fail like
+// any other call.
 func (r *Reader) SessionlessRequestCount(ctx context.Context, w Window) (int64, error) {
-	const q = `SELECT COUNT(*) FROM requests
-WHERE arrival_ts >= ? AND (session_key IS NULL OR session_key = '') AND kind = 'client'`
+	kinds, kindArgs := oneShotKindsSQL()
+	// request_kind is NULL on chat rows, and NULL IN (...) is NULL, so the
+	// NOT has to be guarded or every chat row would drop out too.
+	q := `SELECT COUNT(*) FROM requests
+WHERE arrival_ts >= ? AND (session_key IS NULL OR session_key = '') AND kind = 'client'
+  AND (request_kind IS NULL OR NOT ` + kinds + `)`
+	args := append([]interface{}{w.Since}, kindArgs...)
 
 	var n int64
-	if err := r.db.QueryRowContext(ctx, q, w.Since).Scan(&n); err != nil {
+	if err := r.db.QueryRowContext(ctx, q, args...).Scan(&n); err != nil {
 		return 0, fmt.Errorf("sessionless request count: %w", err)
 	}
 	return n, nil

@@ -166,7 +166,10 @@ input tokens only, and a cost from the catalog's `input_cost_per_mtok`.
 `/v1/models` lists embedding models with `"mode": "embedding"` (chat models
 carry no `mode`), and the Models page tags them `embedding`.
 
-These calls have no session, so they appear in no session lane. The admin
+These calls have no session, so they appear in no session lane, and they are
+not counted in the Sessions and Discovery pages' "sessionless" figure (that
+number is for chat requests that failed to pin a session). They do count in
+every total: Overview, Models, cost and error rate. The admin
 UI's **Endpoints** page (`/admin/ui/endpoints`) shows them instead. It opens
 with one line per client endpoint, chat ones included (calls, errors,
 fallbacks, tokens, cost, p50/p95, last seen), so which endpoints are in use

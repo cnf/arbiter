@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 	"time"
+
+	"github.com/cnf/arbiter/pkg/types"
 )
 
 // The sessions index groups conversations and must exclude the requests that
@@ -29,6 +31,11 @@ func TestSessionsGroupsAndExcludesKeyless(t *testing.T) {
 		withKey(base.Add(2*time.Minute), "s2", "alpha", "m1", 200),
 		keyless(base.Add(3*time.Minute)),
 		keyless(base.Add(4*time.Minute)),
+		// One-shot calls are keyless by design: not counted as sessionless
+		// (#127). A title call (request_kind set, not one-shot) still is.
+		withKind(keyless(base.Add(5*time.Minute)), types.RequestKindEmbedding),
+		withKind(keyless(base.Add(6*time.Minute)), types.RequestKindRerank),
+		withKind(keyless(base.Add(7*time.Minute)), "title"),
 	)
 
 	w := Window{Since: base.Add(-time.Hour)}
@@ -76,9 +83,15 @@ func TestSessionsGroupsAndExcludesKeyless(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SessionlessRequestCount: %v", err)
 	}
-	if n != 2 {
-		t.Errorf("sessionless count = %d, want 2", n)
+	if n != 3 {
+		t.Errorf("sessionless count = %d, want 3 (two chat rows and the title call; embeddings and rerank excluded)", n)
 	}
+}
+
+// withKind stamps a request kind on an event.
+func withKind(ev Event, kind string) Event {
+	ev.RequestKind = kind
+	return ev
 }
 
 // A windowed session reads short: the aggregate counts only turns inside the

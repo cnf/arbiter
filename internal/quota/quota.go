@@ -93,6 +93,11 @@ const (
 // source's memory only, so a short interval costs nothing upstream.
 const DefaultPollEvery = time.Minute
 
+// StaleAfter is the age beyond which an observed reading is no longer
+// trusted: the Overview flags such a snapshot stale, and routing treats it as
+// unknown (#90).
+const StaleAfter = time.Hour
+
 // Tracker polls the configured sources and keeps their latest snapshots.
 // Created once per process; Configure is called again on every reload.
 type Tracker struct {
@@ -176,6 +181,35 @@ func (t *Tracker) Gen() uint64 {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.gen
+}
+
+// WindowUtilization reports how much of the named window is used (0..1) for
+// provider, as the fullest credential's reading: when several credentials sit
+// behind one provider, the most-used window is the binding one (#90).
+//
+// ok=false means unknown, which routing treats as "cannot show the window is
+// fine": no credential reports a reading for the window, the reading is older
+// than StaleAfter, or the window has reset since it was observed. Metered
+// credit (OpenRouter) is not a subscription window and is ignored.
+func (t *Tracker) WindowUtilization(provider, window string) (float64, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	now := time.Now()
+	worst, found := 0.0, false
+	for _, s := range t.snapshots[provider] {
+		if s.Metered || s.ObservedAt.IsZero() || now.Sub(s.ObservedAt) > StaleAfter {
+			continue
+		}
+		for _, w := range s.Windows {
+			if w.Name != window || w.Expired(now) {
+				continue
+			}
+			if !found || w.Utilization > worst {
+				worst, found = w.Utilization, true
+			}
+		}
+	}
+	return worst, found
 }
 
 func (t *Tracker) run(ctx context.Context, s Source) {

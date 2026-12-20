@@ -31,7 +31,7 @@ func newTestRouterAt(t *testing.T, configPath, forwardAuthHeader, basePath strin
 	if err != nil {
 		t.Fatalf("load config: %v", err)
 	}
-	p, err := buildPipeline(cfg, logger, store.NoopWriter{}, nil, nil)
+	p, err := buildPipeline(cfg, logger, store.NoopWriter{}, nil, nil, nil)
 	if err != nil {
 		t.Fatalf("build pipeline: %v", err)
 	}

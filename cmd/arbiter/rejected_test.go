@@ -28,7 +28,7 @@ func TestReloadReportsRejectedConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := buildPipeline(cfg, logger, store.NoopWriter{}, nil, nil)
+	p, err := buildPipeline(cfg, logger, store.NoopWriter{}, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestRejectedConfigShowsIndentHint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := buildPipeline(cfg, logger, store.NoopWriter{}, nil, nil)
+	p, err := buildPipeline(cfg, logger, store.NoopWriter{}, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

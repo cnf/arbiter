@@ -38,6 +38,15 @@ func newQuotaTracker(logger logging.Logger, sampler store.QuotaSampler) *quota.T
 	return t
 }
 
+// quotaSampler returns the writer as a QuotaSampler when it is one: a store
+// configured means samples are kept, the no-op writer means none are.
+func quotaSampler(w store.Writer) store.QuotaSampler {
+	if qs, ok := w.(store.QuotaSampler); ok {
+		return qs
+	}
+	return nil
+}
+
 // quotaSamples turns a poll's snapshots into store rows, one per subscription
 // window. Metered credit (OpenRouter) is skipped on purpose: it is read live
 // each poll and its ObservedAt is the poll time, so every poll would look like

@@ -77,7 +77,7 @@ func TestWatchConfigReloads(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load initial config: %v", err)
 	}
-	p, err := buildPipeline(cfg, logger, store.NoopWriter{}, nil, nil)
+	p, err := buildPipeline(cfg, logger, store.NoopWriter{}, nil, nil, nil)
 	if err != nil {
 		t.Fatalf("build initial pipeline: %v", err)
 	}
@@ -117,7 +117,7 @@ func TestWatchConfigRejectsInvalidReload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := buildPipeline(cfg, logger, store.NoopWriter{}, nil, nil)
+	p, err := buildPipeline(cfg, logger, store.NoopWriter{}, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

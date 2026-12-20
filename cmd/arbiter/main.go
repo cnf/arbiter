@@ -91,7 +91,15 @@ func main() {
 	// Created once and shared across reloads, so a provider's 429 backoff is not
 	// thrown away every time the config file is saved.
 	cooldowns := pipeline.NewCooldownStore()
-	p, err := buildPipeline(cfg, logger, writer, cooldowns, reader)
+	// Quota windows (#90): polled from each provider's quota source (only
+	// ever a local proxy's memory, never the upstream itself). With a store
+	// configured, each poll's windows are recorded as samples (#133). Built
+	// before the pipeline because a policy rule's `quota_used_below` guard
+	// reads the same tracker (phase 3).
+	quotas := newQuotaTracker(logger, quotaSampler(writer))
+	configureQuota(quotas, cfg)
+	defer quotas.Stop()
+	p, err := buildPipeline(cfg, logger, writer, cooldowns, reader, quotas)
 	if err != nil {
 		slog.Error("failed to build pipeline", "error", err)
 		os.Exit(1)
@@ -118,16 +126,6 @@ func main() {
 	// The config page's dry-run form (#106) builds its own isolated pipeline
 	// from whatever config is live when it runs; see dryRun.
 	adminUI.SetTracer(dryRun)
-	// Quota windows (#90): polled from each provider's quota source (only
-	// ever a local proxy's memory, never the upstream itself). With a store
-	// configured, each poll's windows are recorded as samples (#133).
-	var sampler store.QuotaSampler
-	if qs, ok := writer.(store.QuotaSampler); ok {
-		sampler = qs
-	}
-	quotas := newQuotaTracker(logger, sampler)
-	configureQuota(quotas, cfg)
-	defer quotas.Stop()
 	adminUI.SetQuota(quotas)
 	// 429 cooldowns, shown on the Models page (#134). The store outlives
 	// reloads, so the page reflects the same backoff the pipeline honours.

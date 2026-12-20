@@ -37,7 +37,7 @@ func TestPolicyRouterFirstMatchWins(t *testing.T) {
 		{When: PolicyCondition{Domain: "code_generation"}, Provider: "claude"},
 		{When: PolicyCondition{}, Provider: "gpt4"}, // wildcard catch-all
 	}
-	pr := NewPolicyRouter("test", rules, testProviders(), nil, nil)
+	pr := NewPolicyRouter("test", rules, testProviders(), nil, nil, nil)
 
 	route, err := pr.Route(context.Background(), &types.NormalizedRequest{}, types.Signals{Domain: "code_generation"})
 	if err != nil {
@@ -56,7 +56,7 @@ func TestPolicyRouterWildcardFallsThrough(t *testing.T) {
 		{When: PolicyCondition{Domain: "code_generation"}, Provider: "claude"},
 		{When: PolicyCondition{}, Provider: "gpt4"},
 	}
-	pr := NewPolicyRouter("test", rules, testProviders(), nil, nil)
+	pr := NewPolicyRouter("test", rules, testProviders(), nil, nil, nil)
 
 	route, err := pr.Route(context.Background(), &types.NormalizedRequest{}, types.Signals{Domain: "chat"})
 	if err != nil {
@@ -71,7 +71,7 @@ func TestPolicyRouterNoMatchErrors(t *testing.T) {
 	rules := []PolicyRule{
 		{When: PolicyCondition{Domain: "code_generation"}, Provider: "claude"},
 	}
-	pr := NewPolicyRouter("test", rules, testProviders(), nil, nil)
+	pr := NewPolicyRouter("test", rules, testProviders(), nil, nil, nil)
 
 	_, err := pr.Route(context.Background(), &types.NormalizedRequest{}, types.Signals{Domain: "chat"})
 	if err == nil {
@@ -83,7 +83,7 @@ func TestPolicyRouterUnconfiguredProviderErrors(t *testing.T) {
 	rules := []PolicyRule{
 		{When: PolicyCondition{}, Provider: "nonexistent"},
 	}
-	pr := NewPolicyRouter("test", rules, testProviders(), nil, nil)
+	pr := NewPolicyRouter("test", rules, testProviders(), nil, nil, nil)
 
 	_, err := pr.Route(context.Background(), &types.NormalizedRequest{}, types.Signals{})
 	if err == nil {
@@ -95,7 +95,7 @@ func TestPolicyRouterCapabilitiesRequireAll(t *testing.T) {
 	rules := []PolicyRule{
 		{When: PolicyCondition{Capabilities: []string{"vision", "tool_use"}}, Provider: "gpt4"},
 	}
-	pr := NewPolicyRouter("test", rules, testProviders(), nil, nil)
+	pr := NewPolicyRouter("test", rules, testProviders(), nil, nil, nil)
 
 	// only one of two required capabilities present -> no match
 	_, err := pr.Route(context.Background(), &types.NormalizedRequest{}, types.Signals{RequiredCapabilities: []string{"vision"}})
@@ -117,7 +117,7 @@ func TestPolicyRouterTagsRequireAll(t *testing.T) {
 	rules := []PolicyRule{
 		{When: PolicyCondition{Tags: []string{"python", "french"}}, Provider: "gpt4"},
 	}
-	pr := NewPolicyRouter("test", rules, testProviders(), nil, nil)
+	pr := NewPolicyRouter("test", rules, testProviders(), nil, nil, nil)
 
 	// only one of two required tags present -> no match
 	_, err := pr.Route(context.Background(), &types.NormalizedRequest{}, types.Signals{Tags: []string{"python"}})
@@ -143,7 +143,7 @@ func TestPolicyRouterTagsDoNotMatchCapabilities(t *testing.T) {
 		{When: PolicyCondition{Tags: []string{"vision"}}, Provider: "gpt4"},
 		{When: PolicyCondition{}, Provider: "claude"},
 	}
-	pr := NewPolicyRouter("test", rules, testProviders(), nil, nil)
+	pr := NewPolicyRouter("test", rules, testProviders(), nil, nil, nil)
 
 	// capabilities hold "vision" but tags are empty -> the tag rule must not
 	// match, so the catch-all serves.
@@ -160,7 +160,7 @@ func TestPolicyRouterModelOverride(t *testing.T) {
 	rules := []PolicyRule{
 		{When: PolicyCondition{}, Provider: "claude", Model: "claude-3-haiku-20250307"},
 	}
-	pr := NewPolicyRouter("test", rules, testProviders(), nil, nil)
+	pr := NewPolicyRouter("test", rules, testProviders(), nil, nil, nil)
 
 	route, err := pr.Route(context.Background(), &types.NormalizedRequest{Model: "claude-3-opus-20250219"}, types.Signals{})
 	if err != nil {
@@ -177,7 +177,7 @@ func TestPolicyRouterDifficultyMatches(t *testing.T) {
 		{When: PolicyCondition{Domain: "code_generation", Difficulty: "hard"}, Provider: "claude"},
 		{When: PolicyCondition{}, Provider: "gpt4"},
 	}
-	pr := NewPolicyRouter("test", rules, testProviders(), nil, nil)
+	pr := NewPolicyRouter("test", rules, testProviders(), nil, nil, nil)
 
 	route, err := pr.Route(context.Background(), &types.NormalizedRequest{}, types.Signals{Domain: "code_generation", Difficulty: "hard"})
 	if err != nil {
@@ -193,7 +193,7 @@ func TestPolicyRouterDifficultyWildcardFallsThrough(t *testing.T) {
 		{When: PolicyCondition{Domain: "code_generation", Difficulty: "hard"}, Provider: "claude"},
 		{When: PolicyCondition{}, Provider: "gpt4"},
 	}
-	pr := NewPolicyRouter("test", rules, testProviders(), nil, nil)
+	pr := NewPolicyRouter("test", rules, testProviders(), nil, nil, nil)
 
 	// same domain, different difficulty -> falls through to the wildcard
 	route, err := pr.Route(context.Background(), &types.NormalizedRequest{}, types.Signals{Domain: "code_generation", Difficulty: "easy"})
@@ -213,7 +213,7 @@ func TestPolicyRouterTargetResolvesPinnedAlias(t *testing.T) {
 	rules := []PolicyRule{
 		{When: PolicyCondition{}, Target: "cheap-claude"},
 	}
-	pr := NewPolicyRouter("test", rules, testProviders(), resolver, nil)
+	pr := NewPolicyRouter("test", rules, testProviders(), resolver, nil, nil)
 
 	route, err := pr.Route(context.Background(), &types.NormalizedRequest{}, types.Signals{})
 	if err != nil {
@@ -240,7 +240,7 @@ func TestPolicyRouterTargetResolvesGroupWithFallbacks(t *testing.T) {
 	rules := []PolicyRule{
 		{When: PolicyCondition{}, Target: "free-search"},
 	}
-	pr := NewPolicyRouter("test", rules, testProviders(), resolver, nil)
+	pr := NewPolicyRouter("test", rules, testProviders(), resolver, nil, nil)
 
 	route, err := pr.Route(context.Background(), &types.NormalizedRequest{}, types.Signals{})
 	if err != nil {
@@ -258,7 +258,7 @@ func TestPolicyRouterTargetWithoutResolverErrors(t *testing.T) {
 	rules := []PolicyRule{
 		{When: PolicyCondition{}, Target: "cheap-claude"},
 	}
-	pr := NewPolicyRouter("test", rules, testProviders(), nil, nil)
+	pr := NewPolicyRouter("test", rules, testProviders(), nil, nil, nil)
 
 	_, err := pr.Route(context.Background(), &types.NormalizedRequest{}, types.Signals{})
 	if err == nil {
@@ -269,7 +269,7 @@ func TestPolicyRouterTargetWithoutResolverErrors(t *testing.T) {
 func TestPolicyRouterChainedWithSimpleFallback(t *testing.T) {
 	policy := NewPolicyRouter("policy", []PolicyRule{
 		{When: PolicyCondition{Domain: "code_generation"}, Provider: "claude"},
-	}, testProviders(), nil, nil)
+	}, testProviders(), nil, nil, nil)
 	simple := NewSimpleRouter("fallback", "gpt4", "", testProviders())
 	chained := NewChainedRouter("chained", []Router{policy, simple})
 
@@ -290,7 +290,7 @@ func TestPolicyRouterStopReturnsStopError(t *testing.T) {
 		{When: PolicyCondition{Domain: "unmatched"}, Stop: &StopTarget{StatusCode: 406, Message: "not like that"}},
 		{When: PolicyCondition{}, Provider: "gpt4"},
 	}
-	pr := NewPolicyRouter("test", rules, testProviders(), nil, nil)
+	pr := NewPolicyRouter("test", rules, testProviders(), nil, nil, nil)
 
 	_, err := pr.Route(context.Background(), &types.NormalizedRequest{}, types.Signals{Domain: "unmatched"})
 	var stopErr *arbitererrors.StopError
@@ -310,7 +310,7 @@ func TestPolicyRouterStopInCatchAllPosition(t *testing.T) {
 		{When: PolicyCondition{Domain: "code_generation"}, Provider: "claude"},
 		{When: PolicyCondition{}, Stop: &StopTarget{StatusCode: 400, Message: "no policy for this request"}},
 	}
-	pr := NewPolicyRouter("test", rules, testProviders(), nil, nil)
+	pr := NewPolicyRouter("test", rules, testProviders(), nil, nil, nil)
 
 	_, err := pr.Route(context.Background(), &types.NormalizedRequest{}, types.Signals{Domain: "chat"})
 	var stopErr *arbitererrors.StopError
@@ -329,7 +329,7 @@ func TestPolicyRouterStopInCatchAllPosition(t *testing.T) {
 func TestChainedRouterDoesNotSwallowStop(t *testing.T) {
 	policy := NewPolicyRouter("policy", []PolicyRule{
 		{When: PolicyCondition{}, Stop: &StopTarget{StatusCode: 406, Message: "refused"}},
-	}, testProviders(), nil, nil)
+	}, testProviders(), nil, nil, nil)
 	simple := NewSimpleRouter("fallback", "gpt4", "", testProviders())
 	chained := NewChainedRouter("chained", []Router{policy, simple})
 
@@ -348,7 +348,7 @@ func TestChainedRouterDoesNotSwallowStop(t *testing.T) {
 func TestChainedRouterStillFallsThroughOnOrdinaryMiss(t *testing.T) {
 	policy := NewPolicyRouter("policy", []PolicyRule{
 		{When: PolicyCondition{Domain: "code_generation"}, Provider: "claude"},
-	}, testProviders(), nil, nil)
+	}, testProviders(), nil, nil, nil)
 	simple := NewSimpleRouter("fallback", "gpt4", "", testProviders())
 	chained := NewChainedRouter("chained", []Router{policy, simple})
 
@@ -370,7 +370,7 @@ func TestPolicyConditionMatchesRequestKind(t *testing.T) {
 		{When: PolicyCondition{RequestKind: "title"}, Provider: "gpt4"},
 		{When: PolicyCondition{}, Provider: "claude"}, // wildcard catch-all
 	}
-	pr := NewPolicyRouter("test", rules, testProviders(), nil, nil)
+	pr := NewPolicyRouter("test", rules, testProviders(), nil, nil, nil)
 
 	route, err := pr.Route(context.Background(), &types.NormalizedRequest{}, types.Signals{RequestKind: "title"})
 	if err != nil {
@@ -388,7 +388,7 @@ func TestPolicyConditionSkipsRuleOnRequestKindMismatch(t *testing.T) {
 		{When: PolicyCondition{RequestKind: "title"}, Provider: "gpt4"},
 		{When: PolicyCondition{}, Provider: "claude"},
 	}
-	pr := NewPolicyRouter("test", rules, testProviders(), nil, nil)
+	pr := NewPolicyRouter("test", rules, testProviders(), nil, nil, nil)
 
 	route, err := pr.Route(context.Background(), &types.NormalizedRequest{}, types.Signals{})
 	if err != nil {
@@ -407,7 +407,7 @@ func TestPolicyConditionMatchesClientEffort(t *testing.T) {
 		{When: PolicyCondition{Effort: "high"}, Provider: "gpt4"},
 		{When: PolicyCondition{}, Provider: "claude"}, // wildcard catch-all
 	}
-	pr := NewPolicyRouter("test", rules, testProviders(), nil, nil)
+	pr := NewPolicyRouter("test", rules, testProviders(), nil, nil, nil)
 
 	route, err := pr.Route(context.Background(), &types.NormalizedRequest{}, types.Signals{ClientEffort: "high"})
 	if err != nil {
@@ -426,7 +426,7 @@ func TestPolicyConditionSkipsRuleOnClientEffortMismatch(t *testing.T) {
 		{When: PolicyCondition{Effort: "high"}, Provider: "gpt4"},
 		{When: PolicyCondition{}, Provider: "claude"},
 	}
-	pr := NewPolicyRouter("test", rules, testProviders(), nil, nil)
+	pr := NewPolicyRouter("test", rules, testProviders(), nil, nil, nil)
 
 	route, err := pr.Route(context.Background(), &types.NormalizedRequest{}, types.Signals{ClientEffort: "low"})
 	if err != nil {

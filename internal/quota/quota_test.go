@@ -191,6 +191,50 @@ func TestTrackerRecordsSuccessfulPollsOnly(t *testing.T) {
 	}
 }
 
+// #90 phase 3: WindowUtilization is what a policy rule's quota guard reads.
+// The fullest credential is the binding one; unknown (no reading, stale, or
+// reset) is ok=false so routing does not treat it as "fine".
+func TestTrackerWindowUtilization(t *testing.T) {
+	now := time.Now()
+	fresh, stale := now.Add(-time.Minute), now.Add(-2*time.Hour)
+	tr := NewTracker(nil)
+	tr.snapshots = map[string][]Snapshot{
+		"claude": {
+			{Provider: "claude", Credential: "a", ObservedAt: fresh,
+				Windows: []Window{{Name: "5h", Utilization: 0.40, ResetAt: now.Add(time.Hour)}}},
+			// The fuller credential is the one that binds.
+			{Provider: "claude", Credential: "b", ObservedAt: fresh,
+				Windows: []Window{{Name: "5h", Utilization: 0.70, ResetAt: now.Add(time.Hour)}}},
+			// A stale reading is ignored even though it is the highest.
+			{Provider: "claude", Credential: "c", ObservedAt: stale,
+				Windows: []Window{{Name: "5h", Utilization: 0.99, ResetAt: now.Add(time.Hour)}}},
+			// A window that has already reset describes a period that is over.
+			{Provider: "claude", Credential: "d", ObservedAt: fresh,
+				Windows: []Window{{Name: "7d", Utilization: 0.95, ResetAt: now.Add(-time.Minute)}}},
+		},
+		"openrouter": {
+			// Metered credit is not a subscription window.
+			{Provider: "openrouter", Credential: "k", Metered: true, ObservedAt: fresh,
+				Windows: []Window{{Name: "5h", Utilization: 0.99}}},
+		},
+	}
+	if u, ok := tr.WindowUtilization("claude", "5h"); !ok || u != 0.70 {
+		t.Errorf("claude 5h = (%v, %v), want (0.70, true): the fullest fresh credential", u, ok)
+	}
+	if _, ok := tr.WindowUtilization("claude", "7d"); ok {
+		t.Error("a window past its reset must read as unknown")
+	}
+	if _, ok := tr.WindowUtilization("claude", "1d"); ok {
+		t.Error("a window nobody reports must read as unknown")
+	}
+	if _, ok := tr.WindowUtilization("openrouter", "5h"); ok {
+		t.Error("metered credit must not answer as a subscription window")
+	}
+	if _, ok := tr.WindowUtilization("nobody", "5h"); ok {
+		t.Error("an unknown provider must read as unknown")
+	}
+}
+
 func waitFor(t *testing.T, cond func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)

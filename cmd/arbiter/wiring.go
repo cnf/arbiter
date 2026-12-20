@@ -20,7 +20,7 @@ import (
 // translator, classifiers, router, guardrails, upstream client. This is the
 // one place that knows how config type-names map to concrete constructors —
 // adding a new classifier/router/guardrail type means adding a case here.
-func buildPipeline(cfg *config.Config, logger logging.Logger, writer store.Writer, cooldowns *pipeline.CooldownStore, reader *store.Reader) (*pipeline.Pipeline, error) {
+func buildPipeline(cfg *config.Config, logger logging.Logger, writer store.Writer, cooldowns *pipeline.CooldownStore, reader *store.Reader, quotaLookup router.QuotaLookup) (*pipeline.Pipeline, error) {
 	providers := make(map[string]types.ProviderConfig, len(cfg.Providers))
 	for name, pc := range cfg.Providers {
 		timeout := 60 * time.Second
@@ -84,7 +84,7 @@ func buildPipeline(cfg *config.Config, logger logging.Logger, writer store.Write
 
 	routers := make([]router.Router, 0, len(cfg.Routers))
 	for _, rc := range cfg.Routers {
-		r, err := buildRouter(rc, providers, resolver, costLookup)
+		r, err := buildRouter(rc, providers, resolver, costLookup, quotaLookup)
 		if err != nil {
 			return nil, fmt.Errorf("router %q: %w", rc.Name, err)
 		}

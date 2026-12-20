@@ -145,8 +145,9 @@ no earlier rule covers.
 
 A complete, loadable policy-router config — the full `when` vocabulary
 (`domain`, `difficulty`, `tags`, `capabilities`, `requires_input_modalities`,
-`request_kind`, `effort`), an alias target, a literal provider/model target, a
-`stop` refusal, and a `simple` router chained as the default — is in
+`quota_used_below`, `request_kind`, `effort`), an alias target, a literal
+provider/model target, a `stop` refusal, and a `simple` router chained as the
+default — is in
 **[docs/examples/router-policy-rules.yaml](examples/router-policy-rules.yaml)**.
 
 Aliases are client-facing and appear in `/models` alongside provider models
@@ -625,6 +626,41 @@ rules:
   - when: {}                     # catch-all
     provider: "text-model"
 ```
+
+## Routing on quota windows
+
+A rule may demand that its **target provider's** subscription quota windows
+sit below given used fractions — for a Claude subscription behind CLIProxyAPI,
+say, where the 5-hour window is the real limit:
+
+```yaml
+rules:
+  - when: { quota_used_below: { "5h": 0.9 } }
+    provider: "claude"          # used only while claude's 5h window is under 90%
+  - when: {}                    # catch-all
+    provider: "openrouter"      # metered, no window
+```
+
+Window names are Anthropic's own: `5h`, `7d`. The numbers are **used**
+fractions (0.9 = 90% used), so the threshold reads as "stop sending traffic
+here once the window reaches this".
+
+- A rule whose target is at or over any threshold is **skipped**, and matching
+  continues to the next rule — the same target-guard mechanism
+  `requires_input_modalities` uses (see "Routing on what a model can do").
+- **Unknown counts as over.** A window with no reading yet, a reading older than
+  an hour, or a window whose reset time has passed does NOT let the guarded rule
+  apply. Routing will not send traffic to a provider whose quota is simply not
+  known.
+- The guard reads the same tracker the Overview's quota card reads, so a
+  provider needs a `quota:` block (see "Quota windows" in
+  [observability.md](observability.md)) to satisfy a rule. Without a quota
+  source, a guarded rule never applies.
+- **A session-affinity pin is not touched by the guard** (a pinned conversation
+  stays on its provider, to keep its warm prompt cache). The guard only affects
+  the rule-matching path.
+- A threshold must be above 0 and at most 1; anything else fails the load,
+  naming the window, rather than silently dropping the condition.
 
 ## Workload
 

@@ -344,7 +344,6 @@ model_catalog:
     model: "claude-3-haiku"
     input_cost_per_mtok: 0.25
     output_cost_per_mtok: 1.25
-    latency_ms_p50: 900
 `)
 	if err != nil {
 		t.Fatalf("Load: want catalog to load, got %v", err)
@@ -415,12 +414,10 @@ model_catalog:
     model: "claude-3-haiku"
     input_cost_per_mtok: 0.25
     output_cost_per_mtok: 1.25
-    latency_ms_p50: 900
   - provider: "claude"
     model: "claude-3-opus"
     input_cost_per_mtok: 15
     output_cost_per_mtok: 75
-    latency_ms_p50: 4000
 `)
 	if err != nil {
 		t.Fatalf("Load: want merge to succeed, got %v", err)
@@ -445,7 +442,6 @@ model_catalog:
     model: "claude-3-haiku"
     input_cost_per_mtok: 0.25
     output_cost_per_mtok: 1.25
-    latency_ms_p50: 900
   - provider: "claude"
     model: "claude-3-opus"
     input_cost_per_mtok: 15
@@ -462,12 +458,12 @@ model_catalog:
 		if e.Model != "claude-3-haiku" {
 			continue
 		}
-		// The inline row has no output cost or latency; those must be zero,
-		// NOT inherited from the file's row for the same model.
+		// The inline row has no output cost; it must be zero, NOT inherited
+		// from the file's row for the same model.
 		if e.InputCostPerMTok != 0.30 {
 			t.Errorf("haiku input cost = %v, want the inline 0.30", e.InputCostPerMTok)
 		}
-		if e.OutputCostPerMTok != 0 || e.LatencyMsP50 != 0 {
+		if e.OutputCostPerMTok != 0 {
 			t.Errorf("haiku = %+v, want file fields cleared: inline row replaces the whole row", e)
 		}
 		return

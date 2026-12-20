@@ -1,6 +1,6 @@
 // The Models page: every model declared under a provider, with what the
-// catalog says about it (context window, prices, the configured p50) beside
-// what the event store recorded for it over a window.
+// catalog says about it (context window, prices) beside what the event store
+// recorded for it over a window.
 //
 // It is keyed on the config, not on the store: a declared model that has
 // served nothing still gets its row, which is the point of the page — "what
@@ -69,14 +69,6 @@ type modelsRow struct {
 	Rerank bool
 	// Decision marks a model listed under the provider's decisions (#127).
 	Decision bool
-}
-
-// P50 is the catalog's configured latency_ms_p50, "—" when unset.
-func (r modelsRow) P50() string {
-	if r.Catalog == nil || r.Catalog.LatencyMsP50 <= 0 {
-		return "—"
-	}
-	return fmtDur(int64(r.Catalog.LatencyMsP50))
 }
 
 // Inputs lists the catalog's input modalities; "—" when unstated, which

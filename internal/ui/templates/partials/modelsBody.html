@@ -3,9 +3,7 @@
 
 One card per provider, one row per declared model in config order. Catalog
 columns read "—" when the model has no model_catalog row (or the row leaves
-the field unset): unknown, never zero. "p50 (cfg)" is the catalog's
-hand-entered latency_ms_p50, which the `fastest` group select ranks on — it is
-not measured, and sits apart from the recorded columns for that reason. */}}
+the field unset): unknown, never zero. */}}
 {{define "models-body"}}
 <div id="models-body" class="models-body">
   <form class="toolbar" method="get" action="{{base}}/admin/ui/models">
@@ -41,7 +39,6 @@ not measured, and sits apart from the recorded columns for that reason. */}}
           <th class="grp-cat num" title="max_output_tokens">max out</th>
           <th class="grp-cat num" title="input / output, $ per 1M tokens">$ in / out</th>
           <th class="grp-cat num" title="cache read / write, $ per 1M tokens">$ cache r / w</th>
-          <th class="grp-cat num" title="latency_ms_p50 from the catalog: hand-entered, used by group select: fastest">p50 (cfg)</th>
           <th class="grp-cat" title="input_modalities">inputs</th>
           <th class="grp-use num">req</th>
           <th class="grp-use num" title="status ≥ 400">err</th>
@@ -65,7 +62,6 @@ not measured, and sits apart from the recorded columns for that reason. */}}
           <td class="num">—</td><td class="num">—</td><td class="num">—</td>
           {{end}}
           <td class="num">{{.CachePrices}}</td>
-          <td class="num">{{.P50}}</td>
           <td>{{.Inputs}}</td>
           {{$row := .}}
           {{with .Usage}}

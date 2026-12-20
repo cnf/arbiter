@@ -457,7 +457,6 @@ func modelCostEntries(entries []config.ModelCatalogEntry) []types.ModelCost {
 			InputCostPerMTok:      e.InputCostPerMTok,
 			OutputCostPerMTok:     e.OutputCostPerMTok,
 			CostPerQuery:          e.CostPerQuery,
-			LatencyMsP50:          e.LatencyMsP50,
 			CacheReadCostPerMTok:  e.CacheReadCostPerMTok,
 			CacheWriteCostPerMTok: e.CacheWriteCostPerMTok,
 			InputModalities:       e.InputModalities,

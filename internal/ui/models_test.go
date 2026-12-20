@@ -31,8 +31,8 @@ func modelsTestConfig() *config.Config {
 		Aliases: map[string]config.AliasConfig{"fast-alias": {}},
 		ModelCatalog: []config.ModelCatalogEntry{
 			{Provider: "claude", Model: "claude-sonnet-5", InputCostPerMTok: 3, OutputCostPerMTok: 15,
-				CacheReadCostPerMTok: 0.3, LatencyMsP50: 1200,
-				MaxInputTokens: intPtr(200000), MaxOutputTokens: intPtr(64000),
+				CacheReadCostPerMTok: 0.3,
+				MaxInputTokens:       intPtr(200000), MaxOutputTokens: intPtr(64000),
 				InputModalities: []string{"text", "image"}},
 		},
 	}
@@ -74,7 +74,7 @@ func TestModelsPageListsDeclaredModels(t *testing.T) {
 	body := rec.Body.String()
 
 	sonnet := rowFor(t, body, "claude-sonnet-5")
-	for _, want := range []string{"200k", "64k", "$3 / $15", "$0.3 / —", "1.2s", "text, image", "2.0s", "¤0.25"} {
+	for _, want := range []string{"200k", "64k", "$3 / $15", "$0.3 / —", "text, image", "2.0s", "¤0.25"} {
 		if !strings.Contains(sonnet, want) {
 			t.Errorf("sonnet row missing %q:\n%s", want, sonnet)
 		}

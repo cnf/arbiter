@@ -140,9 +140,6 @@ type ModelCatalogEntry struct {
 	//
 	// #127. Omitted means 0.
 	CostPerQuery float64 `yaml:"cost_per_query,omitempty"`
-	// Typical (median) latency in milliseconds; used by group select:
-	// fastest.
-	LatencyMsP50 int `yaml:"latency_ms_p50,omitempty"`
 
 	// What kind of model this is: chat, embedding, rerank or decision.
 	// Omitted means chat. A row marked embedding, rerank or decision must be

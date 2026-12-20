@@ -721,13 +721,6 @@
           }
         },
         {
-          "name": "latency_ms_p50",
-          "doc": "Typical (median) latency in milliseconds; used by group select: fastest.",
-          "value": {
-            "kind": "int"
-          }
-        },
-        {
           "name": "mode",
           "doc": "What kind of model this is: chat, embedding, rerank or decision. Omitted means chat. A row marked embedding, rerank or decision must be for a model listed under the provider's embeddings, rerank or decisions list, or load fails.",
           "value": {

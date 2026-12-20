@@ -104,12 +104,10 @@ model_catalog:                         # feeds the cost/latency select strategie
     model: "openrouter/free"
     input_cost_per_mtok: 0
     output_cost_per_mtok: 0
-    latency_ms_p50: 2500
   - provider: "claude"
     model: "claude-3-haiku-20250307"
     input_cost_per_mtok: 0.25
     output_cost_per_mtok: 1.25
-    latency_ms_p50: 900
     input_modalities: ["text", "image"]   # what the model accepts
     max_input_tokens: 200000
     metadata:                             # free-form, forwarded to /models

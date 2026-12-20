@@ -249,15 +249,17 @@ A `group` alias's `select:` decides which member becomes the primary:
 | `random` (default) | a random member |
 | `cheapest_input` | lowest `input_cost_per_mtok` |
 | `cheapest_output` | lowest `output_cost_per_mtok` |
-| `fastest` | lowest `latency_ms_p50` |
+| `fastest` | lowest latency (no latency data is collected yet: with none, the first member that has a catalog row wins) |
 | `ordered` | always the first-listed member |
 
 A complete, loadable config (three members, `model_catalog` with cost and
 capability fields) is in
 **[docs/examples/router-group-select.yaml](examples/router-group-select.yaml)**.
 
-The cost/latency strategies read the `model_catalog` block — static figures,
-keyed by provider+model, in USD per million tokens and milliseconds. Members
+The cost strategies read the `model_catalog` block — static figures, keyed by
+provider+model, in USD per million tokens. (The catalog carries no latency:
+`latency_ms_p50` was dropped as it was hand-entered and almost never present, so
+`fastest` has nothing to rank on until measured latencies feed it.) Members
 with no catalog entry are treated as *unknown cost* and rank last rather than
 erroring; if no member has an entry (or no catalog is configured), selection
 falls back to the first-listed member, deterministically, so a missing row is

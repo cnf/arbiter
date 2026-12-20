@@ -322,33 +322,6 @@ func TestBuildCatalogReportsKeyPrefixMismatch(t *testing.T) {
 	}
 }
 
-func TestBuildCatalogLatencyResolution(t *testing.T) {
-	entries := parseSample(t)
-	m := mapping{
-		Providers: map[string]providerMap{
-			"claude": {Provider: "anthropic", LatencyMsP50: 900},
-		},
-		LatencyMsP50: map[string]int{
-			"claude/claude-3-opus-20250219": 4500, // per-model override
-		},
-	}
-
-	rows, skips := testBuild(entries, m, []string{"claude"})
-	if len(skips) != 0 {
-		t.Fatalf("unexpected skips: %v", skips)
-	}
-	byKey := map[string]int{}
-	for _, r := range rows {
-		byKey[r.Provider+"/"+r.Model] = r.LatencyMsP50
-	}
-	if byKey["claude/claude-3-haiku-20250307"] != 900 {
-		t.Errorf("haiku latency = %d, want provider default 900", byKey["claude/claude-3-haiku-20250307"])
-	}
-	if byKey["claude/claude-3-opus-20250219"] != 4500 {
-		t.Errorf("opus latency = %d, want per-model override 4500", byKey["claude/claude-3-opus-20250219"])
-	}
-}
-
 // TestOutputRoundTripsThroughConfig validates the real contract: what the
 // converter writes must parse as an Arbiter model_catalog file and survive as
 // the same numbers.
@@ -356,7 +329,7 @@ func TestOutputRoundTripsThroughConfig(t *testing.T) {
 	entries := parseSample(t)
 	m := mapping{
 		Providers: map[string]providerMap{
-			"claude": {Provider: "anthropic", LatencyMsP50: 900},
+			"claude": {Provider: "anthropic"},
 		},
 	}
 	rows, skips := testBuild(entries, m, []string{"claude"})
@@ -429,12 +402,9 @@ func TestRunEndToEnd(t *testing.T) {
 providers:
   claude:
     provider: anthropic
-    latency_ms_p50: 900
   litellm:
     provider: openrouter
     key_prefix: "openrouter/"
-latency_ms_p50:
-  claude/claude-3-haiku-20250307: 750
 `), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -476,8 +446,8 @@ latency_ms_p50:
 	}
 	for _, r := range round.ModelCatalog {
 		if r.Provider == "claude" && r.Model == "claude-3-haiku-20250307" {
-			if r.InputCostPerMTok != 0.25 || r.LatencyMsP50 != 750 {
-				t.Errorf("haiku row wrong: %+v (want input 0.25, latency 750 from per-model override)", r)
+			if r.InputCostPerMTok != 0.25 {
+				t.Errorf("haiku row wrong: %+v (want input 0.25)", r)
 			}
 		}
 	}

@@ -106,19 +106,15 @@ type providerMap struct {
 	// ("~google/gemini-hydrogen-latest" -> "google/gemini-4-hydrogen").
 	//
 	// Keys are emitted model names (after key_prefix/namespace), values are the
-	// source row's key; the row is copied and emitted under the key, with the
-	// same latency lookup as any other row. A match whose target has no row is
+	// source row's key; the row is copied and emitted under the key. A match
+	// whose target has no row is
 	// reported as a skip, never guessed at — an unmatched declared model stays
 	// an ordinary coverage miss. A row already emitted for the target name wins:
 	// a match never replaces an exact row.
-	Match        map[string]string `yaml:"match,omitempty"`
-	LatencyMsP50 int               `yaml:"latency_ms_p50,omitempty"`
+	Match map[string]string `yaml:"match,omitempty"`
 }
 
-// mapping is the converter's input file. Latency is not in LiteLLM's list, so
-// it is supplied here: per model under latency_ms_p50 (keyed "provider/model",
-// using the *emitted* model name — i.e. after KeyPrefix is stripped) or as a
-// per-provider default.
+// mapping is the converter's input file.
 //
 // Manual names the declared models that are expected to have NO upstream data.
 // They are reported in the coverage summary but do not count as failures — see
@@ -134,10 +130,9 @@ type mapping struct {
 	// long URL. Paths resolve relative to the mapping file's own directory (like
 	// model_catalog_file: in Arbiter's config), so a mapping sitting next to its
 	// downloads can name them plainly.
-	Sources      []sourceSpec           `yaml:"sources,omitempty"`
-	Providers    map[string]providerMap `yaml:"providers"`
-	LatencyMsP50 map[string]int         `yaml:"latency_ms_p50,omitempty"`
-	Manual       []string               `yaml:"manual,omitempty"`
+	Sources   []sourceSpec           `yaml:"sources,omitempty"`
+	Providers map[string]providerMap `yaml:"providers"`
+	Manual    []string               `yaml:"manual,omitempty"`
 }
 
 // catalogOut is the emitted document. It reuses config.ModelCatalogEntry so the
@@ -268,35 +263,6 @@ func tokenLimit(n json.Number) *int {
 // explicit false — see inputModalities.
 func truthy(b *bool) bool { return b != nil && *b }
 
-// latencyOverride resolves the per-model latency for one emitted model, keyed
-// "provider/model" in the mapping file.
-//
-// It accepts both spellings of the model name, which matters only when the
-// provider sets a namespace. Without that, a namespace would make the lookup key
-// "claude" + "/" + "claude/claude-sonnet-5" — a doubled prefix that matches
-// nothing, silently orphaning every override. Namespace and latency keys are
-// written independently in the mapping file, so neither shape can be assumed.
-//
-// The namespaced form is tried first: when a namespace is set, the emitted name
-// is the namespace-qualified one, so a key written as "claude/claude-sonnet-5"
-// is the intuitive spelling and should win if both happen to be present.
-func (m mapping) latencyOverride(provider, model string) (int, bool) {
-	if v, ok := m.LatencyMsP50[provider+"/"+model]; ok {
-		return v, true
-	}
-	// Also try with the provider's own namespace stripped back off, so a key
-	// written against the bare litellm name keeps working.
-	for _, pm := range m.Providers {
-		if pm.Namespace == "" || !strings.HasPrefix(model, pm.Namespace) {
-			continue
-		}
-		if v, ok := m.LatencyMsP50[provider+"/"+strings.TrimPrefix(model, pm.Namespace)]; ok {
-			return v, true
-		}
-	}
-	return 0, false
-}
-
 // providerKeyFor resolves which provider key applies for a source of the given
 // kind, and whether that kind needs one at all. kindModelsDev (the flat
 // aggregator shape) has no provider dimension at all, so it never needs a key
@@ -426,10 +392,6 @@ func buildCatalog(sources map[string][]modelRow, sourceOrder []string, kinds map
 		matched := 0
 		seen := make(map[string]bool)
 		emit := func(model string, row modelRow) {
-			latency := pm.LatencyMsP50
-			if v, ok := m.latencyOverride(p, model); ok {
-				latency = v
-			}
 			out = append(out, config.ModelCatalogEntry{
 				Provider:              p,
 				Model:                 model,
@@ -439,7 +401,6 @@ func buildCatalog(sources map[string][]modelRow, sourceOrder []string, kinds map
 				OutputCostPerMTok:     row.OutputCostPerMTok,
 				CacheReadCostPerMTok:  row.CacheReadCostPerMTok,
 				CacheWriteCostPerMTok: row.CacheWriteCostPerMTok,
-				LatencyMsP50:          latency,
 				InputModalities:       row.InputModalities,
 				MaxInputTokens:        row.MaxInputTokens,
 				MaxOutputTokens:       row.MaxOutputTokens,
@@ -457,9 +418,7 @@ func buildCatalog(sources map[string][]modelRow, sourceOrder []string, kinds map
 				model = strings.TrimPrefix(row.Key, pm.KeyPrefix)
 			}
 			// Namespace the emitted name so it matches how the provider's models
-			// are declared in arbiter.yaml. Applied after the key_prefix strip
-			// and before the latency lookup, so latency_ms_p50 keys stay the
-			// same shape as the emitted model.
+			// are declared in arbiter.yaml. Applied after the key_prefix strip.
 			model = pm.Namespace + model
 
 			// Two source keys can collapse onto one emitted name (a key_prefix

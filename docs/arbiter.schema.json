@@ -628,10 +628,6 @@
           },
           "type": "array"
         },
-        "latency_ms_p50": {
-          "description": "Typical (median) latency in milliseconds; used by group select: fastest.",
-          "type": "integer"
-        },
         "max_input_tokens": {
           "description": "The model's context window in tokens. Routing skips models whose window is too small for a request; omitted means unknown.",
           "type": "integer"

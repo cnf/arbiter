@@ -119,8 +119,13 @@ func main() {
 	// from whatever config is live when it runs; see dryRun.
 	adminUI.SetTracer(dryRun)
 	// Quota windows (#90): polled from each provider's quota source (only
-	// ever a local proxy's memory, never the upstream itself).
-	quotas := newQuotaTracker(logger)
+	// ever a local proxy's memory, never the upstream itself). With a store
+	// configured, each poll's windows are recorded as samples (#133).
+	var sampler store.QuotaSampler
+	if qs, ok := writer.(store.QuotaSampler); ok {
+		sampler = qs
+	}
+	quotas := newQuotaTracker(logger, sampler)
 	configureQuota(quotas, cfg)
 	defer quotas.Stop()
 	adminUI.SetQuota(quotas)

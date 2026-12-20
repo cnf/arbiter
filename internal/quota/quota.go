@@ -106,6 +106,10 @@ type Tracker struct {
 	gen     uint64
 	stop    context.CancelFunc
 	onError func(provider string, err error)
+	// onSample, when set, is told every snapshot that polled successfully so
+	// the caller can persist it (#133). Called with the snapshots as they are
+	// kept (PolledAt filled in). The tracker itself never touches a store.
+	onSample func([]Snapshot)
 }
 
 // NewTracker returns an idle tracker. onError (may be nil) is told about
@@ -203,6 +207,17 @@ func (t *Tracker) poll(ctx context.Context, s Source) {
 	}
 	now := time.Now()
 	t.mu.Lock()
+	// Captured under the lock; the recorder itself runs after the unlock (see
+	// the deferred call below) so a slow store write cannot stall Snapshot
+	// reads.
+	rec := t.onSample
+	// Both defers run LIFO, so the unlock registered second runs first: the
+	// recorder is called with the lock already released.
+	defer func() {
+		if rec != nil && err == nil {
+			rec(append([]Snapshot(nil), snaps...))
+		}
+	}()
 	defer t.mu.Unlock()
 	t.gen++
 	if err != nil {
@@ -233,6 +248,14 @@ func (t *Tracker) poll(ctx context.Context, s Source) {
 		snaps[i].PolledAt = now
 	}
 	t.snapshots[s.Provider] = snaps
+}
+
+// SetSampleRecorder installs f, called with each poll's successful snapshots
+// (#133). Nil disables recording. Called once at wiring time.
+func (t *Tracker) SetSampleRecorder(f func([]Snapshot)) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.onSample = f
 }
 
 // cpaCredential is the part of a CLIProxyAPI credentials entry used here.

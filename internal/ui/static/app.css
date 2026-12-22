@@ -1216,11 +1216,16 @@ tr.more-row > td { padding: 12px 1rem; text-align: center; }
 .ctxuse-box .h-row .hk, .ov-tools .h-row .hk { min-width: 0; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ctxuse-box .ctxuse-num, .ov-tools .ctxuse-num { min-width: 0; white-space: nowrap; }
 .ov-tools .ctxuse-num { text-align: right; font-family: var(--fixed); font-variant-numeric: tabular-nums; }
-/* a long tool list is hard to follow across to its numbers: the row under
- * the pointer is tinted, with the padding bled out so the tint has room */
-.ov-tools .h-row { margin: 0 -6px; padding: 2px 6px; border-radius: 4px; }
-.ov-tools .h-row:hover { background: var(--panel-3); }
-.ov-tools .h-row:hover .hk, .ov-tools .h-row:hover .ctxuse-num { color: var(--text); }
+/* Breakdown lists are hard to follow across to their numbers: the row under
+ * the pointer is tinted, with the padding bled out so the tint has room.
+ * Covers every list card on the session overview (models used, child
+ * threads, context, tools offered) and a turn's own context-usage box, which
+ * renders the same ctxuse-rows template. Must stay after the .ctxuse-box /
+ * .ov-tools grid rules above: same specificity, so order decides padding. */
+.overview-inspector .h-row, .ctxuse-box .h-row, .ov-tools .h-row { margin: 0 -6px; padding: 2px 6px; border-radius: 4px; }
+.overview-inspector .h-row:hover, .ctxuse-box .h-row:hover, .ov-tools .h-row:hover { background: var(--panel-3); }
+.overview-inspector .h-row:hover .hk, .overview-inspector .h-row:hover .ctxuse-num,
+.ctxuse-box .h-row:hover .hk, .ctxuse-box .h-row:hover .ctxuse-num { color: var(--text); }
 .ctxuse-system { background: var(--ctx-system); }
 .ctxuse-tool-definitions { background: var(--ctx-tooldefs); }
 .ctxuse-user { background: var(--user); }

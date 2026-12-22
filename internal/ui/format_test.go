@@ -45,6 +45,29 @@ func TestFmtCostMarkKeepsPrecision(t *testing.T) {
 	}
 }
 
+// Transcript rows write a sub-cent cost in cents to three decimals instead of
+// "$0.000767" (user request); a cent and up keeps the dollar form, a virtual
+// amount keeps its ¤, and a nonzero amount never rounds to a free-looking 0.
+func TestFmtCostCentsForSubCentRows(t *testing.T) {
+	for _, tc := range []struct {
+		list, real float64
+		want       string
+	}{
+		{0, 0, "$0"},
+		{0.000767, 0.000767, "¢0.077"},
+		{0.0099, 0.0099, "¢0.990"},
+		{0.0185, 0.0185, "$0.0185"},
+		{0.000002, 0.000002, "<¢0.001"},
+		{0.002, 0, "\u00a4¢0.200"},
+		{5.1137, 0.0185, "$0.0185 (+\u00a45.0952)"},
+		{0.0185 + 0.000767, 0.0185, "$0.0185 (+\u00a4¢0.077)"},
+	} {
+		if got := fmtCostCents(tc.list, tc.real); got != tc.want {
+			t.Errorf("fmtCostCents(%v, %v) = %q, want %q", tc.list, tc.real, got, tc.want)
+		}
+	}
+}
+
 // Sessions-page summary costs round to cents (#114); a nonzero amount below
 // half a cent must not read as free, and the real/virtual split survives with
 // the virtual part written in ¤ rather than labelled "virtual".

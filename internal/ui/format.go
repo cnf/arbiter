@@ -20,6 +20,7 @@ var funcs = stdhtml.FuncMap{
 	"cost":        fmtCost,
 	"cost2":       fmtCost2,
 	"costMark":    fmtCostMark,
+	"costCents":   fmtCostCents,
 	"vusd":        fmtVirtualUSD,
 	"tokens":      fmtTokens,
 	"dur":         fmtDur,
@@ -186,6 +187,34 @@ func fmtCostMark(list, real float64) string {
 		return fmtMoney(virtualSign, virtual)
 	}
 	return fmtUSD(real) + " (+" + fmtMoney(virtualSign, virtual) + ")"
+}
+
+// fmtCostCents is fmtCostMark for the transcript's turn rows: an amount under
+// a cent is written in cents to three decimals ("¢0.077" for $0.000767), so a
+// row reads a short number instead of a run of zeros. A virtual sub-cent
+// amount carries both marks ("¤¢0.077"). From a cent up it is fmtCostMark's
+// own form. Scoped to the transcript list; other pages keep fmtCostMark.
+func fmtCostCents(list, real float64) string {
+	virtual := list - real
+	switch {
+	case virtual <= 0:
+		return fmtMoneyCents("$", "¢", real)
+	case real == 0:
+		return fmtMoneyCents(virtualSign, virtualSign+"¢", virtual)
+	}
+	return fmtMoneyCents("$", "¢", real) + " (+" + fmtMoneyCents(virtualSign, virtualSign+"¢", virtual) + ")"
+}
+
+// fmtMoneyCents is fmtMoney with sub-cent amounts in cents. A nonzero amount
+// that rounds to ¢0.000 says "<¢0.001", never a zero that reads as free.
+func fmtMoneyCents(sign, centSign string, v float64) string {
+	if v == 0 || v >= 0.01 {
+		return fmtMoney(sign, v)
+	}
+	if c := v * 100; c >= 0.0005 {
+		return fmt.Sprintf("%s%.3f", centSign, c)
+	}
+	return "<" + centSign + "0.001"
 }
 
 // fmtVirtualUSD renders a wholly virtual amount at full precision: "¤2.1000".

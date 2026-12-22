@@ -94,6 +94,20 @@ the loaded page. */}}
     <div class="f-note">Token splits are estimated from byte share of the prompt tokens the upstream reported.</div>
   </div>
   {{end}}
+
+  {{if .LatestTools}}
+  <div class="f-section">
+    <div class="label">tools offered</div>
+    {{$t := .LatestTools}}
+    <div class="ov-ctx-col">
+      <div class="ov-ctx-head" title="the newest turn's tool definitions — the same tools the context card's 'tool definitions' row counts">turn #{{$.LatestSeq}} · {{$t.Total}} tools · {{bytes $t.Bytes}}</div>
+      <div class="ov-tools">
+        {{range $t.Rows}}<div class="h-row"><span class="hk">{{.DisplayName}}</span><span class="ctxuse-num">{{if $t.Tokens}}~{{tokens .Tokens}}{{end}}</span><span class="ctxuse-num">{{bytes .Bytes}}</span><span class="ctxuse-num">{{pct .Share}}</span></div>{{end}}
+      </div>
+    </div>
+    <div class="f-note">Share of the offered tools' bytes; tokens are the context card's tool-definitions estimate split by byte share.</div>
+  </div>
+  {{end}}
 </div>
 {{end}}
 

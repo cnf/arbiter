@@ -73,6 +73,15 @@
   --user-dim: #142a3d;
   --user-text: #8ec2ff;
 
+  /* context-card category colours: violet / pink / blue / green / deep teal /
+   * amber / neutral. Chosen so no two sit within ~30 CIELAB units of each
+   * other — the earlier shared role tokens (--note lavender next to --purple
+   * pink; --ok green next to --kind-title cyan) read as the same colour. */
+  --ctx-system: #c084fc;
+  --ctx-tooldefs: #f779b6;
+  --ctx-toolcalls: #0ea5c4;
+  --ctx-other: #aab1bc;
+
   --tab-active-ink: #d6ecff;
 
   /* ---- type / shape ---- */
@@ -124,6 +133,11 @@ html[data-theme="light"] {
   --user: #1a6fc4;
   --user-dim: #e6f2fd;
   --user-text: #0f4a85;
+
+  --ctx-system: #6246d4;
+  --ctx-tooldefs: #bd3b93;
+  --ctx-toolcalls: #0b8299;
+  --ctx-other: #5e5a52;
 
   --tab-active-ink: #003a66;
 
@@ -1197,17 +1211,18 @@ tr.more-row > td { padding: 12px 1rem; text-align: center; }
 /* Every breakdown row is one fixed grid (label, tokens, bytes, share), so
  * the numbers line up as columns rather than each row sizing to its own
  * content (#94). It follows the generic .headers-box .h-row flex rule,
- * which it overrides. */
-.ctxuse-box .h-row { display: grid; grid-template-columns: minmax(0, 1fr) 64px 92px 56px; gap: 8px; padding: 2px 0; }
-.ctxuse-box .h-row .hk { min-width: 0; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ctxuse-box .ctxuse-num { min-width: 0; white-space: nowrap; }
-.ctxuse-system { background: var(--note); }
-.ctxuse-tool-definitions { background: var(--purple); }
+ * which it overrides. The overview's per-tool list uses the same grid. */
+.ctxuse-box .h-row, .ov-tools .h-row { display: grid; grid-template-columns: minmax(0, 1fr) 64px 92px 56px; gap: 8px; padding: 2px 0; }
+.ctxuse-box .h-row .hk, .ov-tools .h-row .hk { min-width: 0; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ctxuse-box .ctxuse-num, .ov-tools .ctxuse-num { min-width: 0; white-space: nowrap; }
+.ov-tools .ctxuse-num { text-align: right; font-family: var(--fixed); font-variant-numeric: tabular-nums; }
+.ctxuse-system { background: var(--ctx-system); }
+.ctxuse-tool-definitions { background: var(--ctx-tooldefs); }
 .ctxuse-user { background: var(--user); }
 .ctxuse-assistant { background: var(--ok); }
-.ctxuse-tool-calls { background: var(--kind-title); }
+.ctxuse-tool-calls { background: var(--ctx-toolcalls); }
 .ctxuse-tool-results { background: var(--tool); }
-.ctxuse-other { background: var(--text-faint); }
+.ctxuse-other { background: var(--ctx-other); }
 
 .jump-link { font-size: 14px; color: var(--accent); cursor: pointer; font-weight: 600; }
 .jump-link:hover { text-decoration: underline; }

@@ -20,6 +20,11 @@ type sessionOverview struct {
 	LatestContext *contextUsageView
 	LatestSeq     int64
 
+	// LatestTools is the newest client turn's tool definitions, one row per
+	// tool with its captured byte size — the list behind the overview's
+	// "tools offered" card. nil when the newest turn carried none.
+	LatestTools *toolDefsView
+
 	// Title is the session's generated title and Opening its first user
 	// message, the same pair the Sessions lane leads with (laneTitle,
 	// lanePreview). Both empty with content capture off; PreviewNote then
@@ -61,6 +66,7 @@ func (h *Handler) buildOverview(r *http.Request, view *sessionView) *sessionOver
 			logWarn("admin_ui_transcript_overview_latest", err)
 		} else if ok {
 			o.LatestContext = h.requestContextUsage(r, id)
+			o.LatestTools = h.requestToolDefs(r, id, o.LatestContext)
 		}
 	}
 	return o

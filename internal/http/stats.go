@@ -24,6 +24,7 @@ const defaultStatsWindow = 7 * 24 * time.Hour
 type StatsHandler struct {
 	reader *store.Reader
 	logger logging.Logger
+	quota  QuotaSource // GET /admin/quota; nil = not wired
 }
 
 // NewStatsHandler builds the stats surface around an already-open Reader.

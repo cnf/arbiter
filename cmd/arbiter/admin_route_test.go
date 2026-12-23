@@ -60,6 +60,7 @@ func TestAdminUIRoutesAreGated(t *testing.T) {
 	_, r := newTestRouter(t, path, "X-Forwarded-User")
 
 	for _, target := range []string{
+		"/admin/quota",
 		"/admin/ui/",
 		"/admin/ui/sessions/tail",
 		"/admin/ui/requests/1/guardrail-diff",

@@ -180,6 +180,41 @@ quota source) is in
 Both are account lookups: no inference is sent. Unlike the CLIProxyAPI card,
 these are live readings ("read N min ago"), not the residue of the last request.
 
+### Quota as JSON: `GET /admin/quota`
+
+The same snapshots the Overview's quota card shows, as JSON, for a menubar
+ticker or a client app. Behind the `/admin/*` gate; does not need the event
+store; answered from memory, so polling it sends nothing upstream.
+
+```json
+{
+  "generated_at": "2026-12-23T12:00:00Z",
+  "headline": {"provider": "claude", "credential": "…", "window": "7d",
+               "used": 0.42, "remaining": 0.58, "resets_at": "…"},
+  "credentials": [{
+    "provider": "claude", "credential": "…", "upstream": "claude",
+    "kind": "subscription", "observed_at": "…", "polled_at": "…",
+    "stale": false, "limiting": "5h",
+    "windows": [{"name": "5h", "used": null, "remaining": null,
+                 "status": "allowed", "resets_at": "…", "expired": true}]
+  }, {
+    "provider": "openrouter", "kind": "metered",
+    "balance_usd": 12.34, "usage_today_usd": 1.2,
+    "windows": [{"name": "daily", "used": 0.25, "remaining": 0.75,
+                 "limit_usd": 4, "remaining_usd": 3, "expired": false}]
+  }]
+}
+```
+
+- `used` / `remaining` are fractions 0..1. A window whose reset time has passed
+  is `expired: true` with both `null`: the old reading no longer describes it.
+- `headline` is the most-used current window across all credentials (ties go
+  to the window upstream names as limiting); `null` when nothing is known.
+- `stale` (subscriptions only) means the last real request through the
+  credential is over an hour old — a display hint, as on the Overview.
+- `error` carries the last poll's failure; the values are then the last good
+  ones. 503 when no quota tracker is wired.
+
 Every upstream response that carries rate-limit headers (`anthropic-ratelimit-*`,
 `x-ratelimit-*`, `retry-after`) is also logged as `upstream_ratelimit_headers`,
 so a 429 and what it said are visible in the log.

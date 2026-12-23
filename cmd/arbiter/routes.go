@@ -60,6 +60,9 @@ func newRouter(handler *arbiterhttp.Handler, admin *arbiterhttp.AdminHandler, st
 	r.HandleFunc("/admin/stats/epochs", arbiterhttp.Gate(forwardAuthHeader, stats.EpochsHandler)).Methods("GET")
 	r.HandleFunc("/admin/stats/tools", arbiterhttp.Gate(forwardAuthHeader, stats.ToolsHandler)).Methods("GET")
 	r.HandleFunc("/admin/stats/session", arbiterhttp.Gate(forwardAuthHeader, stats.SessionHandler)).Methods("GET")
+	// Quota windows and metered credit as JSON (#90), for a ticker or client
+	// app. Read from the tracker's memory; never causes an upstream request.
+	r.HandleFunc("/admin/quota", arbiterhttp.Gate(forwardAuthHeader, stats.QuotaHandler)).Methods("GET")
 
 	// Request list and detail. Same /admin/* gate and the same path-and-verb
 	// registration, so a proxy can allow reads (GET) and the reload (POST)

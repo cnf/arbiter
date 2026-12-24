@@ -98,6 +98,12 @@ type Pipeline struct {
 	// which re-opened a provider's flood the moment an unrelated setting changed.
 	cooldowns *CooldownStore
 
+	// spend counts real dollars per provider for the budget caps (#14);
+	// injected like cooldowns, so it survives a reload. budget is the cap for
+	// all providers together; each provider's own is on its config.
+	spend  *SpendLedger
+	budget types.Budget
+
 	affinity        *affinityStore
 	sizes           *sizeMemory
 	defaultCacheTTL time.Duration // used when a served provider sets no cache_ttl override
@@ -227,6 +233,7 @@ func NewPipeline(
 		fallbacks:       fallbacks,
 		maxRetryWait:    DefaultMaxRetryWait,
 		cooldowns:       cooldowns,
+		spend:           NewSpendLedger(),
 		affinity:        newAffinityStore(pinner),
 		sizes:           newSizeMemory(),
 		pinner:          pinner,

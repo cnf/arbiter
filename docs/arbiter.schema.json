@@ -89,6 +89,21 @@
       },
       "type": "object"
     },
+    "BudgetConfig": {
+      "additionalProperties": false,
+      "description": "A spend cap in US dollars. Each period is optional.",
+      "properties": {
+        "day": {
+          "description": "Most to spend per calendar day, in US dollars, resetting at midnight in the server's time zone. Omitted or 0 means no daily cap.",
+          "type": "number"
+        },
+        "month": {
+          "description": "Most to spend per calendar month, in US dollars, resetting on the 1st in the server's time zone. Omitted or 0 means no monthly cap.",
+          "type": "number"
+        }
+      },
+      "type": "object"
+    },
     "CLIProxyAPIQuota": {
       "additionalProperties": false,
       "description": "Reads the quota CLIProxyAPI has seen on the traffic it served. Polling it sends nothing to Anthropic.",
@@ -233,6 +248,10 @@
           },
           "description": "Model names clients can ask for that are not real upstream models: a fixed target (pinned), a pick from several (group), or a set of forced classification labels that the routers then act on (force).",
           "type": "object"
+        },
+        "budget": {
+          "$ref": "#/definitions/BudgetConfig",
+          "description": "Spend cap for all providers together. Once reached, providers that have cost money this month are skipped until it resets; subscription providers are not."
         },
         "classifiers": {
           "description": "Label each request (domain, difficulty, capabilities, tags, request kind) so router rules can match on the labels. They run in the order listed.",
@@ -875,6 +894,10 @@
         "billing": {
           "description": "How this provider is paid for: metered (default; each request costs its price) or subscription (a flat plan; requests show their price as virtual cost, real cost 0).",
           "type": "string"
+        },
+        "budget": {
+          "$ref": "#/definitions/BudgetConfig",
+          "description": "Spend cap for this provider. Once reached, requests go to the next candidate until it resets. Not valid with billing: subscription, whose real cost is always 0."
         },
         "cache_ttl": {
           "description": "How long a conversation pin to this provider lasts, overriding session_affinity.default_ttl (for example to match its prompt-cache lifetime).",

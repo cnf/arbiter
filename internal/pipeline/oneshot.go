@@ -77,6 +77,7 @@ func (p *Pipeline) ExecuteOneShot(ctx context.Context, e *types.Endpoint, payloa
 			LatencyMs:        time.Since(start).Milliseconds(),
 			StatusCode:       arbitererrors.StatusFor(err),
 			Error:            err.Error(),
+			ErrorOrigin:      refusalOrigin(err),
 			Headers:          headers,
 			ReplyHeaders:     upstream.ReplyHeadersFrom(ctx).Get(),
 		})
@@ -263,8 +264,14 @@ func (p *Pipeline) tryOneShot(ctx context.Context, e *types.Endpoint, route type
 
 	var lastErr error
 	var cooling []string
+	var budget budgetSkips
 candidates:
 	for _, cand := range candidates {
+		if over := p.overBudget(cand.Provider); over != nil {
+			p.logBudgetSkip(ctx, cand, over)
+			budget.add(over)
+			continue
+		}
 		if until, on := p.onCooldown(cand.Provider); on {
 			p.logger.LogUpstreamCooldown(ctx, cand.Provider, until, 0, "skipped")
 			cooling = append(cooling, cand.Provider)
@@ -297,9 +304,15 @@ candidates:
 			}
 		}
 	}
+	if lastErr == nil && budget.any() && len(cooling) == 0 {
+		return nil, nil, types.Route{}, budget.err()
+	}
 	if lastErr == nil {
-		lastErr = arbitererrors.NewUpstreamError(route.Provider, http.StatusTooManyRequests,
-			fmt.Sprintf("every provider serving %s is in cooldown (%s)", route.Model, strings.Join(cooling, ", ")), nil)
+		msg := fmt.Sprintf("every provider serving %s is in cooldown (%s)", route.Model, strings.Join(cooling, ", "))
+		if budget.any() {
+			msg = fmt.Sprintf("no provider serving %s is available: in cooldown: %s; budget cap reached: %s", route.Model, strings.Join(cooling, ", "), budget.String())
+		}
+		lastErr = arbitererrors.NewUpstreamError(route.Provider, http.StatusTooManyRequests, msg, nil)
 	}
 	return nil, nil, types.Route{}, lastErr
 }

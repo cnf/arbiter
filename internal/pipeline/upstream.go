@@ -34,6 +34,10 @@ func upstreamFailureStatus(err error) int {
 	if errors.As(err, &ue) && ue.Transient {
 		return http.StatusTooManyRequests
 	}
+	var be *arbitererrors.BudgetError
+	if errors.As(err, &be) {
+		return be.StatusCode
+	}
 	status, _ := upstreamFailure(err)
 	if status < 400 || status > 599 {
 		return badGatewayStatus
@@ -177,8 +181,23 @@ func (p *Pipeline) tryUpstream(ctx context.Context, route types.Route, req *type
 	originalMaxTokens := req.MaxTokens
 	defer func() { req.MaxTokens = originalMaxTokens }()
 
+	// Candidates skipped over a spend cap (#14) or a cooldown, for the same.
+	var budget budgetSkips
+	var cooled []string
+
 candidates:
 	for _, cand := range candidates {
+		// Before the cooldown check: a spent budget outlasts a cooldown, so it
+		// is the more useful answer for an explicit model with both.
+		if over := p.overBudget(cand.Provider); over != nil {
+			p.logBudgetSkip(ctx, cand, over)
+			// Not substituted, for the reason given for a cooldown below.
+			if cand.ExplicitModel {
+				return nil, nil, nil, types.Route{}, over
+			}
+			budget.add(over)
+			continue
+		}
 		if until, cooling := p.onCooldown(cand.Provider); cooling {
 			p.logger.LogUpstreamCooldown(ctx, cand.Provider, until, 0, "skipped")
 
@@ -191,6 +210,7 @@ candidates:
 			if cand.ExplicitModel {
 				return nil, nil, nil, types.Route{}, p.cooldownError(cand, until)
 			}
+			cooled = append(cooled, cand.Provider)
 			continue
 		}
 
@@ -303,6 +323,11 @@ candidates:
 		}
 	}
 
+	// Nothing was tried and only a cap stands in the way. With a candidate
+	// cooling down as well, the 429 below is right: that one is back soon.
+	if lastErr == nil && budget.any() && len(cooled) == 0 {
+		return nil, nil, nil, types.Route{}, budget.err()
+	}
 	if len(windowMisses) > 0 && (lastErr == nil || isContextOverflow(lastErr)) {
 		// Arbiter's own wording, never the upstream's (#98): an upstream's
 		// overflow message quotes that model's limit, and a client that
@@ -316,7 +341,11 @@ candidates:
 	}
 	if lastErr == nil {
 		// Every candidate was skipped as cooling down; surface that as a 429.
-		lastErr = arbitererrors.NewUpstreamError(route.Provider, http.StatusTooManyRequests, "all candidate providers are in cooldown", nil)
+		msg := "all candidate providers are in cooldown"
+		if budget.any() {
+			msg = fmt.Sprintf("no candidate provider is available: in cooldown: %s; budget cap reached: %s", strings.Join(cooled, ", "), budget.String())
+		}
+		lastErr = arbitererrors.NewUpstreamError(route.Provider, http.StatusTooManyRequests, msg, nil)
 	}
 	return nil, nil, nil, types.Route{}, lastErr
 }

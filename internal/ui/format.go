@@ -422,6 +422,8 @@ func outcomeLabel(code int64, errText, origin string) string {
 		return "Cancelled by client"
 	case origin == "arbiter" && code == 504:
 		return "Arbiter stopped the stream: no data from upstream"
+	case origin == "arbiter" && code == 402:
+		return "Arbiter refused: budget cap reached"
 	case origin == "arbiter":
 		return "Arbiter error"
 	case origin == "upstream":

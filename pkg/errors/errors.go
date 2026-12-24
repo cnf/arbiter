@@ -182,6 +182,32 @@ func NewUpstreamError(provider string, statusCode int, msg string, cause error) 
 	}
 }
 
+// BudgetError is raised when a request is not sent because a configured
+// spend cap is reached (#14). It is Arbiter's own refusal, not an upstream's,
+// and its message says so. The status is 402 rather than 429: a client backs
+// off and retries on a 429, which cannot help before the cap resets.
+type BudgetError struct {
+	*ArbiterError
+	StatusCode int
+	// Detail names the cap, what was spent and when it resets.
+	Detail string
+	// Until is when the cap resets.
+	Until time.Time
+}
+
+// NewBudgetError creates a new budget error.
+func NewBudgetError(detail string, until time.Time) *BudgetError {
+	return &BudgetError{
+		ArbiterError: &ArbiterError{
+			Code:    "BUDGET_REACHED",
+			Message: "Arbiter did not send this request, budget cap reached: " + detail,
+		},
+		StatusCode: 402,
+		Detail:     detail,
+		Until:      until,
+	}
+}
+
 // StopError is raised by a router's terminal `stop` target: the operator
 // wants this exact request refused cleanly, with its own status and
 // message, rather than routed anywhere. It is deliberately a distinct type
@@ -241,8 +267,11 @@ func StatusFor(err error) int {
 	var upstreamErr *UpstreamError
 	var translationErr *TranslationError
 	var windowErr *ContextWindowError
+	var budgetErr *BudgetError
 
 	switch {
+	case stderrors.As(err, &budgetErr):
+		return budgetErr.StatusCode
 	case stderrors.As(err, &windowErr):
 		return windowErr.StatusCode
 	case stderrors.As(err, &guardrailErr):

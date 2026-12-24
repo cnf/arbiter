@@ -127,6 +127,26 @@
         }
       ]
     },
+    "BudgetConfig": {
+      "name": "BudgetConfig",
+      "doc": "A spend cap in US dollars. Each period is optional.",
+      "fields": [
+        {
+          "name": "day",
+          "doc": "Most to spend per calendar day, in US dollars, resetting at midnight in the server's time zone. Omitted or 0 means no daily cap.",
+          "value": {
+            "kind": "float"
+          }
+        },
+        {
+          "name": "month",
+          "doc": "Most to spend per calendar month, in US dollars, resetting on the 1st in the server's time zone. Omitted or 0 means no monthly cap.",
+          "value": {
+            "kind": "float"
+          }
+        }
+      ]
+    },
     "CLIProxyAPIQuota": {
       "name": "CLIProxyAPIQuota",
       "doc": "Reads the quota CLIProxyAPI has seen on the traffic it served. Polling it sends nothing to Anthropic.",
@@ -265,6 +285,14 @@
           "value": {
             "kind": "object",
             "ref": "RoutingConfig"
+          }
+        },
+        {
+          "name": "budget",
+          "doc": "Spend cap for all providers together. Once reached, providers that have cost money this month are skipped until it resets; subscription providers are not.",
+          "value": {
+            "kind": "object",
+            "ref": "BudgetConfig"
           }
         },
         {
@@ -1206,6 +1234,14 @@
           "value": {
             "kind": "object",
             "ref": "QuotaConfig"
+          }
+        },
+        {
+          "name": "budget",
+          "doc": "Spend cap for this provider. Once reached, requests go to the next candidate until it resets. Not valid with billing: subscription, whose real cost is always 0.",
+          "value": {
+            "kind": "object",
+            "ref": "BudgetConfig"
           }
         }
       ]

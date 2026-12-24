@@ -53,6 +53,30 @@ func (r *Reader) CountSinceByProvider(ctx context.Context, provider string, sinc
 	return n, nil
 }
 
+// SpendSince sums real spend per provider since a time: every kind of row,
+// classifier calls included, with subscription traffic at 0. It seeds the
+// budget caps (#14) at startup.
+func (r *Reader) SpendSince(ctx context.Context, since time.Time) (map[string]float64, error) {
+	rows, err := r.db.QueryContext(ctx,
+		`SELECT provider, COALESCE(SUM(`+realCostSQL+`), 0) FROM requests WHERE ts >= ? GROUP BY provider`,
+		tsText(since))
+	if err != nil {
+		return nil, fmt.Errorf("spend since %s: %w", tsText(since), err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	out := map[string]float64{}
+	for rows.Next() {
+		var provider string
+		var usd float64
+		if err := rows.Scan(&provider, &usd); err != nil {
+			return nil, fmt.Errorf("scan spend: %w", err)
+		}
+		out[provider] = usd
+	}
+	return out, rows.Err()
+}
+
 // tsText renders a time the way the writer stores it, so a comparison against the
 // ts column is like-for-like.
 //

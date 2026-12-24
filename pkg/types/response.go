@@ -146,6 +146,15 @@ type ProviderConfig struct {
 	SendSessionID bool
 	// Billing is "metered" or "subscription" (see config.ProviderConfig.Billing).
 	Billing string
+	// Budget is this provider's own spend cap (#14).
+	Budget Budget
+}
+
+// Budget is a spend cap in US dollars per calendar day and month (#14).
+// 0 means no cap.
+type Budget struct {
+	Day   float64
+	Month float64
 }
 
 // PinOrigin is the turn that recorded a session affinity pin, and why that

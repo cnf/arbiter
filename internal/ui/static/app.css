@@ -1859,6 +1859,7 @@ footer.appfoot .viewconfig:hover { color: var(--text-dim); text-decoration: unde
 /* Provider cooling marker (#134): the whole provider is backing off after an
  * upstream 429. Warn colour, not error: it is temporary and routes around it.
  * modelsCooling.js adds .expired once the deadline passes, greying it out. */
+.models-ok { color: var(--ok); font-weight: 600; }
 .models-cooling { color: var(--warn); font-weight: 600; }
 .models-cooling.expired { color: var(--text-faint); font-weight: 400; }
 

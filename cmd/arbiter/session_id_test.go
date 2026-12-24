@@ -53,7 +53,7 @@ logging:
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
-	p, err := buildPipeline(cfg, logging.NewStdoutLogger("error"), store.NoopWriter{}, nil, nil, nil)
+	p, err := buildPipeline(cfg, logging.NewStdoutLogger("error"), store.NoopWriter{}, nil, nil, nil, nil)
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}

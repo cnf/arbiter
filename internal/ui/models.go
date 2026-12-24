@@ -51,6 +51,15 @@ type modelsProvider struct {
 	// CoolingLabel is CoolingUntil as a short wall-clock label ("14:40", or
 	// "Mon 14:40" when not today); "" when not cooling.
 	CoolingLabel string
+	// BudgetUntil and BudgetLabel are the same two forms of when the budget
+	// cap that rules this provider out resets (#14); "" when none does.
+	// BudgetDetail says which cap and what was spent.
+	BudgetUntil  string
+	BudgetLabel  string
+	BudgetDetail string
+	// StatusOK is true when the provider was checked and nothing keeps
+	// requests away from it, so "fine" is shown and not left to be guessed.
+	StatusOK bool
 }
 
 // modelsRow is one declared model.
@@ -149,7 +158,27 @@ func (h *Handler) ModelsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	cooling := h.coolingProviders()
 	view.Providers, view.Unmatched = buildModelsView(cfg, usage, cooling)
+	h.markStatus(view.Providers, cfg)
 	h.render(w, r, "models", "models-body", view)
+}
+
+// markStatus fills in each provider's budget marker, and its ok status when
+// neither a cooldown nor a budget cap applies. With no cooldown source nothing
+// was checked, so nothing is claimed.
+func (h *Handler) markStatus(providers []modelsProvider, cfg *config.Config) {
+	now := time.Now()
+	for i := range providers {
+		mp := &providers[i]
+		if h.spend != nil {
+			p := cfg.Providers[mp.Name]
+			if over := h.spend.Blocked(mp.Name, p.Billing, p.Budget.Caps(), cfg.Budget.Caps()); over != nil {
+				mp.BudgetUntil = over.Until.UTC().Format(time.RFC3339)
+				mp.BudgetLabel = fmtResetTime(over.Until, now)
+				mp.BudgetDetail = over.Detail
+			}
+		}
+		mp.StatusOK = h.cooldowns != nil && mp.CoolingUntil == "" && mp.BudgetUntil == ""
+	}
 }
 
 // coolingProviders returns each provider's active cooldown deadline, keyed by

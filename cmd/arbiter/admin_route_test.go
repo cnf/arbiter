@@ -31,14 +31,14 @@ func newTestRouterAt(t *testing.T, configPath, forwardAuthHeader, basePath strin
 	if err != nil {
 		t.Fatalf("load config: %v", err)
 	}
-	p, err := buildPipeline(cfg, logger, store.NoopWriter{}, nil, nil, nil)
+	p, err := buildPipeline(cfg, logger, store.NoopWriter{}, nil, nil, nil, nil)
 	if err != nil {
 		t.Fatalf("build pipeline: %v", err)
 	}
 	h := arbiterhttp.NewHandler(arbiterhttp.NewRuntime(p, configuredModels(cfg), cfg.SessionAffinity.Header), logger)
 	adminUI := ui.New(nil, logger)
 	admin := arbiterhttp.NewAdminHandler(func(ctx context.Context) error {
-		return reload(ctx, configPath, h, logger, store.NoopWriter{}, nil, nil, adminUI, nil)
+		return reload(ctx, configPath, h, logger, store.NoopWriter{}, nil, nil, adminUI, nil, nil)
 	}, logger)
 	stats := arbiterhttp.NewStatsHandler(nil, logger)
 	adminUI.SetBasePath(basePath)

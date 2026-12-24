@@ -281,6 +281,7 @@ func (p *Pipeline) executeStream(ctx context.Context, traceID string, route type
 			LatencyMs:            time.Since(start).Milliseconds(),
 			StatusCode:           status,
 			Error:                err.Error(),
+			ErrorOrigin:          refusalOrigin(err),
 			Stream:               true,
 			Content:              contentOrNil(content),
 			Headers:              headers,

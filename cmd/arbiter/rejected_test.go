@@ -28,7 +28,7 @@ func TestReloadReportsRejectedConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := buildPipeline(cfg, logger, store.NoopWriter{}, nil, nil, nil)
+	p, err := buildPipeline(cfg, logger, store.NoopWriter{}, nil, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +42,7 @@ func TestReloadReportsRejectedConfig(t *testing.T) {
 	if err := os.WriteFile(path, []byte(bad), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := reload(ctx, path, h, logger, store.NoopWriter{}, nil, nil, adminUI, nil); err == nil {
+	if err := reload(ctx, path, h, logger, store.NoopWriter{}, nil, nil, adminUI, nil, nil); err == nil {
 		t.Fatal("bad config reloaded")
 	}
 	page := configPage(t, adminUI)
@@ -59,7 +59,7 @@ func TestReloadReportsRejectedConfig(t *testing.T) {
 	if err := os.WriteFile(path, []byte(validConfigB), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := reload(ctx, path, h, logger, store.NoopWriter{}, nil, nil, adminUI, nil); err != nil {
+	if err := reload(ctx, path, h, logger, store.NoopWriter{}, nil, nil, adminUI, nil, nil); err != nil {
 		t.Fatalf("good config rejected: %v", err)
 	}
 	if page := configPage(t, adminUI); strings.Contains(page, "last change rejected") {
@@ -85,7 +85,7 @@ func TestRejectedConfigShowsIndentHint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := buildPipeline(cfg, logger, store.NoopWriter{}, nil, nil, nil)
+	p, err := buildPipeline(cfg, logger, store.NoopWriter{}, nil, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestRejectedConfigShowsIndentHint(t *testing.T) {
 	if err := os.WriteFile(path, []byte(bad), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := reload(context.Background(), path, h, logger, store.NoopWriter{}, nil, nil, adminUI, nil); err == nil {
+	if err := reload(context.Background(), path, h, logger, store.NoopWriter{}, nil, nil, adminUI, nil, nil); err == nil {
 		t.Fatal("bad config reloaded")
 	}
 	page := configPage(t, adminUI)

@@ -742,6 +742,43 @@ here once the window reaches this".
 - A threshold must be above 0 and at most 1; anything else fails the load,
   naming the window, rather than silently dropping the condition.
 
+## Budget caps
+
+`budget:` caps what is spent, in US dollars per calendar day and month: on one
+provider, or at the top level for all of them together. A complete, loadable
+config is in **[docs/examples/budget-caps.yaml](examples/budget-caps.yaml)**.
+
+```yaml
+budget: { month: 100 }           # all providers together
+providers:
+  openrouter:
+    budget: { day: 5, month: 50 }
+```
+
+- **A capped provider is skipped** and the next candidate is tried: a group's
+  other members, then `routing.fallback_providers`. This covers embeddings,
+  rerank, and the calls classifiers make.
+- **A refusal is a 402** that says it comes from Arbiter, which cap was reached
+  and when it resets. It is sent when no candidate is left, or when the client
+  named an exact model, which is never substituted. If another candidate is
+  only cooling down, the answer is a 429 instead, since that one is back soon.
+- **A conversation pinned to a capped provider is routed again** and pinned to
+  the provider that takes over. It does not move back when the cap resets.
+- **The top-level cap only stops providers that have cost money this month.** A
+  free local provider keeps working; a paid one not used yet this month gets
+  its first request through.
+- Days and months follow the server's time zone.
+
+What counts is real cost, as on the Overview, plus the classifiers' own calls;
+subscription traffic is $0. Limits to know about:
+
+- Cost is known only when a request ends, so the request that crosses a cap
+  completes, and so does anything already in flight.
+- A model with no price in `model_catalog`, on an upstream that reports no
+  cost, counts as $0.
+- Spend is read back from the event store at startup. Without `storage.path`
+  it starts from zero on each restart. A config reload never resets it.
+
 ## Workload
 
 `workload` is a contested axis like `domain`: classifiers fill it, the

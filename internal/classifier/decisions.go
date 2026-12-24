@@ -647,5 +647,12 @@ func (c *DecisionsClassifier) verdictSummary(verdicts []axisVerdict) string {
 // group-fallback siblings, mirroring the same resolution a client naming
 // this alias directly would get (see router.AliasResolver).
 func (c *DecisionsClassifier) candidates() ([]types.Route, error) {
-	return c.target.routes(c.resolver, c.providers)
+	return c.target.candidates(c.resolver, c.providers)
+}
+
+// SetProviderCheck makes the classifier pass over candidates check refuses.
+func (c *DecisionsClassifier) SetProviderCheck(check func(provider string) error) {
+	if c.target != nil {
+		c.target.check = check
+	}
 }

@@ -28,6 +28,8 @@ import (
 	"github.com/cnf/arbiter/internal/pipeline"
 	"github.com/cnf/arbiter/internal/quota"
 	"github.com/cnf/arbiter/internal/store"
+	arbitererrors "github.com/cnf/arbiter/pkg/errors"
+	"github.com/cnf/arbiter/pkg/types"
 )
 
 // assets holds the templates and the static tree. They are embedded rather
@@ -89,6 +91,9 @@ type Handler struct {
 
 	// cooldowns feeds the Models page's cooling marker (#134); nil shows none.
 	cooldowns CooldownSource
+
+	// spend answers whether a budget cap (#14) rules a provider out now.
+	spend SpendSource
 
 	// tracer runs a dry run of a request against the live config (#106);
 	// nil hides the dry-run form.
@@ -227,9 +232,21 @@ type CooldownSource interface {
 }
 
 // SetCooldowns installs the cooldown source. Called once at wiring time; nil
-// (the default) shows no cooling marker on the Models page.
+// (the default) shows no provider status on the Models page.
 func (h *Handler) SetCooldowns(c CooldownSource) {
 	h.cooldowns = c
+}
+
+// SpendSource is what the Models page asks whether a budget cap (#14) rules a
+// provider out now; *pipeline.SpendLedger in production.
+type SpendSource interface {
+	Blocked(provider, billing string, own, total types.Budget) *arbitererrors.BudgetError
+}
+
+// SetSpend installs the spend source. Called once at wiring time; nil (the
+// default) shows no budget marker.
+func (h *Handler) SetSpend(s SpendSource) {
+	h.spend = s
 }
 
 // RejectedConfig is a config load that failed (#107): the previous config

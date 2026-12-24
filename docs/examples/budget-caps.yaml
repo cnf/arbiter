@@ -1,0 +1,46 @@
+# Budget caps: stop sending paid traffic once a spending limit is reached.
+#
+# `budget:` takes `day` and/or `month`, in US dollars:
+#   per provider   caps that provider.
+#   top level      caps all providers together. It only stops providers that
+#                  have cost money this month, so a free local one keeps going.
+#
+# A capped provider is skipped and the next candidate is tried. The request is
+# refused (402) only when no candidate is left, or when the client named an
+# exact model on a capped provider. Subscription traffic counts as $0.
+#
+# See docs/routing.md ("Budget caps") for what is and is not counted.
+#
+# Load this file directly to see it work:
+#   go run ./cmd/arbiter --config docs/examples/budget-caps.yaml
+
+version: "1.0"
+
+providers:
+  openrouter:
+    type: "openai"
+    endpoint: "https://openrouter.ai/api/v1"
+    key: "${OPENROUTER_API_KEY}"
+    models: ["anthropic/claude-sonnet-4"]
+    budget:
+      day: 5                             # US dollars; resets at midnight, server time
+      month: 50                          # resets on the 1st
+  local:
+    type: "ollama"
+    endpoint: "http://localhost:11434/v1"
+    models: ["llama2"]
+
+budget:                                  # all providers together
+  month: 100
+
+routers:
+  - name: "primary"
+    type: "simple"
+    config:
+      default_provider: "openrouter"
+
+routing:
+  fallback_providers: ["local"]          # takes over once openrouter is capped
+
+storage:
+  path: "./arbiter.db"                   # without a store, spend resets on restart

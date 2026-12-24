@@ -25,6 +25,10 @@ func (p *Pipeline) record(ev store.Event) {
 	if ev.Kind == "" {
 		ev.Kind = "client"
 	}
+	// The same rule as the store's realCostSQL: subscription cost is virtual.
+	if ev.Billing != store.BillingSubscription {
+		p.spend.add(ev.Provider, ev.Usage.CostUSD)
+	}
 	p.store.Record(ev)
 }
 

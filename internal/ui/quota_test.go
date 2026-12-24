@@ -105,6 +105,27 @@ func TestOverviewShowsOpenAISpend(t *testing.T) {
 	}
 }
 
+// OpenCode Go is a subscription read live: windows in percent, and an age that
+// does not claim to be the last request's.
+func TestOverviewShowsOpenCodeGo(t *testing.T) {
+	now := time.Now()
+	h, _ := newSeededHandler(t)
+	h.SetQuota(fixedQuota{{
+		Provider: "go", Upstream: "opencode-go", Live: true,
+		PolledAt: now.Add(-2 * time.Minute), ObservedAt: now.Add(-2 * time.Minute),
+		Windows: []quota.Window{{Name: "5h", Utilization: 0.3, ResetAt: now.Add(time.Hour)}},
+	}})
+	body := serve(t, h, "GET", "/admin/ui/overview?since="+testWindow, false).Body.String()
+	for _, want := range []string{`<span class="q-cred">OpenCode Go</span>`, "70% left", "read 2 min ago"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("opencode go card missing %q", want)
+		}
+	}
+	if strings.Contains(body, "(last request)") {
+		t.Error("a live reading is labelled as the last request's")
+	}
+}
+
 func TestOverviewHidesQuotaWithoutSource(t *testing.T) {
 	h, _ := newSeededHandler(t)
 	body := serve(t, h, "GET", "/admin/ui/overview?since="+testWindow, false).Body.String()

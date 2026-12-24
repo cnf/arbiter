@@ -797,6 +797,39 @@
         }
       ]
     },
+    "OpenCodeGoQuota": {
+      "name": "OpenCodeGoQuota",
+      "doc": "Reads an OpenCode Go subscription's usage windows from opencode.ai with the provider's own key. This is an account lookup; no model is called.",
+      "fields": [
+        {
+          "name": "poll_every",
+          "doc": "How often to read it (Go duration, default 60s, minimum 10s).",
+          "value": {
+            "kind": "string"
+          }
+        }
+      ]
+    },
+    "OpenCodeZenQuota": {
+      "name": "OpenCodeZenQuota",
+      "doc": "Reads an OpenCode workspace's prepaid balance from opencode.ai. This is an account lookup; no model is called.",
+      "fields": [
+        {
+          "name": "billing_key",
+          "doc": "OpenCode key with Read only access, from a workspace owner or admin, required. Use ${ENV_VAR}; never shown in the UI.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "poll_every",
+          "doc": "How often to read it (Go duration, default 60s, minimum 10s).",
+          "value": {
+            "kind": "string"
+          }
+        }
+      ]
+    },
     "OpenRouterQuota": {
       "name": "OpenRouterQuota",
       "doc": "Reads OpenRouter's key limit, daily usage and account balance with the provider's own key. These are account lookups; no model is called.",
@@ -1196,6 +1229,22 @@
           "value": {
             "kind": "object",
             "ref": "OpenAIQuota"
+          }
+        },
+        {
+          "name": "opencode_go",
+          "doc": "Read an OpenCode Go subscription's 5-hour, weekly and monthly windows, using the provider's own key.",
+          "value": {
+            "kind": "object",
+            "ref": "OpenCodeGoQuota"
+          }
+        },
+        {
+          "name": "opencode_zen",
+          "doc": "Read an OpenCode workspace's prepaid (pay-as-you-go) balance, using a separate key with billing read access.",
+          "value": {
+            "kind": "object",
+            "ref": "OpenCodeZenQuota"
           }
         }
       ]

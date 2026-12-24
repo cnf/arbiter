@@ -1,7 +1,8 @@
 // Package quota tracks subscription quota windows (#90): how much of a
 // provider's rolling 5-hour / weekly allowance is used, and when it resets.
 // It also tracks OpenRouter's metered credit (#97, see openrouter.go) and
-// OpenAI's API spend (see openai.go).
+// OpenAI's API spend (see openai.go), and OpenCode's Go windows and prepaid
+// balance (see opencode.go).
 //
 // The numbers are Anthropic's own (the anthropic-ratelimit-unified-* response
 // headers), read second-hand from CLIProxyAPI, which keeps the latest values
@@ -64,6 +65,10 @@ type Snapshot struct {
 	// Metered marks pay-per-use credit (OpenRouter, #97) rather than a
 	// subscription window: shown as dollars, labelled as metered credit.
 	Metered bool
+	// Live marks subscription windows read from the account itself at each
+	// poll (OpenCode Go), so ObservedAt is the poll time and not the last
+	// request through the credential.
+	Live bool
 	// Balance is the account's remaining credit in USD; nil when not read.
 	Balance *float64
 	// UsageToday is the key's spend so far this UTC day in USD; nil when
@@ -78,13 +83,15 @@ type Snapshot struct {
 type Source struct {
 	Provider string
 	// Kind picks the reader: SourceCLIProxyAPI (the default),
-	// SourceOpenRouter or SourceOpenAI.
+	// SourceOpenRouter, SourceOpenAI, SourceOpenCodeGo or
+	// SourceOpenCodeZen.
 	Kind string
 	URL  string
-	// ManagementKey is CLIProxyAPI's management key, or OpenAI's Admin API
-	// key.
+	// ManagementKey is CLIProxyAPI's management key, OpenAI's Admin API key,
+	// or an OpenCode key with billing read access.
 	ManagementKey string
-	// APIKey is the provider's own key (OpenRouter: GET /key and /credits).
+	// APIKey is the provider's own key (OpenRouter: GET /key and /credits;
+	// OpenCode Go: its usage windows).
 	APIKey    string
 	PollEvery time.Duration
 }
@@ -94,6 +101,8 @@ const (
 	SourceCLIProxyAPI = "cliproxyapi"
 	SourceOpenRouter  = "openrouter"
 	SourceOpenAI      = "openai"
+	SourceOpenCodeGo  = "opencode_go"
+	SourceOpenCodeZen = "opencode_zen"
 )
 
 // DefaultPollEvery applies when a source sets no interval. Polling reads the
@@ -251,6 +260,10 @@ func (t *Tracker) poll(ctx context.Context, s Source) {
 		snaps, err = FetchOpenRouter(ctx, t.client, s.URL, s.APIKey, s.Provider)
 	case SourceOpenAI:
 		snaps, err = FetchOpenAI(ctx, t.client, s.URL, s.ManagementKey, s.Provider)
+	case SourceOpenCodeGo:
+		snaps, err = FetchOpenCodeGo(ctx, t.client, s.URL, s.APIKey, s.Provider)
+	case SourceOpenCodeZen:
+		snaps, err = FetchOpenCodeZen(ctx, t.client, s.URL, s.ManagementKey, s.Provider)
 	default:
 		cpa = true
 		snaps, err = FetchCLIProxyAPI(ctx, t.client, s.URL, s.ManagementKey, s.Provider)

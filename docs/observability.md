@@ -142,9 +142,9 @@ Each time the reported figure **moves**, the poll writes a sample to
 upstream's own `observed_at`; polling an idle credential repeats identical
 numbers and adds nothing). The current window's samples are drawn on the
 Overview as a sparkline beside its percentage, with the sample count and the
-first → last utilization in the tooltip. Metered credit (OpenRouter, OpenAI) is not
-sampled: it is read live each poll, so its history would be the poll log rather
-than the window's fill. The samples are what an implied "tokens per window"
+first → last utilization in the tooltip. Metered credit and OpenCode
+Go's windows are not sampled: they are read live each poll, so their history
+would be the poll log rather than the window's fill. The samples are what an implied "tokens per window"
 figure would later be measured from.
 
 ### OpenRouter credit (#97)
@@ -204,7 +204,41 @@ whatever the provider's `endpoint` is. The figures cover the **whole
 organization**, not just the traffic through Arbiter; project and per-key
 limits are not read. Display only: routing does not act on them.
 
-A complete, loadable config with all three quota sources is in
+### OpenCode: Go windows and prepaid balance
+
+OpenCode's subscription (Go) and its pay-as-you-go models (Zen) are separate
+endpoints with separate accounting, so each is its own source on its own
+provider:
+
+```yaml
+providers:
+  opencode-go:
+    key: "${OPENCODE_API_KEY}"
+    billing: subscription
+    quota:
+      opencode_go:
+        poll_every: 60s          # default 60s, minimum 10s
+  opencode-zen:
+    key: "${OPENCODE_API_KEY}"
+    quota:
+      opencode_zen:
+        billing_key: "${OPENCODE_BILLING_KEY}"   # required
+        poll_every: 5m
+```
+
+- `opencode_go` reads the `5h`, `weekly` and `monthly` windows with the
+  provider's own `key`: the subscriber's personal key or a service account key.
+  They are subscription windows, so `quota_used_below` can route on them (see
+  "Routing on quota windows" in [routing.md](routing.md)).
+- `opencode_zen` reads the workspace's prepaid balance, shown as **metered
+  credit**. A models-only key is refused (HTTP 403): `billing_key` needs **Read
+  only** access and must come from a workspace owner or admin. OpenCode does not
+  list this endpoint in its published API document, so it may change.
+
+Both are live account lookups: no inference is sent, and the keys go only to
+`opencode.ai`, whatever the provider's `endpoint` is.
+
+A complete, loadable config with every quota source is in
 **[docs/examples/provider-billing-quota.yaml](examples/provider-billing-quota.yaml)**.
 
 ### Quota as JSON: `GET /admin/quota`

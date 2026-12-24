@@ -20,6 +20,10 @@
 #   openai:       the OpenAI organization's API spend and monthly spend limit.
 #                 `admin_key` is required: an Admin API key, sent only to
 #                 api.openai.com. Account lookups only: no inference is sent.
+#   opencode_go:  an OpenCode Go subscription's 5h, weekly and monthly windows,
+#                 read with the provider's own `key`.
+#   opencode_zen: an OpenCode workspace's prepaid balance. `billing_key` is
+#                 required: a key with Read only access from an owner or admin.
 #   poll_every:   any source; Go duration, default 60s, minimum 10s.
 #
 # See docs/observability.md for how the Overview shows them.
@@ -57,6 +61,24 @@ providers:
     quota:
       openai:
         admin_key: "${OPENAI_ADMIN_KEY}"
+        poll_every: 5m
+  opencode-go:
+    type: "openai"
+    endpoint: "https://opencode.ai/inference/go/v1"
+    key: "${OPENCODE_API_KEY}"
+    models: ["kimi-k3"]
+    billing: subscription
+    quota:
+      opencode_go:
+        poll_every: 60s
+  opencode-zen:
+    type: "openai"
+    endpoint: "https://opencode.ai/zen/v1"
+    key: "${OPENCODE_API_KEY}"
+    models: ["big-pickle"]
+    quota:
+      opencode_zen:
+        billing_key: "${OPENCODE_BILLING_KEY}"
         poll_every: 5m
 
 routers:

@@ -90,3 +90,29 @@ func TestQuotaSourcesOpenAINeverUsesProviderEndpoint(t *testing.T) {
 		t.Errorf("sources = %+v, want [%+v]", got, want)
 	}
 }
+
+func TestQuotaSourcesOpenCode(t *testing.T) {
+	got := quotaSources(&config.Config{Providers: map[string]config.ProviderConfig{
+		"go": {Endpoint: "http://gateway/v1", Key: "inference",
+			Quota: &config.QuotaConfig{OpenCodeGo: &config.OpenCodeGoQuota{}}},
+		"zen": {Endpoint: "http://gateway/v1", Key: "inference",
+			Quota: &config.QuotaConfig{OpenCodeZen: &config.OpenCodeZenQuota{BillingKey: "billing"}}},
+	}})
+	want := []quota.Source{
+		{Provider: "go", Kind: quota.SourceOpenCodeGo, URL: "https://opencode.ai", APIKey: "inference", PollEvery: quota.DefaultPollEvery},
+		{Provider: "zen", Kind: quota.SourceOpenCodeZen, URL: "https://opencode.ai", ManagementKey: "billing", PollEvery: quota.DefaultPollEvery},
+	}
+	if len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
+		t.Errorf("sources = %+v, want %+v", got, want)
+	}
+}
+
+// Live windows are dated by the poll, so sampling them would write a row per
+// poll.
+func TestQuotaSamplesSkipLiveWindows(t *testing.T) {
+	got := quotaSamples([]quota.Snapshot{{Provider: "go", Live: true, ObservedAt: time.Now(),
+		Windows: []quota.Window{{Name: "5h", Utilization: 0.3}}}})
+	if len(got) != 0 {
+		t.Errorf("samples = %+v, want none", got)
+	}
+}

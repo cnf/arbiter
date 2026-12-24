@@ -691,7 +691,8 @@ rules:
     provider: "openrouter"      # metered, no window
 ```
 
-Window names are Anthropic's own: `5h`, `7d`. The numbers are **used**
+Window names are Anthropic's own: `5h`, `7d`. OpenCode Go's are `5h`, `weekly`
+and `monthly`. The numbers are **used**
 fractions (0.9 = 90% used), so the threshold reads as "stop sending traffic
 here once the window reaches this".
 

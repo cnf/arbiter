@@ -50,8 +50,8 @@ type openAISpendLimit struct {
 	} `json:"enforcement"`
 }
 
-// errOpenAINotFound is an HTTP 404 from an admin endpoint.
-var errOpenAINotFound = errors.New("HTTP 404")
+// errNotFound is an HTTP 404 from an account endpoint.
+var errNotFound = errors.New("HTTP 404")
 
 // FetchOpenAI reads the organization's spend this UTC month and its monthly
 // hard spend limit, with an Admin API key. It returns one snapshot for the
@@ -79,9 +79,9 @@ func fetchOpenAI(ctx context.Context, client *http.Client, baseURL, adminKey, pr
 		UsageMonth: &month,
 	}
 	var limit openAISpendLimit
-	err = getOpenAI(ctx, client, base+"/organization/spend_limit", adminKey, &limit)
+	err = getJSON(ctx, client, base+"/organization/spend_limit", adminKey, &limit)
 	switch {
-	case errors.Is(err, errOpenAINotFound):
+	case errors.Is(err, errNotFound):
 		// No spend limit configured: there is no window to show.
 	case err != nil:
 		snap.Err = fmt.Sprintf("openai spend limit: %v", err)
@@ -118,7 +118,7 @@ func openAISpend(ctx context.Context, client *http.Client, base, adminKey string
 		"limit":        {"31"}, // a whole month in one page; the default is 7
 	}
 	var costs openAICosts
-	if err := getOpenAI(ctx, client, base+"/organization/costs?"+query.Encode(), adminKey, &costs); err != nil {
+	if err := getJSON(ctx, client, base+"/organization/costs?"+query.Encode(), adminKey, &costs); err != nil {
 		return 0, nil, err
 	}
 	if costs.HasMore {
@@ -144,7 +144,8 @@ func openAISpend(ctx context.Context, client *http.Client, base, adminKey string
 	return month, today, nil
 }
 
-func getOpenAI(ctx context.Context, client *http.Client, endpoint, bearer string, into any) error {
+// getJSON reads one account endpoint with a bearer key into into.
+func getJSON(ctx context.Context, client *http.Client, endpoint, bearer string, into any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return err
@@ -160,7 +161,7 @@ func getOpenAI(ctx context.Context, client *http.Client, endpoint, bearer string
 		return fmt.Errorf("read: %w", err)
 	}
 	if resp.StatusCode == http.StatusNotFound {
-		return errOpenAINotFound
+		return errNotFound
 	}
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("HTTP %d", resp.StatusCode)

@@ -48,15 +48,15 @@ func quotaSampler(w store.Writer) store.QuotaSampler {
 }
 
 // quotaSamples turns a poll's snapshots into store rows, one per subscription
-// window. Metered credit (OpenRouter) is skipped on purpose: it is read live
-// each poll and its ObservedAt is the poll time, so every poll would look like
+// window. Metered credit and live windows (OpenCode Go) are skipped on
+// purpose: they are read live each poll and their ObservedAt is the poll time, so every poll would look like
 // a new sample and the history would be the poll log rather than the window's
 // fill. A snapshot without an upstream observation (the CPA placeholder, or a
 // metered reading) has nothing to date a sample by.
 func quotaSamples(snaps []quota.Snapshot) []store.QuotaSample {
 	var out []store.QuotaSample
 	for _, s := range snaps {
-		if s.Metered || s.ObservedAt.IsZero() {
+		if s.Metered || s.Live || s.ObservedAt.IsZero() {
 			continue
 		}
 		for _, w := range s.Windows {
@@ -114,6 +114,11 @@ func quotaSources(cfg *config.Config) []quota.Source {
 			// Always OpenAI itself, never p.Endpoint: that may be a gateway,
 			// which must not receive the organization's Admin key.
 			sources = append(sources, quota.Source{Provider: name, Kind: quota.SourceOpenAI, URL: quota.OpenAIBaseURL, ManagementKey: oa.AdminKey, PollEvery: pollEvery(oa.PollEvery)})
+		case p.Quota.OpenCodeGo != nil:
+			sources = append(sources, quota.Source{Provider: name, Kind: quota.SourceOpenCodeGo, URL: quota.OpenCodeBaseURL, APIKey: p.Key, PollEvery: pollEvery(p.Quota.OpenCodeGo.PollEvery)})
+		case p.Quota.OpenCodeZen != nil:
+			zen := p.Quota.OpenCodeZen
+			sources = append(sources, quota.Source{Provider: name, Kind: quota.SourceOpenCodeZen, URL: quota.OpenCodeBaseURL, ManagementKey: zen.BillingKey, PollEvery: pollEvery(zen.PollEvery)})
 		}
 	}
 	sort.Slice(sources, func(i, j int) bool { return sources[i].Provider < sources[j].Provider })

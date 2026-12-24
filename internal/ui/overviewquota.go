@@ -152,6 +152,9 @@ func quotaRows(snaps []quota.Snapshot, samples []store.QuotaSample, now time.Tim
 		} else if !s.ObservedAt.IsZero() {
 			age := now.Sub(s.ObservedAt)
 			row.AsOf = "as of " + fmtAge(age) + " (last request)"
+			if s.Live {
+				row.AsOf = "read " + fmtAge(age)
+			}
 			row.Stale = age > time.Hour
 		}
 		for _, w := range s.Windows {
@@ -200,6 +203,10 @@ func upstreamName(id string) string {
 		return "Qwen"
 	case "iflow":
 		return "iFlow"
+	case "opencode":
+		return "OpenCode"
+	case "opencode-go":
+		return "OpenCode Go"
 	case "openrouter":
 		return "OpenRouter"
 	}

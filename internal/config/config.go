@@ -412,6 +412,12 @@ type QuotaConfig struct {
 	// Read the OpenAI organization's API spend and monthly spend limit,
 	// using a separate Admin API key.
 	OpenAI *OpenAIQuota `yaml:"openai,omitempty"`
+	// Read an OpenCode Go subscription's 5-hour, weekly and monthly
+	// windows, using the provider's own key.
+	OpenCodeGo *OpenCodeGoQuota `yaml:"opencode_go,omitempty"`
+	// Read an OpenCode workspace's prepaid (pay-as-you-go) balance, using a
+	// separate key with billing read access.
+	OpenCodeZen *OpenCodeZenQuota `yaml:"opencode_zen,omitempty"`
 }
 
 // validate checks that exactly one source is set and that it is usable.
@@ -430,14 +436,25 @@ func (q *QuotaConfig) validate(provider string) error {
 		source, poll = "openai", q.OpenAI.PollEvery
 		set++
 	}
+	if q.OpenCodeGo != nil {
+		source, poll = "opencode_go", q.OpenCodeGo.PollEvery
+		set++
+	}
+	if q.OpenCodeZen != nil {
+		source, poll = "opencode_zen", q.OpenCodeZen.PollEvery
+		set++
+	}
 	if set != 1 {
-		return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: quota takes exactly one source (cliproxyapi, openrouter or openai)", provider), nil)
+		return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: quota takes exactly one source (cliproxyapi, openrouter, openai, opencode_go or opencode_zen)", provider), nil)
 	}
 	if q.CLIProxyAPI != nil && q.CLIProxyAPI.URL == "" {
 		return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: quota.cliproxyapi.url is required", provider), nil)
 	}
 	if q.OpenAI != nil && q.OpenAI.AdminKey == "" {
 		return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: quota.openai.admin_key is required (an OpenAI Admin API key; the provider's own key cannot read spend)", provider), nil)
+	}
+	if q.OpenCodeZen != nil && q.OpenCodeZen.BillingKey == "" {
+		return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: quota.opencode_zen.billing_key is required (an OpenCode key with Read only access; a models-only key cannot read the balance)", provider), nil)
 	}
 	if poll != "" {
 		if d, err := time.ParseDuration(poll); err != nil || d < 10*time.Second {
@@ -456,6 +473,28 @@ func (q *QuotaConfig) validate(provider string) error {
 type OpenAIQuota struct {
 	// OpenAI Admin API key, required. Use ${ENV_VAR}; never shown in the UI.
 	AdminKey string `yaml:"admin_key"`
+	// How often to read it (Go duration, default 60s, minimum 10s).
+	PollEvery string `yaml:"poll_every,omitempty"`
+}
+
+// OpenCodeGoQuota reads an OpenCode Go subscription's usage windows from
+// opencode.ai with the provider's own key. This is an account lookup; no
+// model is called.
+//
+// GET /inference/go/v1/usage.
+type OpenCodeGoQuota struct {
+	// How often to read it (Go duration, default 60s, minimum 10s).
+	PollEvery string `yaml:"poll_every,omitempty"`
+}
+
+// OpenCodeZenQuota reads an OpenCode workspace's prepaid balance from
+// opencode.ai. This is an account lookup; no model is called.
+//
+// GET /console/api/billing/status.
+type OpenCodeZenQuota struct {
+	// OpenCode key with Read only access, from a workspace owner or admin,
+	// required. Use ${ENV_VAR}; never shown in the UI.
+	BillingKey string `yaml:"billing_key"`
 	// How often to read it (Go duration, default 60s, minimum 10s).
 	PollEvery string `yaml:"poll_every,omitempty"`
 }
@@ -1169,6 +1208,15 @@ func (c *Config) Redacted() *Config {
 				oa := *p.Quota.OpenAI
 				oa.AdminKey = ""
 				q.OpenAI = &oa
+			}
+			if p.Quota.OpenCodeGo != nil {
+				ocg := *p.Quota.OpenCodeGo // holds no secret: it uses the provider's key
+				q.OpenCodeGo = &ocg
+			}
+			if p.Quota.OpenCodeZen != nil {
+				zen := *p.Quota.OpenCodeZen
+				zen.BillingKey = ""
+				q.OpenCodeZen = &zen
 			}
 			p.Quota = &q
 		}

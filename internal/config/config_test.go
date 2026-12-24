@@ -481,4 +481,33 @@ logging:
 	if cfg.Providers["provider"].Quota.OpenAI.AdminKey != "secret-value" {
 		t.Error("Redacted mutated the live config's admin key")
 	}
+
+	// The OpenCode sources: Go uses the provider's key, the balance its own.
+	for name, bad := range map[string]string{
+		"no billing key":   "      opencode_zen: {}",
+		"both":             "      opencode_go: {}\n      opencode_zen: {billing_key: k}",
+		"go poll too fast": "      opencode_go: {poll_every: 1s}",
+		"go takes no key":  "      opencode_go: {billing_key: k}",
+	} {
+		if _, err := load(bad); err == nil {
+			t.Errorf("opencode %s: want a config error", name)
+		}
+	}
+	cfg, err = load("      opencode_go: {poll_every: 30s}")
+	if err != nil {
+		t.Fatalf("opencode_go source rejected: %v", err)
+	}
+	if got := cfg.Redacted().Providers["provider"].Quota.OpenCodeGo; got == nil || got.PollEvery != "30s" {
+		t.Errorf("redacted opencode_go quota = %+v, want it kept", got)
+	}
+	cfg, err = load("      opencode_zen: {billing_key: secret-value}")
+	if err != nil {
+		t.Fatalf("opencode_zen source rejected: %v", err)
+	}
+	if got := cfg.Redacted().Providers["provider"].Quota.OpenCodeZen; got == nil || got.BillingKey != "" {
+		t.Errorf("redacted opencode_zen quota = %+v, want key blanked", got)
+	}
+	if cfg.Providers["provider"].Quota.OpenCodeZen.BillingKey != "secret-value" {
+		t.Error("Redacted mutated the live config's billing key")
+	}
 }

@@ -149,3 +149,39 @@ func fastestMember(members []AliasMember, lookup CostLatencyLookup) AliasMember 
 	}
 	return members[best]
 }
+
+// memberLatency measures a group member that names another alias as what
+// that alias resolves to. Measurements are recorded under concrete
+// provider/model pairs, so without this an alias member would never count as
+// measured, would always rank first, and would keep its siblings from ever
+// being picked.
+type memberLatency struct {
+	r      *AliasResolver
+	lookup CostLatencyLookup
+	depth  int
+}
+
+func (m memberLatency) Lookup(provider, model string) (types.ModelCost, bool) {
+	if m.lookup == nil {
+		return types.ModelCost{}, false
+	}
+	return m.lookup.Lookup(provider, model)
+}
+
+func (m memberLatency) Latency(provider, model string) (int64, bool) {
+	src, ok := m.lookup.(latencySource)
+	if !ok {
+		return 0, false
+	}
+	if _, isAlias := m.r.aliases[provider]; isAlias {
+		p, inner, _, err := m.r.resolve(provider, m.depth+1, m.lookup)
+		if err != nil {
+			return 0, false
+		}
+		if model == "" {
+			model = inner
+		}
+		provider = p
+	}
+	return src.Latency(provider, model)
+}

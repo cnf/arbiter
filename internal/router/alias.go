@@ -196,7 +196,11 @@ func (r *AliasResolver) resolve(name string, depth int, lookup CostLatencyLookup
 		if len(a.Members) == 0 {
 			return "", "", true, fmt.Errorf("alias %q: group has no members", name)
 		}
-		member := r.pick(a.Members, a.Select, lookup)
+		pickLookup := lookup
+		if a.Select == "fastest" {
+			pickLookup = memberLatency{r: r, lookup: lookup, depth: depth}
+		}
+		member := r.pick(a.Members, a.Select, pickLookup)
 		// A member's Provider may itself be an alias name.
 		innerProvider, innerModel, isAlias, err := r.resolve(member.Provider, depth+1, lookup)
 		if err != nil {

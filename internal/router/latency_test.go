@@ -101,3 +101,24 @@ func TestFastestClassifierUsesItsOwnTable(t *testing.T) {
 		t.Errorf("classifier pick = %q (%v), want b", p, err)
 	}
 }
+
+// A member naming another alias is measured as what that alias resolves to;
+// otherwise it would always look unmeasured and always win.
+func TestFastestAliasMemberIsMeasuredThroughItsTarget(t *testing.T) {
+	m := NewMeasuredLatency()
+	m.Set(map[[2]string]LatencySample{
+		{"a", "x"}: {MedianMs: 900, Samples: 10},
+		{"b", "y"}: {MedianMs: 100, Samples: 10},
+	})
+	aliases := map[string]Alias{
+		"slow": {Name: "slow", Type: "pinned", Provider: "a", Model: "x"},
+		"g": {Name: "g", Type: "group", Select: "fastest", Members: []AliasMember{
+			{Provider: "slow"}, {Provider: "b", Model: "y"},
+		}},
+	}
+	providers := map[string]types.ProviderConfig{"a": {Name: "a"}, "b": {Name: "b"}}
+	r := NewAliasResolver(aliases, providers, nil, WithMeasuredLatency(nil, m))
+	if p, _, _, err := r.Resolve("g"); err != nil || p != "b" {
+		t.Errorf("pick = %q (%v), want b (the alias member resolves to the slower a/x)", p, err)
+	}
+}

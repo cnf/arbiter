@@ -159,7 +159,7 @@ func (p *Pipeline) resolveOneShotRoute(ctx context.Context, e *types.Endpoint, m
 	if p.declaredAnywhere(model) {
 		return types.Route{}, arbitererrors.NewUnknownModelError(fmt.Sprintf("model %q is not %s; list it under a provider's %s to use it here", model, e.Noun, e.List))
 	}
-	if model != "" && (p.aliasResolver == nil || !p.aliasResolver.Has(model)) {
+	if model != "" && (p.aliasResolver == nil || !p.aliasResolver.HasPublic(model)) {
 		return types.Route{}, arbitererrors.NewUnknownModelError(fmt.Sprintf("model %q is not a configured %s or alias", model, strings.TrimPrefix(strings.TrimPrefix(e.Noun, "an "), "a ")))
 	}
 
@@ -189,7 +189,7 @@ func (p *Pipeline) resolveOneShotRoute(ctx context.Context, e *types.Endpoint, m
 // alphabetically first such provider. Other providers listing the same model
 // become its fallbacks.
 func (p *Pipeline) literalOneShotRoute(e *types.Endpoint, model string) (types.Route, bool) {
-	if model == "" || (p.aliasResolver != nil && p.aliasResolver.Has(model)) {
+	if model == "" || (p.aliasResolver != nil && p.aliasResolver.HasPublic(model)) {
 		return types.Route{}, false
 	}
 	for _, name := range p.sortedProviders() {

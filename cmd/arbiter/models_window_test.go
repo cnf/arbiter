@@ -30,6 +30,22 @@ func TestModelsAdvertiseAliasContextWindow(t *testing.T) {
 	}
 }
 
+func TestModelsOmitInternalAliases(t *testing.T) {
+	cfg := &config.Config{Aliases: map[string]config.AliasConfig{
+		"public": {Type: "pinned", Provider: "p", Model: "m"},
+		"hidden": {Type: "pinned", Provider: "p", Model: "m", Internal: true},
+	}}
+	models := configuredModels(cfg)
+	if len(models) != 1 || models[0].ID != "public" {
+		t.Errorf("models = %+v, want only public", models)
+	}
+	// The flag must also reach the resolver, which refuses direct use.
+	r := buildAliasResolver(cfg.Aliases, nil, nil)
+	if r.HasPublic("hidden") || !r.Has("hidden") || !r.HasPublic("public") {
+		t.Error("resolver does not carry the internal flag")
+	}
+}
+
 // /models lists embedding models marked mode "embedding" (#127); a model in
 // both lists is listed once, as chat.
 func TestModelsListEmbeddingModels(t *testing.T) {

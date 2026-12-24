@@ -140,7 +140,8 @@ func guardrailSummary(g config.GuardrailConfig) string {
 }
 
 // modelNames lists what a client can put in `model`: aliases first (they
-// are the designed entry points), then the real models.
+// are the designed entry points), then the real models. Internal aliases are
+// listed too, marked as such: this is the operator's view.
 func modelNames(cfg *config.Config) []flowName {
 	var out []flowName
 	names := make([]string, 0, len(cfg.Aliases))
@@ -171,6 +172,9 @@ func modelNames(cfg *config.Config) []flowName {
 				ms = append(ms, target(m.Provider, m.Model))
 			}
 			fn.Effect = orDefault(a.Select, "random") + " of " + strings.Join(ms, ", ")
+		}
+		if a.Internal {
+			fn.Effect += " (internal: clients cannot name it)"
 		}
 		out = append(out, fn)
 	}

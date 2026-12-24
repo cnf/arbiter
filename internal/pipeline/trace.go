@@ -110,7 +110,7 @@ func (p *Pipeline) Trace(ctx context.Context, req *types.NormalizedRequest) Trac
 
 	if _, literal := p.literalModelRoute(req.Model); literal {
 		t.ByName = true
-	} else if p.aliasResolver != nil && p.aliasResolver.Has(req.Model) {
+	} else if p.aliasResolver != nil && p.aliasResolver.HasPublic(req.Model) {
 		if _, force := p.aliasResolver.Force(req.Model); !force {
 			t.ByName = true
 		}

@@ -604,6 +604,11 @@ type AliasConfig struct {
 	//
 	// #98.
 	ContextWindowMode string `yaml:"context_window_mode,omitempty"`
+
+	// Keeps the alias out of /models and refuses requests that name it, as if
+	// it did not exist. Rules, classifiers and other aliases can still use it.
+	// Pinned and group aliases only.
+	Internal bool `yaml:"internal,omitempty"`
 }
 
 // AliasMemberConfig is one candidate of a group alias. Provider may name

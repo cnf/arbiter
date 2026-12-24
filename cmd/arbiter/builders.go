@@ -16,7 +16,7 @@ import (
 )
 
 // configuredModels lists every model a client can name in a request:
-// concrete provider models, plus every configured alias — force-aliases
+// concrete provider models, plus every alias not marked internal — force-aliases
 // included, since REQUIREMENTS.md §1 makes aliases client-facing regardless
 // of shape. An alias is advertised with Provider "alias" rather than a
 // resolved target, since group/force aliases don't resolve to one fixed
@@ -82,6 +82,9 @@ func configuredModels(cfg *config.Config) []arbiterhttp.Model {
 	// Left unknown rather than guessed at from the members — except a window
 	// the alias itself declares (#91), which routing then enforces.
 	for name, a := range cfg.Aliases {
+		if a.Internal {
+			continue
+		}
 		m := arbiterhttp.Model{ID: name, Provider: "alias"}
 		if a.ContextWindow > 0 {
 			w := a.ContextWindow
@@ -433,6 +436,7 @@ func buildAliasResolver(aliasesCfg map[string]config.AliasConfig, providers map[
 
 			ContextWindow:    a.ContextWindow,
 			ContextWindowFit: a.ContextWindowMode == config.ContextWindowFit,
+			Internal:         a.Internal,
 		}
 		for _, m := range a.Members {
 			alias.Members = append(alias.Members, router.AliasMember{Provider: m.Provider, Model: m.Model})

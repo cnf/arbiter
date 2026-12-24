@@ -1032,3 +1032,21 @@ aliases:
 		}
 	}
 }
+
+func TestInternalAlias(t *testing.T) {
+	cfg := loadConfigOK(t, baseConfig+`
+aliases:
+  hidden:
+    type: pinned
+    provider: claude
+    model: "claude-3-opus"
+    internal: true
+`)
+	if !cfg.Aliases["hidden"].Internal {
+		t.Fatal("internal = false, want true")
+	}
+	bad := &Config{Aliases: map[string]AliasConfig{"auto": {Force: map[string][]string{}, Internal: true}}}
+	if err := bad.validateAliases(); err == nil || !strings.Contains(err.Error(), "internal belongs on a pinned or group alias") {
+		t.Fatalf("internal force alias: err = %v, want refusal", err)
+	}
+}

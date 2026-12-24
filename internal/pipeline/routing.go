@@ -20,7 +20,9 @@ func (p *Pipeline) resolveRoute(ctx context.Context, req *types.NormalizedReques
 		return route, sig, nil
 	}
 
-	if hasKey {
+	// An alias made internal by a reload may still have pins from when clients
+	// could name it; they must not keep serving it.
+	if hasKey && !p.internalAlias(req.Model) {
 		if pin, ok := p.affinity.getPin(ctx, req.SessionKey, promptHash, req.Model); ok {
 			provider, model := pin.Provider, pin.Model
 			if _, cooling := p.onCooldown(provider); !cooling {
@@ -89,7 +91,7 @@ func (p *Pipeline) resolveRoute(ctx context.Context, req *types.NormalizedReques
 		return types.Route{}, types.Signals{}, arbitererrors.NewUnknownModelError(
 			fmt.Sprintf("model %q: variant suffixes apply to provider models only, not to alias %q (declare a separate pinned alias for the variant instead)", req.Model, base))
 	}
-	if req.Model != "" && (p.aliasResolver == nil || !p.aliasResolver.Has(req.Model)) {
+	if req.Model != "" && (p.aliasResolver == nil || !p.aliasResolver.HasPublic(req.Model)) {
 		return types.Route{}, types.Signals{}, arbitererrors.NewUnknownModelError(
 			fmt.Sprintf("model %q is not a configured provider model or alias", req.Model))
 	}
@@ -183,16 +185,21 @@ func (p *Pipeline) classifyLiteral(ctx context.Context, req *types.NormalizedReq
 	return sig
 }
 
+// internalAlias reports whether model names an alias clients may not use.
+func (p *Pipeline) internalAlias(model string) bool {
+	return p.aliasResolver != nil && p.aliasResolver.Has(model) && !p.aliasResolver.HasPublic(model)
+}
+
 // aliasWithVariant reports whether model is a configured alias name with
 // ":variant" segments appended (e.g. "auto:free"). That is rejected rather
 // than routed: an alias need not resolve to a provider that understands
 // variants, and silently dropping the suffix could put a ":free" request on a
 // paid model.
 func (p *Pipeline) aliasWithVariant(model string) (string, bool) {
-	if p.aliasResolver == nil || model == "" || p.aliasResolver.Has(model) {
+	if p.aliasResolver == nil || model == "" || p.aliasResolver.HasPublic(model) {
 		return "", false
 	}
-	base, variants, ok := types.ResolveModelVariant(model, p.aliasResolver.Has)
+	base, variants, ok := types.ResolveModelVariant(model, p.aliasResolver.HasPublic)
 	if !ok || len(variants) == 0 {
 		return "", false
 	}
@@ -213,7 +220,7 @@ func (p *Pipeline) literalModelRoute(model string) (types.Route, bool) {
 	// matched exactly by the alias step instead.
 	var name string
 	var ok bool
-	if p.aliasResolver == nil || !p.aliasResolver.Has(model) {
+	if p.aliasResolver == nil || !p.aliasResolver.HasPublic(model) {
 		var base string
 		base, _, ok = types.ResolveModelVariant(model, func(m string) bool {
 			_, hit := p.literalModels[m]
@@ -242,9 +249,10 @@ func (p *Pipeline) literalModelRoute(model string) (types.Route, bool) {
 
 // aliasRoute resolves a client-named pinned/group alias into a concrete
 // route. Force aliases and non-alias names yield ok=false so the caller
-// proceeds to classification and rule matching.
+// proceeds to classification and rule matching. So do internal aliases, which
+// the caller then refuses as unknown.
 func (p *Pipeline) aliasRoute(name string) (types.Route, bool) {
-	if p.aliasResolver == nil || name == "" {
+	if p.aliasResolver == nil || !p.aliasResolver.HasPublic(name) {
 		return types.Route{}, false
 	}
 	if _, isForce := p.aliasResolver.Force(name); isForce {

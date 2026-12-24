@@ -151,9 +151,32 @@ default — is in
 **[docs/examples/router-policy-rules.yaml](examples/router-policy-rules.yaml)**.
 
 Aliases are client-facing and appear in `/models` alongside provider models
-(listed with provider `"alias"`). Any rule `target` may name an alias, and a
+(listed with provider `"alias"`), unless marked
+[`internal`](#internal-aliases-internal-true). Any rule `target` may name an alias, and a
 group member may itself be another alias; resolution is depth-limited and a
 cycle is rejected at config load.
+
+### Internal aliases (`internal: true`)
+
+A pinned or group alias that only the config should use, such as a rule target
+or a classifier's model, can be hidden from clients:
+
+```yaml
+aliases:
+  cheap-classifier:
+    type: "pinned"
+    provider: "claude"
+    model: "claude-3-haiku-20250307"
+    internal: true
+```
+
+It is left out of `/models`, and a request naming it gets the same 400 as an
+unknown model name, so probing does not reveal it. Rule targets, classifiers
+and other aliases' members use it as usual. The admin UI still shows it.
+
+This hides the alias, not the models behind it: those stay listed and can be
+requested by name. `internal` on a force alias is rejected at config load,
+since only clients can name one.
 
 ### Declaring what an alias's traffic IS (`request_kind`)
 

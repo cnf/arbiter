@@ -359,6 +359,10 @@ classifiers:
 #   auto-1m:
 #     force: {}
 #     context_window: 1000000
+#
+# A pinned or group alias may set `internal: true`: it is left out of /models
+# and a client naming it gets the unknown-model error, while rules, classifiers
+# and other aliases can still use it.
 aliases:
   auto:
     force: {}                      # full auto: no axis forced

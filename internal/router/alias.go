@@ -60,6 +60,10 @@ type Alias struct {
 	// ContextWindowFit: the window is advertised but not required of every
 	// model (#98) — routing only checks that the request fits.
 	ContextWindowFit bool
+
+	// Internal: only the config (rules, classifiers, other aliases) may name
+	// this alias. To a client it does not exist; see HasPublic.
+	Internal bool
 }
 
 // AliasMember is one candidate within a group alias. Provider may itself be
@@ -99,6 +103,14 @@ func NewAliasResolver(aliases map[string]Alias, providers map[string]types.Provi
 func (r *AliasResolver) Has(name string) bool {
 	_, ok := r.aliases[name]
 	return ok
+}
+
+// HasPublic reports whether name is an alias a client may name. An internal
+// alias reports false, the same as an unknown name, so callers handling a
+// client's model cannot answer the two differently.
+func (r *AliasResolver) HasPublic(name string) bool {
+	a, ok := r.aliases[name]
+	return ok && !a.Internal
 }
 
 // Force returns the axis overrides for a force-style alias, and whether name

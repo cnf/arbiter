@@ -95,6 +95,11 @@ func (c *Config) validateAliases() error {
 			if a.Type != "" {
 				return arbitererrors.NewConfigError(fmt.Sprintf("alias %q: force alias must not also set type", name), nil)
 			}
+			// Only a client can name a force alias (rules and classifiers
+			// need a destination), so an internal one would be unreachable.
+			if a.Internal {
+				return arbitererrors.NewConfigError(fmt.Sprintf("alias %q: internal belongs on a pinned or group alias; only clients can name a force alias, so an internal one could never be used", name), nil)
+			}
 			for axis := range a.Force {
 				if from, renamed := RenamedAxisSpelling(axis); renamed {
 					return arbitererrors.NewConfigError(fmt.Sprintf("alias %q: force names %q, which was renamed to %q; update the config", name, axis, from), nil)

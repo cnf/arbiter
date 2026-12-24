@@ -40,6 +40,10 @@
           "description": "Makes this a force alias: these classification labels are set on the request before the router rules run, for example {domain: [code]}. Use force or type, not both.",
           "type": "object"
         },
+        "internal": {
+          "description": "Keeps the alias out of /models and refuses requests that name it, as if it did not exist. Rules, classifiers and other aliases can still use it. Pinned and group aliases only.",
+          "type": "boolean"
+        },
         "members": {
           "description": "group: the candidates to choose from.",
           "items": {

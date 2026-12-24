@@ -248,8 +248,10 @@ func dryRunFormFrom(cfg *config.Config, r *http.Request) dryRunForm {
 // modelChoices lists the names a client can send, aliases first.
 func modelChoices(cfg *config.Config) []string {
 	var aliases, models []string
-	for n := range cfg.Aliases {
-		aliases = append(aliases, n)
+	for n, a := range cfg.Aliases {
+		if !a.Internal {
+			aliases = append(aliases, n)
+		}
 	}
 	sort.Strings(aliases)
 	seen := map[string]bool{}

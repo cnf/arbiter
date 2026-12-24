@@ -73,10 +73,15 @@ func (p *Pipeline) recordClassifierCalls(req *types.NormalizedRequest, sig types
 				axes[classifier.AxisWorkload] = sig.Workload
 			}
 		}
+		// Priced like a client request (#14): the call is real spend on its
+		// provider, or virtual spend under a subscription.
+		usage := call.Usage
+		usage.CostUSD = p.computeCost(call.Provider, call.Model, usage)
 		p.record(store.Event{
 			TraceID:          req.TraceID,
 			SessionKey:       req.SessionKey,
 			Kind:             "classifier",
+			Billing:          p.billingOf(call.Provider),
 			ArrivalTs:        arrivalTs,
 			Format:           req.OriginalFormat,
 			Provider:         call.Provider,
@@ -86,7 +91,7 @@ func (p *Pipeline) recordClassifierCalls(req *types.NormalizedRequest, sig types
 			Difficulty:       axes[classifier.AxisDifficulty],
 			Workload:         axes[classifier.AxisWorkload],
 			Confidence:       confidence,
-			Usage:            call.Usage,
+			Usage:            usage,
 			LatencyMs:        call.LatencyMs,
 			StatusCode:       call.StatusCode,
 			Error:            call.Error,

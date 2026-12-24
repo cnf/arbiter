@@ -102,6 +102,12 @@ before #89 have none and count as metered. The Overview's Cost cell is real
 cost, with any virtual cost beside it, never summed in; cost per 1M tokens
 uses list price for every request so routes stay comparable.
 
+A model-backed classifier's own call is priced and stamped with its provider's
+billing the same way (#14). That cost shows on the classifier's row and in its
+session's total; the Overview, Models and stats figures count client requests
+only. Classifier rows recorded before this have no billing, and a cost only
+where the upstream reported one.
+
 ```yaml
 providers:
   claude:

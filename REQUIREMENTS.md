@@ -58,7 +58,8 @@ Add:
 - **Cost/budget caps** — stop on $ spend crossing a threshold (day/month),
   distinct from request-count rate limiting. **DONE** (#14), as a routing
   check rather than a guardrail: a capped provider is skipped.
-- **Upstream-mirrored limits** — both budget caps and rate limits should be
+- **Upstream-mirrored limits** (**DONE**, #14: a provider's `budget:` and
+  `limits:`; showing how much is used is still open) — both budget caps and rate limits should be
   definable *per-provider* to mirror the upstream's own published/observed
   limits (e.g. OpenRouter free-tier: 10 req/min, 1000 req/day), not only as
   a single global cap. Purpose is twofold: prevent Arbiter from hammering
@@ -213,6 +214,7 @@ Explicitly out of scope:
 - **Budget caps** — spend-based, distinct from the existing request-count
   `rate_limit` guardrail. **DONE** (#14).
 - **Per-provider rate/budget limits that mirror upstream published limits**
+  (**DONE**, #14, except the "quota used" view)
   — config to declare e.g. OpenRouter-free's 10/min, 1000/day, and enforce
   it the same way the existing guardrail enforces its own global counters,
   but scoped by provider and feeding the dashboard's "quota used" view.

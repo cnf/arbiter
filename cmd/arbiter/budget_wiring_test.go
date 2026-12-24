@@ -90,7 +90,7 @@ routing: { fallback_providers: ["spare"] }
 			t.Fatal(err)
 		}
 		defer func() { _ = reader.Close() }()
-		spend := pipeline.NewSpendLedger()
+		spend := pipeline.NewUsageLedger()
 		if err := spend.Seed(context.Background(), reader); err != nil {
 			t.Fatalf("Seed: %v", err)
 		}

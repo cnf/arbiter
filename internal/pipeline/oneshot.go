@@ -264,12 +264,12 @@ func (p *Pipeline) tryOneShot(ctx context.Context, e *types.Endpoint, route type
 
 	var lastErr error
 	var cooling []string
-	var budget budgetSkips
+	var caps capSkips
 candidates:
 	for _, cand := range candidates {
-		if over := p.overBudget(cand.Provider); over != nil {
-			p.logBudgetSkip(ctx, cand, over)
-			budget.add(over)
+		if over := p.capped(cand.Provider, cand.Model); over != nil {
+			p.logCapSkip(ctx, cand, over)
+			caps.add(over)
 			continue
 		}
 		if until, on := p.onCooldown(cand.Provider); on {
@@ -304,13 +304,13 @@ candidates:
 			}
 		}
 	}
-	if lastErr == nil && budget.any() && len(cooling) == 0 {
-		return nil, nil, types.Route{}, budget.err()
+	if lastErr == nil && caps.any() && len(cooling) == 0 {
+		return nil, nil, types.Route{}, caps.err()
 	}
 	if lastErr == nil {
 		msg := fmt.Sprintf("every provider serving %s is in cooldown (%s)", route.Model, strings.Join(cooling, ", "))
-		if budget.any() {
-			msg = fmt.Sprintf("no provider serving %s is available: in cooldown: %s; budget cap reached: %s", route.Model, strings.Join(cooling, ", "), budget.String())
+		if caps.any() {
+			msg = fmt.Sprintf("no provider serving %s is available: in cooldown: %s; at a cap: %s", route.Model, strings.Join(cooling, ", "), caps.String())
 		}
 		lastErr = arbitererrors.NewUpstreamError(route.Provider, http.StatusTooManyRequests, msg, nil)
 	}

@@ -1243,6 +1243,17 @@
             "kind": "object",
             "ref": "BudgetConfig"
           }
+        },
+        {
+          "name": "limits",
+          "doc": "Request limits to stay under, usually the upstream's own. Once one is reached, requests it covers go to the next candidate until it frees up.",
+          "value": {
+            "kind": "list",
+            "elem": {
+              "kind": "object",
+              "ref": "RequestLimitConfig"
+            }
+          }
         }
       ]
     },
@@ -1306,6 +1317,36 @@
         {
           "name": "per_day",
           "doc": "Maximum requests per day; 0 means no per-day limit.",
+          "value": {
+            "kind": "int"
+          }
+        }
+      ]
+    },
+    "RequestLimitConfig": {
+      "name": "RequestLimitConfig",
+      "doc": "One request limit. At least one period is required.",
+      "fields": [
+        {
+          "name": "models",
+          "doc": "The models it covers, counted together, by the name sent upstream; * matches anything (\"*:free\"). Omitted means every model of the provider.",
+          "value": {
+            "kind": "list",
+            "elem": {
+              "kind": "string"
+            }
+          }
+        },
+        {
+          "name": "per_minute",
+          "doc": "Most requests in any 60 seconds. Omitted or 0 means no such limit.",
+          "value": {
+            "kind": "int"
+          }
+        },
+        {
+          "name": "per_day",
+          "doc": "Most requests per day, resetting at 00:00 UTC. Omitted or 0 means no such limit.",
           "value": {
             "kind": "int"
           }

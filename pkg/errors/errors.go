@@ -182,27 +182,38 @@ func NewUpstreamError(provider string, statusCode int, msg string, cause error) 
 	}
 }
 
-// BudgetError is raised when a request is not sent because a configured
-// spend cap is reached (#14). It is Arbiter's own refusal, not an upstream's,
-// and its message says so. The status is 402 rather than 429: a client backs
-// off and retries on a 429, which cannot help before the cap resets.
-type BudgetError struct {
+// LimitError is raised when a request is not sent because a configured spend
+// cap or request limit is reached (#14). It is Arbiter's own refusal, not an
+// upstream's, and its message says so.
+type LimitError struct {
 	*ArbiterError
 	StatusCode int
-	// Detail names the cap, what was spent and when it resets.
+	// Detail names the limit, what was used and when it resets.
 	Detail string
-	// Until is when the cap resets.
+	// Until is when the limit resets.
 	Until time.Time
 }
 
-// NewBudgetError creates a new budget error.
-func NewBudgetError(detail string, until time.Time) *BudgetError {
-	return &BudgetError{
+// NewBudgetError is the refusal for a spend cap. The status is 402 rather
+// than 429: a client backs off and retries on a 429, which cannot help before
+// the cap resets.
+func NewBudgetError(detail string, until time.Time) *LimitError {
+	return newLimitError(402, "BUDGET_REACHED", "budget cap reached: ", detail, until)
+}
+
+// NewRequestLimitError is the refusal for a request limit: a 429, like the
+// upstream's own would be.
+func NewRequestLimitError(detail string, until time.Time) *LimitError {
+	return newLimitError(429, "REQUEST_LIMIT_REACHED", "request limit reached: ", detail, until)
+}
+
+func newLimitError(status int, code, what, detail string, until time.Time) *LimitError {
+	return &LimitError{
 		ArbiterError: &ArbiterError{
-			Code:    "BUDGET_REACHED",
-			Message: "Arbiter did not send this request, budget cap reached: " + detail,
+			Code:    code,
+			Message: "Arbiter did not send this request, " + what + detail,
 		},
-		StatusCode: 402,
+		StatusCode: status,
 		Detail:     detail,
 		Until:      until,
 	}
@@ -267,11 +278,11 @@ func StatusFor(err error) int {
 	var upstreamErr *UpstreamError
 	var translationErr *TranslationError
 	var windowErr *ContextWindowError
-	var budgetErr *BudgetError
+	var limitErr *LimitError
 
 	switch {
-	case stderrors.As(err, &budgetErr):
-		return budgetErr.StatusCode
+	case stderrors.As(err, &limitErr):
+		return limitErr.StatusCode
 	case stderrors.As(err, &windowErr):
 		return windowErr.StatusCode
 	case stderrors.As(err, &guardrailErr):

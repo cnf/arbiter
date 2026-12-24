@@ -651,7 +651,7 @@ func (c *DecisionsClassifier) candidates() ([]types.Route, error) {
 }
 
 // SetProviderCheck makes the classifier pass over candidates check refuses.
-func (c *DecisionsClassifier) SetProviderCheck(check func(provider string) error) {
+func (c *DecisionsClassifier) SetProviderCheck(check func(provider, model string) error) {
 	if c.target != nil {
 		c.target.check = check
 	}

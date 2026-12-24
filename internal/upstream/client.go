@@ -49,6 +49,23 @@ type HTTPClient struct {
 	// observeRateLimit, when set, sees every response's rate-limit headers
 	// (see SetRateLimitHeaderObserver).
 	observeRateLimit RateLimitHeaderObserver
+
+	// countRequest, when set, is told of every request about to be sent (see
+	// SetRequestCounter).
+	countRequest func(provider, model string)
+}
+
+// SetRequestCounter installs count, called once for every HTTP request sent
+// upstream: retries, fallbacks and classifier calls included, since the
+// upstream's own request limits count those too (#14).
+func (c *HTTPClient) SetRequestCounter(count func(provider, model string)) {
+	c.countRequest = count
+}
+
+func (c *HTTPClient) sending(route types.Route) {
+	if c.countRequest != nil {
+		c.countRequest(route.Provider, route.Model)
+	}
 }
 
 // NewHTTPClient creates an upstream HTTP client. Per-request timeouts come
@@ -87,6 +104,7 @@ func (c *HTTPClient) Send(ctx context.Context, route types.Route, req *types.Nor
 		return nil, err
 	}
 
+	c.sending(route)
 	body, _, err := c.doAndRead(route.Provider, httpReq, "read response body")
 	if err != nil {
 		return nil, err

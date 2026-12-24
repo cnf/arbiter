@@ -305,26 +305,26 @@ type Target struct {
 	// their chat models (#127): a decisions classifier's target.
 	Decisions bool
 
-	// check, when set, returns why a provider may not be used now (a spend
+	// check, when set, returns why a provider's model may not be used now (a
 	// cap, #14), or nil. See SetProviderCheck.
-	check func(provider string) error
+	check func(provider, model string) error
 }
 
 // ProviderChecked is implemented by the classifiers that call an upstream
 // themselves. The check is set after construction because it belongs to the
 // pipeline, which is built from the classifiers.
 type ProviderChecked interface {
-	SetProviderCheck(check func(provider string) error)
+	SetProviderCheck(check func(provider, model string) error)
 }
 
 // SetProviderCheck makes the classifier pass over candidates check refuses.
-func (c *LLMClassifier) SetProviderCheck(check func(provider string) error) {
+func (c *LLMClassifier) SetProviderCheck(check func(provider, model string) error) {
 	if c.target != nil {
 		c.target.check = check
 	}
 }
 
-// candidates is routes without the providers check refuses. With every one
+// candidates is routes without the ones check refuses. With every one
 // refused it returns the last reason, so the call is recorded as failed with
 // it and the classifier's fallback takes over.
 func (t *Target) candidates(resolver *router.AliasResolver, providers map[string]types.ProviderConfig) ([]types.Route, error) {
@@ -335,7 +335,7 @@ func (t *Target) candidates(resolver *router.AliasResolver, providers map[string
 	var usable []types.Route
 	var refused error
 	for _, r := range routes {
-		if why := t.check(r.Provider); why != nil {
+		if why := t.check(r.Provider, r.Model); why != nil {
 			refused = why
 			continue
 		}

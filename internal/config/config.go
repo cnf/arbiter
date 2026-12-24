@@ -409,6 +409,52 @@ type ProviderConfig struct {
 	//
 	// #14.
 	Budget *BudgetConfig `yaml:"budget,omitempty"`
+	// Request limits to stay under, usually the upstream's own. Once one is
+	// reached, requests it covers go to the next candidate until it frees up.
+	//
+	// #14.
+	Limits []RequestLimitConfig `yaml:"limits,omitempty"`
+}
+
+// RequestLimitConfig is one request limit. At least one period is required.
+type RequestLimitConfig struct {
+	// The models it covers, counted together, by the name sent upstream; *
+	// matches anything ("*:free"). Omitted means every model of the provider.
+	Models []string `yaml:"models,omitempty"`
+	// Most requests in any 60 seconds. Omitted or 0 means no such limit.
+	PerMinute int `yaml:"per_minute,omitempty"`
+	// Most requests per day, resetting at 00:00 UTC. Omitted or 0 means no
+	// such limit.
+	PerDay int `yaml:"per_day,omitempty"`
+}
+
+// RequestLimits is p's limits as the pipeline's type.
+func (p ProviderConfig) RequestLimits() []types.RequestLimit {
+	var out []types.RequestLimit
+	for _, l := range p.Limits {
+		out = append(out, types.RequestLimit{Models: l.Models, PerMinute: l.PerMinute, PerDay: l.PerDay})
+	}
+	return out
+}
+
+// validateLimits rejects a limit that could never apply. A name without a *
+// must be a declared model, so a typo does not silently lift the limit.
+func (p ProviderConfig) validateLimits(provider string) error {
+	for i, l := range p.Limits {
+		where := fmt.Sprintf("provider %q: limits[%d]", provider, i)
+		if l.PerMinute < 0 || l.PerDay < 0 {
+			return arbitererrors.NewConfigError(where+": per_minute and per_day must be 0 or more", nil)
+		}
+		if l.PerMinute == 0 && l.PerDay == 0 {
+			return arbitererrors.NewConfigError(where+": set per_minute, per_day or both", nil)
+		}
+		for _, m := range l.Models {
+			if !strings.Contains(m, "*") && !p.declaresAny(m) && !p.declaresDecision(m) {
+				return arbitererrors.NewConfigError(fmt.Sprintf("%s: model %q is not declared by this provider (use * to match several)", where, m), nil)
+			}
+		}
+	}
+	return nil
 }
 
 // BudgetConfig is a spend cap in US dollars. Each period is optional.
@@ -779,6 +825,9 @@ func (c *Config) Validate() error {
 			return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: unknown billing %q (want %q or %q)", name, p.Billing, BillingMetered, BillingSubscription), nil)
 		}
 		if err := p.Budget.validate(fmt.Sprintf("provider %q: ", name)); err != nil {
+			return err
+		}
+		if err := p.validateLimits(name); err != nil {
 			return err
 		}
 		if caps := p.Budget.Caps(); p.Billing == BillingSubscription && (caps.Day > 0 || caps.Month > 0) {

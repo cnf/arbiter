@@ -53,3 +53,21 @@ func TestBudgetConfigRejects(t *testing.T) {
 		}
 	}
 }
+
+func TestRequestLimitConfig(t *testing.T) {
+	cfg := loadConfigOK(t, budgetConfig(`    limits: [ { models: ["*:free", "m"], per_minute: 20, per_day: 1000 } ]`, ""))
+	got := cfg.Providers["p"].RequestLimits()
+	if len(got) != 1 || got[0].PerMinute != 20 || got[0].PerDay != 1000 || len(got[0].Models) != 2 {
+		t.Errorf("limits = %+v", got)
+	}
+	for name, tt := range map[string]struct{ yaml, want string }{
+		"no period":        {`{ models: ["m"] }`, "set per_minute, per_day or both"},
+		"negative":         {`{ per_day: -1 }`, "0 or more"},
+		"undeclared model": {`{ models: ["typo"], per_day: 1 }`, `model "typo" is not declared`},
+	} {
+		err := loadConfig(t, budgetConfig("    limits: [ "+tt.yaml+" ]", ""))
+		if err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%s: err = %v, want it to mention %q", name, err, tt.want)
+		}
+	}
+}

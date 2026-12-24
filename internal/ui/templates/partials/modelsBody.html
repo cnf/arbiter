@@ -28,7 +28,7 @@ the field unset): unknown, never zero. */}}
   <div class="config-card models-card">
     <div class="flow-head">
       <h2>{{.Name}} <span class="models-type">{{.Type}}</span></h2>
-      <span class="hint">{{if .CoolingUntil}}<span class="models-cooling" data-expires="{{.CoolingUntil}}" title="provider is backing off after an upstream 429; requests route around it until this time">cooling until {{.CoolingLabel}}</span> · {{end}}{{if .BudgetUntil}}<span class="models-cooling" data-expires="{{.BudgetUntil}}" title="{{.BudgetDetail}}; requests route around it until then">budget reached until {{.BudgetLabel}}</span> · {{end}}{{if .StatusOK}}<span class="models-ok" title="no cooldown or budget cap is keeping requests away from this provider (as of page load; not a health check)">ok</span> · {{end}}{{.Endpoint}} · {{.Billing}} · timeout {{.Timeout}}</span>
+      <span class="hint">{{if .CoolingUntil}}<span class="models-cooling" data-expires="{{.CoolingUntil}}" title="provider is backing off after an upstream 429; requests route around it until this time">cooling until {{.CoolingLabel}}</span> · {{end}}{{range .Caps}}<span class="models-cooling" data-expires="{{.Until}}" title="{{.Detail}}; requests it covers route around this provider until then">{{.What}} reached until {{.Label}}</span> · {{end}}{{if .StatusOK}}<span class="models-ok" title="no cooldown, budget cap or request limit is keeping requests away from this provider (as of page load; not a health check)">ok</span> · {{end}}{{.Endpoint}} · {{.Billing}} · timeout {{.Timeout}}</span>
     </div>
     {{if .Models}}
     <table class="models-table">

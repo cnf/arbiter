@@ -25,7 +25,7 @@ func (p *Pipeline) resolveRoute(ctx context.Context, req *types.NormalizedReques
 	if hasKey && !p.internalAlias(req.Model) {
 		if pin, ok := p.affinity.getPin(ctx, req.SessionKey, promptHash, req.Model); ok {
 			provider, model := pin.Provider, pin.Model
-			if p.usable(provider) {
+			if p.usable(provider, model) {
 				if cfg, ok := p.providers[provider]; ok {
 					// A conversation that has outgrown its pinned model is
 					// refused, not quietly moved (#91): switching models

@@ -17,6 +17,7 @@ import (
 
 	"github.com/cnf/arbiter/internal/config"
 	"github.com/cnf/arbiter/internal/store"
+	arbitererrors "github.com/cnf/arbiter/pkg/errors"
 	"github.com/cnf/arbiter/pkg/types"
 )
 
@@ -51,16 +52,16 @@ type modelsProvider struct {
 	// CoolingLabel is CoolingUntil as a short wall-clock label ("14:40", or
 	// "Mon 14:40" when not today); "" when not cooling.
 	CoolingLabel string
-	// BudgetUntil and BudgetLabel are the same two forms of when the budget
-	// cap that rules this provider out resets (#14); "" when none does.
-	// BudgetDetail says which cap and what was spent.
-	BudgetUntil  string
-	BudgetLabel  string
-	BudgetDetail string
+	// Caps are the budget cap and request limits reached now (#14).
+	Caps []modelsCap
 	// StatusOK is true when the provider was checked and nothing keeps
 	// requests away from it, so "fine" is shown and not left to be guessed.
 	StatusOK bool
 }
+
+// modelsCap is a reached cap: what kind, which one exactly, and when it resets
+// in the same two forms as CoolingUntil and CoolingLabel.
+type modelsCap struct{ What, Detail, Until, Label string }
 
 // modelsRow is one declared model.
 type modelsRow struct {
@@ -162,22 +163,27 @@ func (h *Handler) ModelsHandler(w http.ResponseWriter, r *http.Request) {
 	h.render(w, r, "models", "models-body", view)
 }
 
-// markStatus fills in each provider's budget marker, and its ok status when
-// neither a cooldown nor a budget cap applies. With no cooldown source nothing
-// was checked, so nothing is claimed.
+// markStatus fills in each provider's reached caps, and its ok status when
+// neither a cooldown nor a cap applies. With no cooldown source nothing was
+// checked, so nothing is claimed.
 func (h *Handler) markStatus(providers []modelsProvider, cfg *config.Config) {
 	now := time.Now()
 	for i := range providers {
 		mp := &providers[i]
-		if h.spend != nil {
+		add := func(what string, e *arbitererrors.LimitError) {
+			mp.Caps = append(mp.Caps, modelsCap{What: what, Detail: e.Detail,
+				Until: e.Until.UTC().Format(time.RFC3339), Label: fmtResetTime(e.Until, now)})
+		}
+		if h.ledger != nil {
 			p := cfg.Providers[mp.Name]
-			if over := h.spend.Blocked(mp.Name, p.Billing, p.Budget.Caps(), cfg.Budget.Caps()); over != nil {
-				mp.BudgetUntil = over.Until.UTC().Format(time.RFC3339)
-				mp.BudgetLabel = fmtResetTime(over.Until, now)
-				mp.BudgetDetail = over.Detail
+			if over := h.ledger.Blocked(mp.Name, p.Billing, p.Budget.Caps(), cfg.Budget.Caps()); over != nil {
+				add("budget", over)
+			}
+			for _, over := range h.ledger.LimitsReached(mp.Name, p.RequestLimits()) {
+				add("request limit", over)
 			}
 		}
-		mp.StatusOK = h.cooldowns != nil && mp.CoolingUntil == "" && mp.BudgetUntil == ""
+		mp.StatusOK = h.cooldowns != nil && mp.CoolingUntil == "" && len(mp.Caps) == 0
 	}
 }
 

@@ -940,6 +940,13 @@
           "description": "API key sent to the upstream. Use ${ENV_VAR} to keep it out of the file; never shown in the UI.",
           "type": "string"
         },
+        "limits": {
+          "description": "Request limits to stay under, usually the upstream's own. Once one is reached, requests it covers go to the next candidate until it frees up.",
+          "items": {
+            "$ref": "#/definitions/RequestLimitConfig"
+          },
+          "type": "array"
+        },
         "models": {
           "description": "The models this provider serves, by their upstream names. Only these can be routed to.",
           "items": {
@@ -1014,6 +1021,28 @@
         },
         "per_minute": {
           "description": "Maximum requests per minute; 0 means no per-minute limit.",
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "RequestLimitConfig": {
+      "additionalProperties": false,
+      "description": "One request limit. At least one period is required.",
+      "properties": {
+        "models": {
+          "description": "The models it covers, counted together, by the name sent upstream; * matches anything (\"*:free\"). Omitted means every model of the provider.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "per_day": {
+          "description": "Most requests per day, resetting at 00:00 UTC. Omitted or 0 means no such limit.",
+          "type": "integer"
+        },
+        "per_minute": {
+          "description": "Most requests in any 60 seconds. Omitted or 0 means no such limit.",
           "type": "integer"
         }
       },

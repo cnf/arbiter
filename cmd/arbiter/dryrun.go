@@ -26,8 +26,8 @@ import (
 //     is treated as unknown and skipped, same as it would be with no quota
 //     source configured. A dry run deliberately does not read the live
 //     tracker: its answer must not change with traffic;
-//   - an empty spend ledger (#14), so budget caps never apply, for the same
-//     reason.
+//   - an empty usage ledger (#14), so budget caps and request limits never
+//     apply, for the same reason.
 //
 // Building a pipeline per trace is cheap (no network, no store) and keeps a
 // dry run from ever sharing mutable state with the serving pipeline.

@@ -15,8 +15,8 @@ import (
 )
 
 // ledgerAt returns a ledger whose clock the test controls.
-func ledgerAt(now *time.Time) *SpendLedger {
-	return &SpendLedger{now: func() time.Time { return *now }}
+func ledgerAt(now *time.Time) *UsageLedger {
+	return &UsageLedger{now: func() time.Time { return *now }}
 }
 
 func TestSpendLedgerBlocked(t *testing.T) {
@@ -95,8 +95,13 @@ func TestSpendLedgerRollsOver(t *testing.T) {
 
 type fakeSpend struct {
 	day, month map[string]float64
+	sent       map[string]map[string]int
 	dayStart   time.Time
 	err        error
+}
+
+func (f fakeSpend) RequestsSince(context.Context, time.Time) (map[string]map[string]int, error) {
+	return f.sent, f.err
 }
 
 func (f fakeSpend) SpendSince(_ context.Context, since time.Time) (map[string]float64, error) {
@@ -139,7 +144,7 @@ func budgetPipeline(fu *fakeUpstream, n fakeNormalizer, fallbacks []string, w st
 	rr := &recordingRouter{route: primaryRoute()}
 	p := NewPipeline(nil, n, fakeDenormalizer{}, nil, rr, fu, providers, fallbacks, nil, nil,
 		fakeLogger{}, time.Minute, affinityTestResolver(), w, nil, nil, nil)
-	p.spend.add("primary", 1)
+	p.ledger.add("primary", 1)
 	return p, rr
 }
 
@@ -161,9 +166,9 @@ func TestBudgetRefusesWhenNothingIsLeft(t *testing.T) {
 	w := &capturingWriter{}
 	p, _ := budgetPipeline(fu, fakeNormalizer{model: "auto"}, nil, w)
 	_, err := p.Execute(context.Background(), []byte("hello there"), "openai", "t1", "")
-	var be *arbitererrors.BudgetError
+	var be *arbitererrors.LimitError
 	if !errors.As(err, &be) || arbitererrors.StatusFor(err) != 402 {
-		t.Fatalf("err = %v, want a 402 BudgetError", err)
+		t.Fatalf("err = %v, want a 402 LimitError", err)
 	}
 	for _, want := range []string{"Arbiter did not send", `provider "primary"`, "$1.00 daily budget", "resets"} {
 		if !strings.Contains(be.Message, want) {
@@ -207,8 +212,8 @@ func TestBudgetAndCooldownTogetherStayA429(t *testing.T) {
 func TestBudgetMovesAPinnedConversation(t *testing.T) {
 	fu := &fakeUpstream{resp: &types.NormalizedResponse{}}
 	p, rr := budgetPipeline(fu, fakeNormalizer{model: "auto"}, []string{"fallback1"}, nil)
-	spent := p.spend
-	p.spend = NewSpendLedger()
+	spent := p.ledger
+	p.ledger = NewUsageLedger()
 	msg := []byte("explain how the custom parser handles nesting")
 	turn := func(id string) {
 		t.Helper()
@@ -217,7 +222,7 @@ func TestBudgetMovesAPinnedConversation(t *testing.T) {
 		}
 	}
 	turn("t1")
-	p.spend = spent
+	p.ledger = spent
 	turn("t2")
 	turn("t3")
 	if got := strings.Join(fu.calls, ","); got != "primary,fallback1,fallback1" {
@@ -234,10 +239,10 @@ func TestRecordFeedsTheLedger(t *testing.T) {
 	p, _ := budgetPipeline(&fakeUpstream{}, fakeNormalizer{}, nil, nil)
 	p.record(store.Event{Provider: "a", Kind: "classifier", Billing: "metered", Usage: types.Usage{CostUSD: 2}})
 	p.record(store.Event{Provider: "b", Billing: store.BillingSubscription, Usage: types.Usage{CostUSD: 2}})
-	if p.spend.Blocked("a", "", types.Budget{Day: 2}, types.Budget{}) == nil {
+	if p.ledger.Blocked("a", "", types.Budget{Day: 2}, types.Budget{}) == nil {
 		t.Error("a classifier's cost was not counted")
 	}
-	if p.spend.Blocked("b", "", types.Budget{Day: 2}, types.Budget{}) != nil {
+	if p.ledger.Blocked("b", "", types.Budget{Day: 2}, types.Budget{}) != nil {
 		t.Error("virtual cost was counted as money spent")
 	}
 }
@@ -248,7 +253,7 @@ func TestBudgetOnOneShotCalls(t *testing.T) {
 		cfg := p.providers[name]
 		cfg.Budget = types.Budget{Day: 1}
 		p.providers[name] = cfg
-		p.spend.add(name, 1)
+		p.ledger.add(name, 1)
 	}
 	capped("a-openai")
 	if _, err := p.ExecuteEmbeddings(context.Background(), embedBody("text-embedding-3-small"), "t1"); err != nil {
@@ -278,7 +283,7 @@ func TestBudgetSkipsClassifierCandidates(t *testing.T) {
 	}, p.providers, nil, nil)
 	c := classifier.NewLLMClassifier("c", classifier.AxisDomain, resolver, &classifier.Target{Alias: "classify"}, fu, p.providers,
 		[]types.Label{{Name: "chat"}}, "", "", nil, time.Second)
-	c.SetProviderCheck(p.CheckBudget)
+	c.SetProviderCheck(p.CheckCaps)
 	req := &types.NormalizedRequest{Messages: []types.Message{{Role: "user", Content: []types.ContentBlock{types.TextBlock("hi")}}}}
 
 	sig, err := c.Classify(context.Background(), req)
@@ -290,12 +295,133 @@ func TestBudgetSkipsClassifierCandidates(t *testing.T) {
 	}
 
 	p.budget = types.Budget{Day: 1}
-	p.spend.add("fallback1", 1)
+	p.ledger.add("fallback1", 1)
 	sig, _ = c.Classify(context.Background(), req)
 	if len(fu.calls) != 1 {
 		t.Errorf("a capped provider was called: %v", fu.calls)
 	}
 	if len(sig.ClassifierCalls) != 1 || !strings.Contains(sig.ClassifierCalls[0].Error, "budget cap reached") {
 		t.Errorf("the reason was not recorded: %+v", sig.ClassifierCalls)
+	}
+}
+
+func TestRequestLimits(t *testing.T) {
+	now := time.Date(2026, 12, 24, 15, 0, 0, 0, time.UTC)
+	l := ledgerAt(&now)
+	free := types.RequestLimit{Models: []string{"*:free"}, PerMinute: 2, PerDay: 3}
+	reached := func() *arbitererrors.LimitError {
+		if got := l.LimitsReached("or", []types.RequestLimit{free}); len(got) > 0 {
+			return got[0]
+		}
+		return nil
+	}
+	send := func(model string) { l.CountRequest("or", model) }
+
+	send("a/x:free")
+	send("a/paid")
+	send("a/paid")
+	if e := reached(); e != nil {
+		t.Fatalf("models the limit does not cover were counted: %v", e)
+	}
+	now = now.Add(20 * time.Second)
+	send("b/y:free") // counted together with a/x:free
+	e := reached()
+	if e == nil || e.StatusCode != 429 {
+		t.Fatalf("two in a minute: %v, want a 429", e)
+	}
+	if want := now.Add(40 * time.Second); !e.Until.Equal(want) {
+		t.Errorf("free again at %v, want %v (when the first one is a minute old)", e.Until, want)
+	}
+	now = now.Add(40 * time.Second)
+	if e := reached(); e != nil {
+		t.Fatalf("still limited once the first request aged out: %v", e)
+	}
+	send("a/x:free")
+	e = reached()
+	midnight := time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC)
+	if e == nil || !e.Until.Equal(midnight) || !strings.Contains(e.Message, "3 requests today, limit 3") {
+		t.Fatalf("three in a day: %v, want the daily limit until 00:00 UTC", e)
+	}
+	now = midnight
+	if e := reached(); e != nil {
+		t.Errorf("yesterday's requests count today: %v", e)
+	}
+}
+
+// The day is the upstream's (UTC), whatever zone the server is in.
+func TestRequestLimitDayIsUTC(t *testing.T) {
+	now := time.Date(2026, 12, 25, 0, 30, 0, 0, time.FixedZone("CET", 3600)) // 23:30 UTC on the 24th
+	l := ledgerAt(&now)
+	l.CountRequest("p", "m")
+	got := l.LimitsReached("p", []types.RequestLimit{{PerDay: 1}})
+	if len(got) != 1 || !got[0].Until.Equal(time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC)) {
+		t.Fatalf("got %v, want a reset at 00:00 UTC", got)
+	}
+}
+
+func TestSeedRequests(t *testing.T) {
+	now := time.Now()
+	l := ledgerAt(&now)
+	if err := l.Seed(context.Background(), fakeSpend{sent: map[string]map[string]int{"p": {"m": 4, "n": 1}}}); err != nil {
+		t.Fatal(err)
+	}
+	if len(l.LimitsReached("p", []types.RequestLimit{{PerDay: 5}})) != 1 {
+		t.Error("recorded requests were not seeded")
+	}
+	if len(l.LimitsReached("p", []types.RequestLimit{{PerMinute: 1}})) != 0 {
+		t.Error("the day's requests were counted as the last minute's")
+	}
+}
+
+// A limit on some of a provider's models leaves the others alone.
+func TestRequestLimitRoutesAroundOnlyTheCoveredModel(t *testing.T) {
+	limited := func(models ...string) (*Pipeline, *fakeUpstream, *capturingWriter) {
+		fu, w := &fakeUpstream{resp: &types.NormalizedResponse{}}, &capturingWriter{}
+		p, _ := budgetPipeline(fu, fakeNormalizer{model: "auto"}, []string{"fallback1"}, w)
+		cfg := p.providers["primary"]
+		cfg.Budget = types.Budget{}
+		cfg.Limits = []types.RequestLimit{{Models: models, PerMinute: 1}}
+		p.providers["primary"] = cfg
+		p.ledger.CountRequest("primary", "m-primary")
+		return p, fu, w
+	}
+	run := func(p *Pipeline) error {
+		_, err := p.Execute(context.Background(), []byte("hello there"), "openai", "t1", "")
+		return err
+	}
+
+	p, fu, _ := limited("m-*")
+	if err := run(p); err != nil || strings.Join(fu.calls, ",") != "fallback1" {
+		t.Errorf("covered model: calls = %v, err = %v; want fallback1", fu.calls, err)
+	}
+	p, fu, _ = limited("other-*")
+	if err := run(p); err != nil || strings.Join(fu.calls, ",") != "primary" {
+		t.Errorf("model not covered: calls = %v, err = %v; want primary", fu.calls, err)
+	}
+
+	p, fu, w := limited()
+	p.fallbacks = nil
+	err := run(p)
+	var le *arbitererrors.LimitError
+	if !errors.As(err, &le) || arbitererrors.StatusFor(err) != 429 || !strings.Contains(le.Message, "Arbiter did not send") {
+		t.Fatalf("nothing left: err = %v, want Arbiter's own 429", err)
+	}
+	if ev, _ := w.last(); ev.StatusCode != 429 || ev.ErrorOrigin != "arbiter" || len(fu.calls) != 0 {
+		t.Errorf("row = %d from %q, calls = %v", ev.StatusCode, ev.ErrorOrigin, fu.calls)
+	}
+}
+
+// One candidate out of budget and one at a request limit: worth retrying.
+func TestMixedCapsAreA429(t *testing.T) {
+	var s capSkips
+	soon := time.Now().Add(time.Minute)
+	s.add(arbitererrors.NewBudgetError("spent", soon.Add(time.Hour)))
+	if arbitererrors.StatusFor(s.err()) != 402 {
+		t.Error("only a budget: want 402")
+	}
+	s.add(arbitererrors.NewRequestLimitError("limited", soon))
+	var le *arbitererrors.LimitError
+	if err := s.err(); !errors.As(err, &le) || le.StatusCode != 429 || !le.Until.Equal(soon) {
+		t.Errorf("mixed: %v, want a 429 until the earlier reset", err)
 	}
 }

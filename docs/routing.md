@@ -761,7 +761,8 @@ providers:
 - **A refusal is a 402** that says it comes from Arbiter, which cap was reached
   and when it resets. It is sent when no candidate is left, or when the client
   named an exact model, which is never substituted. If another candidate is
-  only cooling down, the answer is a 429 instead, since that one is back soon.
+  only cooling down or at a request limit, the answer is a 429 instead, since
+  that one is worth retrying.
 - **A conversation pinned to a capped provider is routed again** and pinned to
   the provider that takes over. It does not move back when the cap resets.
 - **The top-level cap only stops providers that have cost money this month.** A
@@ -778,6 +779,37 @@ subscription traffic is $0. Limits to know about:
   cost, counts as $0.
 - Spend is read back from the event store at startup. Without `storage.path`
   it starts from zero on each restart. A config reload never resets it.
+
+## Request limits
+
+`limits:` on a provider keeps Arbiter under the upstream's own request limits,
+rather than finding them by running into a 429. A complete, loadable config is
+in **[docs/examples/provider-request-limits.yaml](examples/provider-request-limits.yaml)**.
+
+```yaml
+providers:
+  openrouter:
+    limits:
+      - models: ["*:free"]       # omit to cover every model
+        per_minute: 20
+        per_day: 1000
+```
+
+- **At a limit, the models it covers are skipped**, exactly as with a budget cap
+  above: the next candidate is tried, a pinned conversation is routed again, and
+  classifier calls go to another group member. Models it does not cover are not
+  affected.
+- **A refusal is a 429** with `Retry-After`, saying it comes from Arbiter and
+  which limit was reached.
+- `models` are matched against the name sent upstream, suffix included, with `*`
+  matching anything. All the models one entry matches share its count.
+- `per_minute` is any 60 seconds; `per_day` resets at 00:00 UTC.
+- **Every request sent counts**: retries, failed fallbacks and classifier calls
+  too. After a restart the day's count is read from the event store, which has
+  no row for a retry or a failed fallback, so it can be low.
+- Requests already in flight when a limit is reached still go through, and a
+  `retry_max` retry can go over it. Traffic that reaches the same upstream
+  account without Arbiter is not counted. The upstream's own 429 still applies.
 
 ## Workload
 

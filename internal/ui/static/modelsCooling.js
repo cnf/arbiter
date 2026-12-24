@@ -5,8 +5,8 @@
 // keep claiming a provider is cooling long after it stopped. The marker carries
 // its own deadline in data-expires (RFC3339 UTC), so this needs no query:
 // compare it to the clock, add the expired class, and say it ended. A reload
-// renders the marker only while the provider is still cooling. The budget
-// marker (#14) uses the same class and deadline attribute.
+// renders the marker only while the provider is still cooling. The cap
+// markers (#14) use the same class and deadline attribute.
 (function () {
   "use strict";
 

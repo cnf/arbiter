@@ -10,13 +10,21 @@ import (
 	"github.com/cnf/arbiter/pkg/types"
 )
 
-// spendStub rules out one provider.
+// spendStub rules out one provider over budget, another at a request limit.
 type spendStub struct {
 	provider string
-	err      *arbitererrors.BudgetError
+	err      *arbitererrors.LimitError
+	limited  string
 }
 
-func (s spendStub) Blocked(provider, _ string, _, _ types.Budget) *arbitererrors.BudgetError {
+func (s spendStub) LimitsReached(provider string, _ []types.RequestLimit) []*arbitererrors.LimitError {
+	if provider == s.limited {
+		return []*arbitererrors.LimitError{arbitererrors.NewRequestLimitError("sent plenty", time.Now().Add(time.Hour))}
+	}
+	return nil
+}
+
+func (s spendStub) Blocked(provider, _ string, _, _ types.Budget) *arbitererrors.LimitError {
 	if provider == s.provider {
 		return s.err
 	}
@@ -31,7 +39,7 @@ func TestModelsPageAlwaysShowsAStatus(t *testing.T) {
 	h := newTestHandler()
 	h.SetConfig(modelsTestConfig())
 	h.SetCooldowns(coolingStub{})
-	h.SetSpend(spendStub{"openrouter", arbitererrors.NewBudgetError("spent it all", until)})
+	h.SetLedger(spendStub{provider: "openrouter", err: arbitererrors.NewBudgetError("spent it all", until)})
 
 	body := serve(t, h, "GET", "/admin/ui/models", false).Body.String()
 	if card := cardFor(t, body, "claude"); !strings.Contains(card, ok) {
@@ -51,5 +59,12 @@ func TestModelsPageAlwaysShowsAStatus(t *testing.T) {
 	body = serve(t, h, "GET", "/admin/ui/models", false).Body.String()
 	if strings.Contains(cardFor(t, body, "claude"), ok) {
 		t.Error("a cooling provider says ok")
+	}
+
+	h.SetCooldowns(coolingStub{})
+	h.SetLedger(spendStub{limited: "claude"})
+	card := cardFor(t, serve(t, h, "GET", "/admin/ui/models", false).Body.String(), "claude")
+	if !strings.Contains(card, "request limit reached until") || !strings.Contains(card, "sent plenty") || strings.Contains(card, ok) {
+		t.Errorf("a provider at a request limit does not say so:\n%s", card)
 	}
 }

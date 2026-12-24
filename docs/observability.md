@@ -646,8 +646,10 @@ included — with its catalog data (context, max out, prices, hand-entered
 429 cooldown shows `cooling until HH:MM` on its card; the cooldown is read
 when the page loads, and the marker greys out once the deadline passes. The
 marker is per **provider**, because that is how cooldowns are keyed. A provider
-over a [budget cap](routing.md#budget-caps) shows `budget reached until …` the
-same way, and one with neither shows a green `ok`. That `ok` means Arbiter is
+over a [budget cap](routing.md#budget-caps) or at a
+[request limit](routing.md#request-limits) shows `budget reached until …` or
+`request limit reached until …` the same way, and one with none of these shows a
+green `ok`. That `ok` means Arbiter is
 not holding requests back from it; it is not a health check of the upstream.
 
 **`/admin/ui/overview`** answers two questions: where do requests actually go,

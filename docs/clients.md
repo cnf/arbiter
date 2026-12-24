@@ -444,8 +444,8 @@ The pin overrides classification for as long as the client keeps requesting the
 **same `model` value**. A client that explicitly switches models means it, so the
 pin is discarded and routing runs fresh. The pin is recorded from the route that
 *actually served* the request, so it follows a fallback to another provider; a
-pinned provider currently in 429 cooldown or over its budget cap is treated as a
-miss (fresh routing runs).
+pinned provider currently in 429 cooldown or at a budget cap or request limit is
+treated as a miss (fresh routing runs).
 
 **Pins are persisted** (the `affinity_pins` table) when a store is configured, so
 a conversation stays pinned across a **config reload** and a **restart**. Both
@@ -483,7 +483,7 @@ therefore held outside the pipeline and injected into each new one:
 | Session-affinity pins | `affinity_pins` table | reload **and** restart |
 | Rate-limit counters | seeded from the store | reload **and** restart |
 | Provider 429 cooldowns | in-process `CooldownStore` | reload only |
-| Spend counted against budget caps | in-process `SpendLedger`, seeded from the store | reload **and** restart |
+| Spend and requests counted against caps | in-process `UsageLedger`, seeded from the store | reload **and** restart |
 
 The first three were real bugs before:
 

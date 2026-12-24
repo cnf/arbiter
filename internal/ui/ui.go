@@ -92,8 +92,8 @@ type Handler struct {
 	// cooldowns feeds the Models page's cooling marker (#134); nil shows none.
 	cooldowns CooldownSource
 
-	// spend answers whether a budget cap (#14) rules a provider out now.
-	spend SpendSource
+	// ledger answers which caps (#14) rule a provider out now.
+	ledger LedgerSource
 
 	// tracer runs a dry run of a request against the live config (#106);
 	// nil hides the dry-run form.
@@ -237,16 +237,17 @@ func (h *Handler) SetCooldowns(c CooldownSource) {
 	h.cooldowns = c
 }
 
-// SpendSource is what the Models page asks whether a budget cap (#14) rules a
-// provider out now; *pipeline.SpendLedger in production.
-type SpendSource interface {
-	Blocked(provider, billing string, own, total types.Budget) *arbitererrors.BudgetError
+// LedgerSource is what the Models page asks which caps (#14) keep requests
+// away from a provider now; *pipeline.UsageLedger in production.
+type LedgerSource interface {
+	Blocked(provider, billing string, own, total types.Budget) *arbitererrors.LimitError
+	LimitsReached(provider string, limits []types.RequestLimit) []*arbitererrors.LimitError
 }
 
-// SetSpend installs the spend source. Called once at wiring time; nil (the
-// default) shows no budget marker.
-func (h *Handler) SetSpend(s SpendSource) {
-	h.spend = s
+// SetLedger installs the cap source. Called once at wiring time; nil (the
+// default) shows no cap markers.
+func (h *Handler) SetLedger(l LedgerSource) {
+	h.ledger = l
 }
 
 // RejectedConfig is a config load that failed (#107): the previous config

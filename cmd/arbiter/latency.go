@@ -5,18 +5,16 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/cnf/arbiter/internal/config"
 	"github.com/cnf/arbiter/internal/router"
 	"github.com/cnf/arbiter/internal/store"
+	"github.com/cnf/arbiter/pkg/types"
 )
 
-// Measured latency for `select: fastest` (#137): the median time to first
-// token per provider/model over latencyWindow, re-read every
-// latencyRefresh. The pick only changes at a refresh, which keeps it from
-// flapping between requests.
-const (
-	latencyWindow  = 24 * time.Hour
-	latencyRefresh = 5 * time.Minute
-)
+// Measured latency for `select: fastest` (#137): the median per
+// provider/model over router.LatencyWindow, re-read every
+// router.LatencyRefresh. The pick only changes at a refresh, which keeps it
+// from flapping between requests.
 
 // measuredLatency is the process-wide table every alias resolver reads, so a
 // config reload does not lose it. Empty until startLatencyRefresh fills it (and
@@ -24,7 +22,7 @@ const (
 var measuredLatency = router.NewMeasuredLatency()
 
 // startLatencyRefresh fills measured from the store now and then every
-// latencyRefresh until ctx ends. With no store, measured stays empty and
+// router.LatencyRefresh until ctx ends. With no store, measured stays empty and
 // `fastest` picks first-listed. A failed read keeps the previous table.
 func startLatencyRefresh(ctx context.Context, reader *store.Reader, measured *router.MeasuredLatency) {
 	if reader == nil {
@@ -32,7 +30,7 @@ func startLatencyRefresh(ctx context.Context, reader *store.Reader, measured *ro
 	}
 	refreshLatency(ctx, reader, measured)
 	go func() {
-		t := time.NewTicker(latencyRefresh)
+		t := time.NewTicker(router.LatencyRefresh)
 		defer t.Stop()
 		for {
 			select {
@@ -46,14 +44,14 @@ func startLatencyRefresh(ctx context.Context, reader *store.Reader, measured *ro
 }
 
 func refreshLatency(ctx context.Context, reader *store.Reader, measured *router.MeasuredLatency) {
-	rows, err := reader.TTFTMedians(ctx, store.WindowFrom(latencyWindow))
+	rows, err := reader.TTFTMedians(ctx, store.WindowFrom(router.LatencyWindow))
 	if err != nil {
 		slog.Warn("reading measured latency failed; select: fastest keeps its previous data", "error", err)
 		return
 	}
 	measured.Set(latencySamples(rows))
 
-	rows, err = reader.ClassifierLatencyMedians(ctx, store.WindowFrom(latencyWindow))
+	rows, err = reader.ClassifierLatencyMedians(ctx, store.WindowFrom(router.LatencyWindow))
 	if err != nil {
 		slog.Warn("reading measured classifier latency failed; select: fastest keeps its previous data for classifiers", "error", err)
 		return
@@ -67,4 +65,16 @@ func latencySamples(rows []store.LatencyMedian) map[[2]string]router.LatencySamp
 		samples[[2]string{r.Provider, r.Model}] = router.LatencySample{MedianMs: r.MedianMs, Samples: r.Samples}
 	}
 	return samples
+}
+
+// fastestGroups is the Models page's view of every `select: fastest` group
+// (#137), built from whatever config is live when the page renders, against
+// the same process-wide measurements routing uses.
+func fastestGroups(cfg *config.Config) []router.FastestGroup {
+	// Resolution only checks that a provider exists, so names are enough.
+	providers := make(map[string]types.ProviderConfig, len(cfg.Providers))
+	for n := range cfg.Providers {
+		providers[n] = types.ProviderConfig{Name: n}
+	}
+	return buildAliasResolver(cfg.Aliases, providers, modelCostEntries(cfg.ModelCatalog)).FastestGroups()
 }

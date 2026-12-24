@@ -1,7 +1,9 @@
 package router
 
 import (
+	"sort"
 	"sync/atomic"
+	"time"
 
 	"github.com/cnf/arbiter/pkg/types"
 )
@@ -11,6 +13,13 @@ import (
 // "unmeasured" and ranks ahead of measured members, so real traffic measures
 // it; there are no probe requests.
 const MinLatencySamples = 5
+
+// LatencyWindow is how far back the medians reach, and LatencyRefresh how
+// often they are re-read from the store; the pick only changes at a refresh.
+const (
+	LatencyWindow  = 24 * time.Hour
+	LatencyRefresh = 5 * time.Minute
+)
 
 // LatencySample is one provider/model's measured median and the sample count
 // behind it.
@@ -184,4 +193,83 @@ func (m memberLatency) Latency(provider, model string) (int64, bool) {
 		provider = p
 	}
 	return src.Latency(provider, model)
+}
+
+// sample returns the raw entry for provider/model, below the sample minimum
+// too, for display.
+func (m *MeasuredLatency) sample(provider, model string, classifier bool) LatencySample {
+	if m == nil {
+		return LatencySample{}
+	}
+	t := m.table.Load()
+	if classifier {
+		t = m.classifier.Load()
+	}
+	if t == nil {
+		return LatencySample{}
+	}
+	return (*t)[catalogKey(provider, model)]
+}
+
+// FastestGroup is one `select: fastest` group as it ranks now, for the
+// Models page (#137).
+type FastestGroup struct {
+	Name    string
+	Members []FastestMember
+	// Pick and ClassifierPick index Members: what a client and a classifier
+	// naming the group would get now.
+	Pick, ClassifierPick int
+}
+
+// FastestMember is one member and the measurements it ranks on. Provider
+// and Model are what it resolves to (an alias member's target); Alias is
+// the alias name when it names one.
+type FastestMember struct {
+	Alias      string
+	Provider   string
+	Model      string
+	Client     LatencySample
+	Classifier LatencySample
+}
+
+// FastestGroups lists every `select: fastest` group by name, with each
+// member's measurements and the current picks. Empty when there are none.
+func (r *AliasResolver) FastestGroups() []FastestGroup {
+	mc, _ := r.catalog.(measuredCatalog)
+	var out []FastestGroup
+	for name, a := range r.aliases {
+		if a.Type != "group" || a.Select != "fastest" || len(a.Members) == 0 {
+			continue
+		}
+		g := FastestGroup{Name: name}
+		for _, m := range a.Members {
+			fm := FastestMember{Provider: m.Provider, Model: m.Model}
+			if _, isAlias := r.aliases[m.Provider]; isAlias {
+				fm.Alias = m.Provider
+				if p, inner, _, err := r.resolve(m.Provider, 1, r.catalog); err == nil {
+					fm.Provider = p
+					if fm.Model == "" {
+						fm.Model = inner
+					}
+				}
+			}
+			fm.Client = mc.measured.sample(fm.Provider, fm.Model, false)
+			fm.Classifier = mc.measured.sample(fm.Provider, fm.Model, true)
+			g.Members = append(g.Members, fm)
+		}
+		g.Pick = indexOf(a.Members, fastestMember(a.Members, memberLatency{r: r, lookup: r.catalog}))
+		g.ClassifierPick = indexOf(a.Members, fastestMember(a.Members, memberLatency{r: r, lookup: forClassifier(r.catalog)}))
+		out = append(out, g)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
+func indexOf(members []AliasMember, m AliasMember) int {
+	for i, x := range members {
+		if x == m {
+			return i
+		}
+	}
+	return 0
 }

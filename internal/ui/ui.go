@@ -27,6 +27,7 @@ import (
 	"github.com/cnf/arbiter/internal/logging"
 	"github.com/cnf/arbiter/internal/pipeline"
 	"github.com/cnf/arbiter/internal/quota"
+	"github.com/cnf/arbiter/internal/router"
 	"github.com/cnf/arbiter/internal/store"
 	arbitererrors "github.com/cnf/arbiter/pkg/errors"
 	"github.com/cnf/arbiter/pkg/types"
@@ -98,6 +99,10 @@ type Handler struct {
 	// tracer runs a dry run of a request against the live config (#106);
 	// nil hides the dry-run form.
 	tracer TraceFunc
+
+	// fastest lists the `select: fastest` groups for the Models page (#137);
+	// nil hides that section.
+	fastest FastestFunc
 
 	// cfg is the live config, shown read-only by the config page (#77 phase
 	// 1). Same reasoning as captureContent: it is written once at wiring
@@ -299,6 +304,17 @@ func NewRejectedConfig(path string, raw []byte, msg string, line int) *RejectedC
 func (h *Handler) SetRejected(r *RejectedConfig) {
 	h.rejected.Store(r)
 	h.shellGen.Add(1)
+}
+
+// FastestFunc reports how every `select: fastest` group in cfg ranks now
+// (#137), from the process-wide latency measurements.
+type FastestFunc func(cfg *config.Config) []router.FastestGroup
+
+// SetFastest installs the fastest-group source. Called once at wiring time;
+// like the tracer it reads the config it is given, so a reload needs no
+// second call. nil (the default) hides the section.
+func (h *Handler) SetFastest(f FastestFunc) {
+	h.fastest = f
 }
 
 // SetTracer installs the dry-run function (#106). Called once at wiring

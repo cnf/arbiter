@@ -8,6 +8,7 @@ import (
 
 	"github.com/cnf/arbiter/internal/config"
 	"github.com/cnf/arbiter/internal/pipeline"
+	"github.com/cnf/arbiter/internal/router"
 	"github.com/cnf/arbiter/internal/store"
 	"github.com/cnf/arbiter/pkg/types"
 )
@@ -299,5 +300,68 @@ func TestModelsPageCoolsOnlyLiveProviders(t *testing.T) {
 	body := serve(t, h, "GET", "/admin/ui/models", false).Body.String()
 	if strings.Contains(body, "models-cooling") {
 		t.Error("an empty cooldown store rendered a cooling marker")
+	}
+}
+
+// The fastest-groups section (#137) lists each member with its client and
+// classifier medians, says "measuring n/5" below the sample minimum, and marks
+// the member each kind of caller would get now.
+func TestModelsFastestGroups(t *testing.T) {
+	h := newTestHandler()
+	h.SetConfig(modelsTestConfig())
+	h.SetFastest(func(*config.Config) []router.FastestGroup {
+		return []router.FastestGroup{{
+			Name: "quick",
+			Members: []router.FastestMember{
+				{Provider: "claude", Model: "claude-sonnet-5",
+					Client:     router.LatencySample{MedianMs: 820, Samples: 37},
+					Classifier: router.LatencySample{MedianMs: 400, Samples: 2}},
+				{Alias: "fast-alias", Provider: "openrouter", Model: "vendor/model",
+					Client:     router.LatencySample{MedianMs: 300, Samples: 12},
+					Classifier: router.LatencySample{MedianMs: 900, Samples: 9}},
+			},
+			Pick: 1, ClassifierPick: 0,
+		}}
+	})
+	body := serve(t, h, "GET", "/admin/ui/models", false).Body.String()
+
+	row := func(target string) string {
+		t.Helper()
+		re := regexp.MustCompile(`(?s)<tr>\s*<td class="mono">[^<]*</td>\s*<td class="mono">` + regexp.QuoteMeta(target) + `</td>.*?</tr>`)
+		m := re.FindString(body)
+		if m == "" {
+			t.Fatalf("no fastest row for %q in:\n%s", target, body)
+		}
+		return m
+	}
+	sonnet := row("claude/claude-sonnet-5")
+	if !strings.Contains(sonnet, ">quick<") {
+		t.Error("first member's row does not name the group")
+	}
+	if !strings.Contains(sonnet, "820ms · 37") || !strings.Contains(sonnet, "measuring 2/5") {
+		t.Errorf("sonnet row lacks its medians:\n%s", sonnet)
+	}
+	if strings.Count(sonnet, `class="models-pick"`) != 1 || !strings.Contains(sonnet, "a classifier calling through") {
+		t.Errorf("sonnet must carry the classifier pick only:\n%s", sonnet)
+	}
+	or := row("openrouter/vendor/model via fast-alias")
+	if strings.Contains(or, ">quick<") {
+		t.Error("group name repeated on the second member's row")
+	}
+	if strings.Count(or, `class="models-pick"`) != 1 || !strings.Contains(or, "a client naming this group") {
+		t.Errorf("openrouter row must carry the client pick only:\n%s", or)
+	}
+}
+
+// Without a fastest source, or with no fastest groups, the section is absent.
+func TestModelsFastestGroupsHiddenWhenNone(t *testing.T) {
+	h := newTestHandler()
+	h.SetConfig(modelsTestConfig())
+	if body := serve(t, h, "GET", "/admin/ui/models", false).Body.String(); strings.Contains(body, "fastest groups") {
+		t.Error("section shown with no fastest source")
+	}
+	h.SetFastest(func(*config.Config) []router.FastestGroup { return nil })
+	if body := serve(t, h, "GET", "/admin/ui/models", false).Body.String(); strings.Contains(body, "fastest groups") {
+		t.Error("section shown with no fastest groups")
 	}
 }

@@ -122,3 +122,39 @@ func TestFastestAliasMemberIsMeasuredThroughItsTarget(t *testing.T) {
 		t.Errorf("pick = %q (%v), want b (the alias member resolves to the slower a/x)", p, err)
 	}
 }
+
+// FastestGroups reports each fastest group's members (alias members resolved),
+// their raw samples, and the picks a client and a classifier would get.
+func TestFastestGroupsReport(t *testing.T) {
+	m := NewMeasuredLatency()
+	m.Set(map[[2]string]LatencySample{
+		{"a", "x"}: {MedianMs: 900, Samples: 10},
+		{"b", "y"}: {MedianMs: 100, Samples: 10},
+	})
+	m.SetClassifier(map[[2]string]LatencySample{
+		{"b", "y"}: {MedianMs: 50, Samples: 2},
+	})
+	aliases := map[string]Alias{
+		"slow":  {Name: "slow", Type: "pinned", Provider: "a", Model: "x"},
+		"g":     {Name: "g", Type: "group", Select: "fastest", Members: []AliasMember{{Provider: "slow"}, {Provider: "b", Model: "y"}}},
+		"other": {Name: "other", Type: "group", Select: "random", Members: []AliasMember{{Provider: "a", Model: "x"}}},
+	}
+	providers := map[string]types.ProviderConfig{"a": {Name: "a"}, "b": {Name: "b"}}
+	got := NewAliasResolver(aliases, providers, nil, WithMeasuredLatency(nil, m)).FastestGroups()
+	if len(got) != 1 || got[0].Name != "g" {
+		t.Fatalf("got %+v, want only group g", got)
+	}
+	g := got[0]
+	if g.Members[0].Alias != "slow" || g.Members[0].Provider != "a" || g.Members[0].Model != "x" {
+		t.Errorf("alias member = %+v, want slow → a/x", g.Members[0])
+	}
+	if g.Members[1].Classifier.Samples != 2 {
+		t.Errorf("classifier samples = %d, want 2 (raw, below the minimum)", g.Members[1].Classifier.Samples)
+	}
+	if g.Pick != 1 {
+		t.Errorf("client pick = %d, want 1 (b/y is faster)", g.Pick)
+	}
+	if g.ClassifierPick != 0 {
+		t.Errorf("classifier pick = %d, want 0 (nothing measured: first listed)", g.ClassifierPick)
+	}
+}

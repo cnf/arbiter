@@ -18,6 +18,7 @@ import (
 
 	"github.com/cnf/arbiter/internal/config"
 	"github.com/cnf/arbiter/internal/pipeline"
+	"github.com/cnf/arbiter/internal/router"
 	"github.com/cnf/arbiter/internal/store"
 	arbitererrors "github.com/cnf/arbiter/pkg/errors"
 	"github.com/cnf/arbiter/pkg/types"
@@ -39,6 +40,66 @@ type modelsView struct {
 	// StatsErr is set when the usage query failed: the config half of the
 	// page still renders.
 	StatsErr string
+	// Fastest is every `select: fastest` group and how it ranks now (#137).
+	Fastest []fastestGroupView
+}
+
+// fastestGroupView is one `select: fastest` group on the Models page.
+type fastestGroupView struct {
+	Name    string
+	Members []fastestMemberView
+}
+
+// fastestMemberView is one member: what it resolves to, its client and
+// classifier medians, and whether a client or a classifier would get it now.
+type fastestMemberView struct {
+	Target     string // provider/model, with "via <alias>" when it names one
+	Client     latencyCell
+	Classifier latencyCell
+	Pick       bool
+	ClassPick  bool
+}
+
+// latencyCell is one median as shown: the median, the sample count, and
+// whether there are enough samples for it to count. Below the minimum the
+// member is tried ahead of the measured ones, so it says "measuring".
+type latencyCell struct {
+	MedianMs int64
+	Samples  int64
+	Counts   bool
+}
+
+// Text renders the cell: "820ms · 37" when it counts, "measuring 2/5" when
+// it doesn't yet, "measuring 0/5" with no samples at all.
+func (c latencyCell) Text() string {
+	if c.Counts {
+		return fmtDur(c.MedianMs) + " · " + strconv.FormatInt(c.Samples, 10)
+	}
+	return fmt.Sprintf("measuring %d/%d", c.Samples, router.MinLatencySamples)
+}
+
+func newLatencyCell(s router.LatencySample) latencyCell {
+	return latencyCell{MedianMs: s.MedianMs, Samples: s.Samples, Counts: s.Samples >= router.MinLatencySamples}
+}
+
+// fastestViews turns the router's report into the page's rows.
+func fastestViews(groups []router.FastestGroup) []fastestGroupView {
+	out := make([]fastestGroupView, 0, len(groups))
+	for _, g := range groups {
+		gv := fastestGroupView{Name: g.Name}
+		for i, m := range g.Members {
+			target := m.Provider + "/" + m.Model
+			if m.Alias != "" {
+				target += " via " + m.Alias
+			}
+			gv.Members = append(gv.Members, fastestMemberView{
+				Target: target, Client: newLatencyCell(m.Client), Classifier: newLatencyCell(m.Classifier),
+				Pick: i == g.Pick, ClassPick: i == g.ClassifierPick,
+			})
+		}
+		out = append(out, gv)
+	}
+	return out
 }
 
 // modelsProvider is one provider's card.
@@ -232,6 +293,9 @@ func (h *Handler) ModelsHandler(w http.ResponseWriter, r *http.Request) {
 		view.Providers[i].Meters = meterViews(byProvider[view.Providers[i].Name], now)
 	}
 	markUnpriced(view.Providers, cfg, usage)
+	if h.fastest != nil {
+		view.Fastest = fastestViews(h.fastest(cfg))
+	}
 	h.render(w, r, "models", "models-body", view)
 }
 

@@ -137,6 +137,8 @@ func main() {
 	// The config page's dry-run form (#106) builds its own isolated pipeline
 	// from whatever config is live when it runs; see dryRun.
 	adminUI.SetTracer(dryRun)
+	// The Models page shows how each `select: fastest` group ranks (#137).
+	adminUI.SetFastest(fastestGroups)
 	adminUI.SetQuota(quotas)
 	// 429 cooldowns, shown on the Models page (#134). The store outlives
 	// reloads, so the page reflects the same backoff the pipeline honours.

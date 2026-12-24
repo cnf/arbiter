@@ -293,6 +293,10 @@ A classifier's own call through a `fastest` group ranks on classifier calls
 instead: they are not streamed, so the median is their total latency
 (successful calls only), with the same window, sample minimum and refresh.
 
+The Models page lists every `fastest` group with each member's two medians
+and sample counts, and marks the member a client and a classifier would get
+now.
+
 The cost strategies read the `model_catalog` block — static figures, keyed by
 provider+model, in USD per million tokens. Members
 with no catalog entry are treated as *unknown cost* and rank last rather than

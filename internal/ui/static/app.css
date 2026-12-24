@@ -1865,6 +1865,10 @@ footer.appfoot .viewconfig:hover { color: var(--text-dim); text-decoration: unde
 .models-meters.total { margin: 1rem 1.6rem 0; }
 .models-meters .near, .models-unpriced { color: var(--warn); }
 .models-cooling.expired { color: var(--text-faint); font-weight: 400; }
+/* Fastest groups (#137): "pick" marks the member a client / classifier gets
+ * now; a median below the sample minimum reads faint, as not yet counting. */
+.models-pick { color: var(--ok); font-family: var(--sans); font-weight: 600; margin-left: 6px; }
+.models-table td.models-measuring { color: var(--text-faint); }
 
 /* ---- endpoints page: reuses the models cards and table ---- */
 .main.endpoints { display: block; overflow-y: auto; min-height: 0; }

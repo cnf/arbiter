@@ -425,3 +425,30 @@ func TestMixedCapsAreA429(t *testing.T) {
 		t.Errorf("mixed: %v, want a 429 until the earlier reset", err)
 	}
 }
+
+func TestCapMeters(t *testing.T) {
+	now := time.Date(2026, 12, 24, 15, 0, 0, 0, time.UTC)
+	l := ledgerAt(&now)
+	l.add("a", 3)
+	l.add("b", 2)
+	l.CountRequest("a", "x:free")
+	l.CountRequest("a", "paid")
+
+	total := l.BudgetMeters("", types.Budget{Month: 100})
+	if len(total) != 1 || total[0].Used != 5 || total[0].Period != "month" || !total[0].ResetsAt.Equal(time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)) {
+		t.Errorf("total = %+v, want 5 of 100 this month", total)
+	}
+	if own := l.BudgetMeters("a", types.Budget{Day: 4}); len(own) != 1 || own[0].Used != 3 || own[0].Limit != 4 {
+		t.Errorf("own = %+v, want 3 of 4 today", own)
+	}
+	got := l.LimitMeters("a", []types.RequestLimit{{Models: []string{"*:free"}, PerMinute: 20, PerDay: 1000}})
+	if len(got) != 2 || got[0].Used != 1 || got[1].Used != 1 {
+		t.Fatalf("limits = %+v, want one covered request in each period", got)
+	}
+	if !got[0].ResetsAt.IsZero() || got[1].ResetsAt.IsZero() {
+		t.Errorf("resets = %v / %v, want none for the sliding minute and one for the day", got[0].ResetsAt, got[1].ResetsAt)
+	}
+	if none := l.BudgetMeters("a", types.Budget{}); none != nil {
+		t.Errorf("no cap configured, got %+v", none)
+	}
+}

@@ -1861,6 +1861,9 @@ footer.appfoot .viewconfig:hover { color: var(--text-dim); text-decoration: unde
  * modelsCooling.js adds .expired once the deadline passes, greying it out. */
 .models-ok { color: var(--ok); font-weight: 600; }
 .models-cooling { color: var(--warn); font-weight: 600; }
+.models-meters { margin: 0 0 10px; font-size: 13px; color: var(--text-dim); }
+.models-meters.total { margin: 1rem 1.6rem 0; }
+.models-meters .near, .models-unpriced { color: var(--warn); }
 .models-cooling.expired { color: var(--text-faint); font-weight: 400; }
 
 /* ---- endpoints page: reuses the models cards and table ---- */

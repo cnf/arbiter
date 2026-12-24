@@ -242,6 +242,8 @@ func (h *Handler) SetCooldowns(c CooldownSource) {
 type LedgerSource interface {
 	Blocked(provider, billing string, own, total types.Budget) *arbitererrors.LimitError
 	LimitsReached(provider string, limits []types.RequestLimit) []*arbitererrors.LimitError
+	BudgetMeters(provider string, b types.Budget) []pipeline.CapMeter
+	LimitMeters(provider string, limits []types.RequestLimit) []pipeline.CapMeter
 }
 
 // SetLedger installs the cap source. Called once at wiring time; nil (the

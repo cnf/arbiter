@@ -233,11 +233,15 @@ func quotaLevel(w quota.Window) string {
 	return "ok"
 }
 
-// fmtResetTime is local wall-clock time, with the weekday when not today.
+// fmtResetTime is local wall-clock time, with the weekday when not today, or
+// the date from six days on, where a weekday alone could mean this week's.
 func fmtResetTime(t, now time.Time) string {
 	t, now = t.Local(), now.Local()
 	if t.YearDay() == now.YearDay() && t.Year() == now.Year() {
 		return t.Format("15:04")
+	}
+	if t.Sub(now) >= 6*24*time.Hour {
+		return t.Format("2 Jan 15:04")
 	}
 	return t.Format("Mon 15:04")
 }

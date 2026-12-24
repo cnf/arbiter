@@ -149,6 +149,7 @@ func main() {
 
 	stats := arbiterhttp.NewStatsHandler(reader, logger)
 	stats.SetQuota(quotas)
+	stats.SetCaps(adminUI.CapMeters)
 
 	// Content retention runs on its own goroutine and its own connection, so an
 	// expiry sweep never blocks a request. With no TTL configured, content never

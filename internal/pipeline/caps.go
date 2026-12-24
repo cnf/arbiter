@@ -153,13 +153,7 @@ func (l *UsageLedger) LimitsReached(provider string, limits []types.RequestLimit
 			what += fmt.Sprintf(" (%s)", strings.Join(lim.Models, ", "))
 		}
 		if lim.PerMinute > 0 {
-			var at []time.Time
-			for _, r := range l.lastMinute(provider) {
-				if lim.Matches(r.model) {
-					at = append(at, r.at)
-				}
-			}
-			if len(at) >= lim.PerMinute {
+			if at := l.minuteUse(provider, lim); len(at) >= lim.PerMinute {
 				// The request whose ageing out leaves one free place.
 				until := at[len(at)-lim.PerMinute].Add(time.Minute)
 				hit = arbitererrors.NewRequestLimitError(fmt.Sprintf("%s was sent %d requests in the last minute, limit %d, free again %s",
@@ -167,13 +161,7 @@ func (l *UsageLedger) LimitsReached(provider string, limits []types.RequestLimit
 			}
 		}
 		if lim.PerDay > 0 {
-			n := 0
-			for model, c := range l.sent[provider] {
-				if lim.Matches(model) {
-					n += c
-				}
-			}
-			if n >= lim.PerDay {
+			if n := l.dayUse(provider, lim); n >= lim.PerDay {
 				until := l.utcDay.Add(24 * time.Hour)
 				hit = arbitererrors.NewRequestLimitError(fmt.Sprintf("%s was sent %d requests today, limit %d, resets %s",
 					what, n, lim.PerDay, until.In(l.now().Location()).Format("2006-01-02 15:04 MST")), until)
@@ -181,6 +169,82 @@ func (l *UsageLedger) LimitsReached(provider string, limits []types.RequestLimit
 		}
 		if hit != nil {
 			out = append(out, hit)
+		}
+	}
+	return out
+}
+
+// minuteUse is when each request lim covers was sent in the last minute,
+// oldest first. The caller holds mu.
+func (l *UsageLedger) minuteUse(provider string, lim types.RequestLimit) []time.Time {
+	var at []time.Time
+	for _, r := range l.lastMinute(provider) {
+		if lim.Matches(r.model) {
+			at = append(at, r.at)
+		}
+	}
+	return at
+}
+
+// dayUse is how many requests lim covers were sent this UTC day. The caller
+// holds mu.
+func (l *UsageLedger) dayUse(provider string, lim types.RequestLimit) int {
+	n := 0
+	for model, c := range l.sent[provider] {
+		if lim.Matches(model) {
+			n += c
+		}
+	}
+	return n
+}
+
+// CapMeter is how much of one configured cap is used now.
+type CapMeter struct {
+	Provider string   // "" for the budget of all providers together
+	Kind     string   // "budget" (US dollars) or "requests"
+	Period   string   // "minute", "day" or "month"
+	Models   []string // the models a request limit covers; empty = all
+	Used     float64  // can exceed Limit: what is in flight at the cap completes
+	Limit    float64
+	ResetsAt time.Time // zero for "minute", which slides
+}
+
+// BudgetMeters reports provider's budget, or with provider "" the budget of
+// all providers together. A period with no cap has no meter.
+func (l *UsageLedger) BudgetMeters(provider string, b types.Budget) []CapMeter {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.roll()
+	day, month := l.day[provider], l.month[provider]
+	if provider == "" {
+		day, month = sum(l.day), sum(l.month)
+	}
+	var out []CapMeter
+	if b.Day > 0 {
+		out = append(out, CapMeter{Provider: provider, Kind: "budget", Period: "day", Used: day, Limit: b.Day, ResetsAt: l.dayStart.AddDate(0, 0, 1)})
+	}
+	if b.Month > 0 {
+		out = append(out, CapMeter{Provider: provider, Kind: "budget", Period: "month", Used: month, Limit: b.Month, ResetsAt: l.monthStart.AddDate(0, 1, 0)})
+	}
+	return out
+}
+
+// LimitMeters reports provider's request limits.
+func (l *UsageLedger) LimitMeters(provider string, limits []types.RequestLimit) []CapMeter {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.roll()
+	var out []CapMeter
+	for _, lim := range limits {
+		m := CapMeter{Provider: provider, Kind: "requests", Models: lim.Models}
+		if lim.PerMinute > 0 {
+			m.Period, m.Used, m.Limit = "minute", float64(len(l.minuteUse(provider, lim))), float64(lim.PerMinute)
+			out = append(out, m)
+		}
+		if lim.PerDay > 0 {
+			m.Period, m.Used, m.Limit = "day", float64(l.dayUse(provider, lim)), float64(lim.PerDay)
+			m.ResetsAt = l.utcDay.Add(24 * time.Hour)
+			out = append(out, m)
 		}
 	}
 	return out

@@ -82,6 +82,29 @@ func TestOverviewShowsOpenRouterCredit(t *testing.T) {
 	}
 }
 
+// OpenAI has no balance to show: month and day spend, and the monthly limit.
+func TestOverviewShowsOpenAISpend(t *testing.T) {
+	now := time.Now()
+	today, month := 2.5, 25.0
+	h, _ := newSeededHandler(t)
+	h.SetQuota(fixedQuota{{
+		Provider: "openai", Credential: "organization", Upstream: "openai",
+		Metered: true, PolledAt: now, ObservedAt: now, UsageToday: &today, UsageMonth: &month,
+		Windows: []quota.Window{{Name: "monthly", Utilization: 0.25, Limit: 100, Remaining: 75, ResetAt: now.Add(time.Hour)}},
+	}})
+	body := serve(t, h, "GET", "/admin/ui/overview?since="+testWindow, false).Body.String()
+	for _, want := range []string{
+		`<span class="q-cred">OpenAI</span>`,
+		"$2.50 today",
+		"$25.00 this month",
+		`<span class="q-pct">$75.00 of $100.00 left</span>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("openai card missing %q", want)
+		}
+	}
+}
+
 func TestOverviewHidesQuotaWithoutSource(t *testing.T) {
 	h, _ := newSeededHandler(t)
 	body := serve(t, h, "GET", "/admin/ui/overview?since="+testWindow, false).Body.String()

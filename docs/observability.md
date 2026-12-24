@@ -142,7 +142,7 @@ Each time the reported figure **moves**, the poll writes a sample to
 upstream's own `observed_at`; polling an idle credential repeats identical
 numbers and adds nothing). The current window's samples are drawn on the
 Overview as a sparkline beside its percentage, with the sample count and the
-first → last utilization in the tooltip. Metered credit (OpenRouter) is not
+first → last utilization in the tooltip. Metered credit (OpenRouter, OpenAI) is not
 sampled: it is read live each poll, so its history would be the poll log rather
 than the window's fill. The samples are what an implied "tokens per window"
 figure would later be measured from.
@@ -173,12 +173,39 @@ providers:
 
 No separate key is needed: the source block holds no secret.
 
-A complete, loadable config (`billing`, a `cliproxyapi` and an `openrouter`
-quota source) is in
-**[docs/examples/provider-billing-quota.yaml](examples/provider-billing-quota.yaml)**.
-
 Both are account lookups: no inference is sent. Unlike the CLIProxyAPI card,
 these are live readings ("read N min ago"), not the residue of the last request.
+
+### OpenAI API spend
+
+OpenAI's card is **metered credit** too, but shows spend rather than a balance:
+OpenAI documents no endpoint for the prepaid credit balance.
+
+```yaml
+providers:
+  openai:
+    endpoint: "https://api.openai.com/v1"
+    key: "${OPENAI_API_KEY}"
+    quota:
+      openai:
+        admin_key: "${OPENAI_ADMIN_KEY}"   # required
+        poll_every: 5m           # default 60s, minimum 10s
+```
+
+- `GET /organization/costs`: spend this UTC month, and today's once OpenAI
+  reports a bucket for the day.
+- `GET /organization/spend_limit`: the monthly hard limit, shown as "$X of $Y
+  left". Without one, only the spend is shown. If the read fails, the spend is
+  still shown and the failure is flagged.
+
+`admin_key` is an [Admin API key](https://platform.openai.com/settings/organization/admin-keys);
+the provider's own key cannot read spend. It is sent only to `api.openai.com`,
+whatever the provider's `endpoint` is. The figures cover the **whole
+organization**, not just the traffic through Arbiter; project and per-key
+limits are not read. Display only: routing does not act on them.
+
+A complete, loadable config with all three quota sources is in
+**[docs/examples/provider-billing-quota.yaml](examples/provider-billing-quota.yaml)**.
 
 ### Quota as JSON: `GET /admin/quota`
 
@@ -212,6 +239,7 @@ store; answered from memory, so polling it sends nothing upstream.
   to the window upstream names as limiting); `null` when nothing is known.
 - `stale` (subscriptions only) means the last real request through the
   credential is over an hour old — a display hint, as on the Overview.
+- `usage_month_usd` is the spend this UTC month (OpenAI only).
 - `error` carries the last poll's failure; the values are then the last good
   ones. 503 when no quota tracker is wired.
 

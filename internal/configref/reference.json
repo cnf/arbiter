@@ -777,6 +777,26 @@
         }
       ]
     },
+    "OpenAIQuota": {
+      "name": "OpenAIQuota",
+      "doc": "Reads the OpenAI organization's API spend and monthly hard spend limit from api.openai.com. These are account lookups; no model is called.",
+      "fields": [
+        {
+          "name": "admin_key",
+          "doc": "OpenAI Admin API key, required. Use ${ENV_VAR}; never shown in the UI.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "poll_every",
+          "doc": "How often to read it (Go duration, default 60s, minimum 10s).",
+          "value": {
+            "kind": "string"
+          }
+        }
+      ]
+    },
     "OpenRouterQuota": {
       "name": "OpenRouterQuota",
       "doc": "Reads OpenRouter's key limit, daily usage and account balance with the provider's own key. These are account lookups; no model is called.",
@@ -1168,6 +1188,14 @@
           "value": {
             "kind": "object",
             "ref": "OpenRouterQuota"
+          }
+        },
+        {
+          "name": "openai",
+          "doc": "Read the OpenAI organization's API spend and monthly spend limit, using a separate Admin API key.",
+          "value": {
+            "kind": "object",
+            "ref": "OpenAIQuota"
           }
         }
       ]

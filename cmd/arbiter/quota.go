@@ -109,6 +109,11 @@ func quotaSources(cfg *config.Config) []quota.Source {
 			// The provider's own endpoint and key: GET /key describes the key
 			// the traffic actually goes out with.
 			sources = append(sources, quota.Source{Provider: name, Kind: quota.SourceOpenRouter, URL: p.Endpoint, APIKey: p.Key, PollEvery: pollEvery(or.PollEvery)})
+		case p.Quota.OpenAI != nil:
+			oa := p.Quota.OpenAI
+			// Always OpenAI itself, never p.Endpoint: that may be a gateway,
+			// which must not receive the organization's Admin key.
+			sources = append(sources, quota.Source{Provider: name, Kind: quota.SourceOpenAI, URL: quota.OpenAIBaseURL, ManagementKey: oa.AdminKey, PollEvery: pollEvery(oa.PollEvery)})
 		}
 	}
 	sort.Slice(sources, func(i, j int) bool { return sources[i].Provider < sources[j].Provider })

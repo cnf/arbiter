@@ -55,6 +55,7 @@ type QuotaCredential struct {
 	Limiting      string        `json:"limiting,omitempty"`
 	BalanceUSD    *float64      `json:"balance_usd,omitempty"`
 	UsageTodayUSD *float64      `json:"usage_today_usd,omitempty"`
+	UsageMonthUSD *float64      `json:"usage_month_usd,omitempty"`
 	Windows       []QuotaWindow `json:"windows"`
 }
 
@@ -96,6 +97,7 @@ func buildQuotaReport(snaps []quota.Snapshot, now time.Time) QuotaReport {
 			Limiting:      s.Limiting,
 			BalanceUSD:    s.Balance,
 			UsageTodayUSD: s.UsageToday,
+			UsageMonthUSD: s.UsageMonth,
 			Windows:       make([]QuotaWindow, 0, len(s.Windows)),
 		}
 		if s.Metered {

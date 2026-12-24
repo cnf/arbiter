@@ -409,6 +409,55 @@ type QuotaConfig struct {
 	// Read OpenRouter key limit and account credit, using the provider's
 	// own key.
 	OpenRouter *OpenRouterQuota `yaml:"openrouter,omitempty"`
+	// Read the OpenAI organization's API spend and monthly spend limit,
+	// using a separate Admin API key.
+	OpenAI *OpenAIQuota `yaml:"openai,omitempty"`
+}
+
+// validate checks that exactly one source is set and that it is usable.
+func (q *QuotaConfig) validate(provider string) error {
+	var source, poll string
+	set := 0
+	if q.CLIProxyAPI != nil {
+		source, poll = "cliproxyapi", q.CLIProxyAPI.PollEvery
+		set++
+	}
+	if q.OpenRouter != nil {
+		source, poll = "openrouter", q.OpenRouter.PollEvery
+		set++
+	}
+	if q.OpenAI != nil {
+		source, poll = "openai", q.OpenAI.PollEvery
+		set++
+	}
+	if set != 1 {
+		return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: quota takes exactly one source (cliproxyapi, openrouter or openai)", provider), nil)
+	}
+	if q.CLIProxyAPI != nil && q.CLIProxyAPI.URL == "" {
+		return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: quota.cliproxyapi.url is required", provider), nil)
+	}
+	if q.OpenAI != nil && q.OpenAI.AdminKey == "" {
+		return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: quota.openai.admin_key is required (an OpenAI Admin API key; the provider's own key cannot read spend)", provider), nil)
+	}
+	if poll != "" {
+		if d, err := time.ParseDuration(poll); err != nil || d < 10*time.Second {
+			return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: quota.%s.poll_every %q must be a duration of at least 10s", provider, source, poll), err)
+		}
+	}
+	return nil
+}
+
+// OpenAIQuota reads the OpenAI organization's API spend and monthly hard
+// spend limit from api.openai.com. These are account lookups; no model is
+// called.
+//
+// GET /organization/costs and GET /organization/spend_limit. There is no
+// documented endpoint for the prepaid credit balance.
+type OpenAIQuota struct {
+	// OpenAI Admin API key, required. Use ${ENV_VAR}; never shown in the UI.
+	AdminKey string `yaml:"admin_key"`
+	// How often to read it (Go duration, default 60s, minimum 10s).
+	PollEvery string `yaml:"poll_every,omitempty"`
 }
 
 // OpenRouterQuota reads OpenRouter's key limit, daily usage and account
@@ -635,26 +684,9 @@ func (c *Config) Validate() error {
 				return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: invalid cache_ttl %q", name, p.CacheTTL), err)
 			}
 		}
-		if q := p.Quota; q != nil && q.OpenRouter != nil {
-			if q.CLIProxyAPI != nil {
-				return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: quota takes exactly one source (cliproxyapi or openrouter)", name), nil)
-			}
-			if pe := q.OpenRouter.PollEvery; pe != "" {
-				if d, err := time.ParseDuration(pe); err != nil || d < 10*time.Second {
-					return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: quota.openrouter.poll_every %q must be a duration of at least 10s", name, pe), err)
-				}
-			}
-		} else if q != nil {
-			if q.CLIProxyAPI == nil {
-				return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: quota needs a source (cliproxyapi or openrouter)", name), nil)
-			}
-			if q.CLIProxyAPI.URL == "" {
-				return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: quota.cliproxyapi.url is required", name), nil)
-			}
-			if pe := q.CLIProxyAPI.PollEvery; pe != "" {
-				if d, err := time.ParseDuration(pe); err != nil || d < 10*time.Second {
-					return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: quota.cliproxyapi.poll_every %q must be a duration of at least 10s", name, pe), err)
-				}
+		if p.Quota != nil {
+			if err := p.Quota.validate(name); err != nil {
+				return err
 			}
 		}
 		if p.Billing != "" && p.Billing != BillingMetered && p.Billing != BillingSubscription {
@@ -1132,6 +1164,11 @@ func (c *Config) Redacted() *Config {
 			if p.Quota.OpenRouter != nil {
 				or := *p.Quota.OpenRouter // holds no secret: it uses the provider's key
 				q.OpenRouter = &or
+			}
+			if p.Quota.OpenAI != nil {
+				oa := *p.Quota.OpenAI
+				oa.AdminKey = ""
+				q.OpenAI = &oa
 			}
 			p.Quota = &q
 		}

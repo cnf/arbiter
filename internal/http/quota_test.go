@@ -33,7 +33,7 @@ func TestQuotaReportHeadlineAndExpiry(t *testing.T) {
 		},
 		{
 			Provider: "openrouter", Credential: "k", Upstream: "openrouter", Metered: true,
-			ObservedAt: now, PolledAt: now, Balance: f64(12.34), UsageToday: f64(1.2),
+			ObservedAt: now, PolledAt: now, Balance: f64(12.34), UsageToday: f64(1.2), UsageMonth: f64(9.5),
 			Windows: []quota.Window{{Name: "daily", Utilization: 0.25, Limit: 4, Remaining: 3}},
 		},
 	}
@@ -55,6 +55,9 @@ func TestQuotaReportHeadlineAndExpiry(t *testing.T) {
 	or := rep.Credentials[1]
 	if or.Kind != "metered" || or.Stale || or.BalanceUSD == nil || *or.BalanceUSD != 12.34 {
 		t.Errorf("openrouter = %+v, want metered, not stale, balance 12.34", or)
+	}
+	if or.UsageMonthUSD == nil || *or.UsageMonthUSD != 9.5 {
+		t.Errorf("usage_month_usd = %v, want 9.5", or.UsageMonthUSD)
 	}
 	if w := or.Windows[0]; w.RemainingUSD == nil || *w.RemainingUSD != 3 {
 		t.Errorf("openrouter window = %+v, want remaining_usd 3", w)

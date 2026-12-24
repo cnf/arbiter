@@ -77,3 +77,16 @@ func TestQuotaSourcesOpenRouterUsesProviderKey(t *testing.T) {
 		}
 	}
 }
+
+// The Admin key goes to OpenAI itself, never to the provider's endpoint,
+// which may be a gateway.
+func TestQuotaSourcesOpenAINeverUsesProviderEndpoint(t *testing.T) {
+	got := quotaSources(&config.Config{Providers: map[string]config.ProviderConfig{
+		"gateway": {Endpoint: "http://gateway/v1", Key: "inference",
+			Quota: &config.QuotaConfig{OpenAI: &config.OpenAIQuota{AdminKey: "admin"}}},
+	}})
+	want := quota.Source{Provider: "gateway", Kind: quota.SourceOpenAI, URL: "https://api.openai.com/v1", ManagementKey: "admin", PollEvery: quota.DefaultPollEvery}
+	if len(got) != 1 || got[0] != want {
+		t.Errorf("sources = %+v, want [%+v]", got, want)
+	}
+}

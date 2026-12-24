@@ -660,6 +660,21 @@
       },
       "type": "object"
     },
+    "OpenAIQuota": {
+      "additionalProperties": false,
+      "description": "Reads the OpenAI organization's API spend and monthly hard spend limit from api.openai.com. These are account lookups; no model is called.",
+      "properties": {
+        "admin_key": {
+          "description": "OpenAI Admin API key, required. Use ${ENV_VAR}; never shown in the UI.",
+          "type": "string"
+        },
+        "poll_every": {
+          "description": "How often to read it (Go duration, default 60s, minimum 10s).",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
     "OpenRouterQuota": {
       "additionalProperties": false,
       "description": "Reads OpenRouter's key limit, daily usage and account balance with the provider's own key. These are account lookups; no model is called.",
@@ -916,6 +931,10 @@
         "cliproxyapi": {
           "$ref": "#/definitions/CLIProxyAPIQuota",
           "description": "Read subscription quota (5-hour and weekly windows) from a CLIProxyAPI instance."
+        },
+        "openai": {
+          "$ref": "#/definitions/OpenAIQuota",
+          "description": "Read the OpenAI organization's API spend and monthly spend limit, using a separate Admin API key."
         },
         "openrouter": {
           "$ref": "#/definitions/OpenRouterQuota",

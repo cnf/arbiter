@@ -460,4 +460,25 @@ logging:
 	if got := cfg.Redacted().Providers["provider"].Quota.OpenRouter; got == nil || got.PollEvery != "30s" {
 		t.Errorf("redacted openrouter quota = %+v, want it kept", got)
 	}
+
+	// The OpenAI source: a separate Admin key, required and redacted.
+	for name, bad := range map[string]string{
+		"no admin key":  "      openai: {}",
+		"two sources":   "      openai: {admin_key: k}\n      openrouter: {}",
+		"poll too fast": "      openai: {admin_key: k, poll_every: 1s}",
+	} {
+		if _, err := load(bad); err == nil {
+			t.Errorf("openai %s: want a config error", name)
+		}
+	}
+	cfg, err = load("      openai: {admin_key: secret-value, poll_every: 30s}")
+	if err != nil {
+		t.Fatalf("openai source rejected: %v", err)
+	}
+	if got := cfg.Redacted().Providers["provider"].Quota.OpenAI; got == nil || got.AdminKey != "" || got.PollEvery != "30s" {
+		t.Errorf("redacted openai quota = %+v, want key blanked and poll_every kept", got)
+	}
+	if cfg.Providers["provider"].Quota.OpenAI.AdminKey != "secret-value" {
+		t.Error("Redacted mutated the live config's admin key")
+	}
 }

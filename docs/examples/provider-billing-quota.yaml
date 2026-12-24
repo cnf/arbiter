@@ -17,7 +17,10 @@
 #   openrouter:   the key's spending limit and the account balance, read with
 #                 the provider's own `key` (no separate key; the block holds no
 #                 secret). Account lookups only: no inference is sent.
-#   poll_every:   either source; Go duration, default 60s, minimum 10s.
+#   openai:       the OpenAI organization's API spend and monthly spend limit.
+#                 `admin_key` is required: an Admin API key, sent only to
+#                 api.openai.com. Account lookups only: no inference is sent.
+#   poll_every:   any source; Go duration, default 60s, minimum 10s.
 #
 # See docs/observability.md for how the Overview shows them.
 #
@@ -45,6 +48,15 @@ providers:
     models: ["anthropic/claude-sonnet-4"]
     quota:
       openrouter:
+        poll_every: 5m
+  openai:
+    type: "openai"
+    endpoint: "https://api.openai.com/v1"
+    key: "${OPENAI_API_KEY}"
+    models: ["gpt-4o"]
+    quota:
+      openai:
+        admin_key: "${OPENAI_ADMIN_KEY}"
         poll_every: 5m
 
 routers:

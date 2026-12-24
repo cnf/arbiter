@@ -28,6 +28,7 @@ type quotaRow struct {
 	Metered bool
 	Balance string // "$12.34 balance", "" when not read
 	Today   string // "$1.20 today", "" when not reported
+	Month   string // "$25.00 this month", "" when not reported
 }
 
 type quotaWindow struct {
@@ -142,6 +143,9 @@ func quotaRows(snaps []quota.Snapshot, samples []store.QuotaSample, now time.Tim
 			if s.UsageToday != nil {
 				row.Today = fmtDollars(*s.UsageToday) + " today"
 			}
+			if s.UsageMonth != nil {
+				row.Month = fmtDollars(*s.UsageMonth) + " this month"
+			}
 			if !s.PolledAt.IsZero() {
 				row.AsOf = "read " + fmtAge(now.Sub(s.PolledAt))
 			}
@@ -188,7 +192,7 @@ func upstreamName(id string) string {
 	switch id {
 	case "claude":
 		return "Anthropic"
-	case "codex":
+	case "codex", "openai":
 		return "OpenAI"
 	case "gemini", "gemini-cli", "aistudio", "vertex":
 		return "Google"

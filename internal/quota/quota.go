@@ -1,6 +1,7 @@
 // Package quota tracks subscription quota windows (#90): how much of a
 // provider's rolling 5-hour / weekly allowance is used, and when it resets.
-// It also tracks OpenRouter's metered credit (#97, see openrouter.go).
+// It also tracks OpenRouter's metered credit (#97, see openrouter.go) and
+// OpenAI's API spend (see openai.go).
 //
 // The numbers are Anthropic's own (the anthropic-ratelimit-unified-* response
 // headers), read second-hand from CLIProxyAPI, which keeps the latest values
@@ -68,15 +69,20 @@ type Snapshot struct {
 	// UsageToday is the key's spend so far this UTC day in USD; nil when
 	// not reported.
 	UsageToday *float64
+	// UsageMonth is the spend so far this UTC month in USD (OpenAI); nil when
+	// not reported.
+	UsageMonth *float64
 }
 
 // Source is one provider's quota source.
 type Source struct {
 	Provider string
-	// Kind picks the reader: SourceCLIProxyAPI (the default) or
-	// SourceOpenRouter.
-	Kind          string
-	URL           string
+	// Kind picks the reader: SourceCLIProxyAPI (the default),
+	// SourceOpenRouter or SourceOpenAI.
+	Kind string
+	URL  string
+	// ManagementKey is CLIProxyAPI's management key, or OpenAI's Admin API
+	// key.
 	ManagementKey string
 	// APIKey is the provider's own key (OpenRouter: GET /key and /credits).
 	APIKey    string
@@ -87,6 +93,7 @@ type Source struct {
 const (
 	SourceCLIProxyAPI = "cliproxyapi"
 	SourceOpenRouter  = "openrouter"
+	SourceOpenAI      = "openai"
 )
 
 // DefaultPollEvery applies when a source sets no interval. Polling reads the
@@ -242,6 +249,8 @@ func (t *Tracker) poll(ctx context.Context, s Source) {
 	switch s.Kind {
 	case SourceOpenRouter:
 		snaps, err = FetchOpenRouter(ctx, t.client, s.URL, s.APIKey, s.Provider)
+	case SourceOpenAI:
+		snaps, err = FetchOpenAI(ctx, t.client, s.URL, s.ManagementKey, s.Provider)
 	default:
 		cpa = true
 		snaps, err = FetchCLIProxyAPI(ctx, t.client, s.URL, s.ManagementKey, s.Provider)

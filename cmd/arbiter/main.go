@@ -107,6 +107,9 @@ func main() {
 	quotas := newQuotaTracker(logger, quotaSampler(writer))
 	configureQuota(quotas, cfg)
 	defer quotas.Stop()
+	latencyCtx, stopLatency := context.WithCancel(context.Background())
+	defer stopLatency()
+	startLatencyRefresh(latencyCtx, reader, measuredLatency)
 	p, err := buildPipeline(cfg, logger, writer, cooldowns, reader, quotas, ledger)
 	if err != nil {
 		slog.Error("failed to build pipeline", "error", err)

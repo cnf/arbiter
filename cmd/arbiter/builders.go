@@ -447,7 +447,9 @@ func buildAliasResolver(aliasesCfg map[string]config.AliasConfig, providers map[
 	if len(catalog) > 0 {
 		lookup = router.NewStaticCatalog(catalog)
 	}
-	return router.NewAliasResolver(aliases, providers, nil, lookup)
+	// `select: fastest` ranks on measured latency (#137), which outlives a
+	// config reload: the table is process-wide and refreshed from the store.
+	return router.NewAliasResolver(aliases, providers, nil, router.WithMeasuredLatency(lookup, measuredLatency))
 }
 
 // modelCostEntries converts the config's catalog rows into the type the

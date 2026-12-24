@@ -772,7 +772,7 @@
           "additionalProperties": {
             "type": "number"
           },
-          "description": "Skip this rule unless the target provider's quota windows are below these used fractions (0..1): { \"5h\": 0.9 } means the rule applies only while the 5-hour window is under 90% used. A window with no usable reading (nothing observed, too old, or already reset) skips the rule too: unknown is not \"fine\".",
+          "description": "Skip this rule unless the target provider's quota windows are below these used fractions (0..1): { \"5h\": 0.9 } means the rule applies only while the 5-hour window is under 90% used. A window with no reading (nothing observed yet, or already reset) does not skip the rule; an old reading still counts until its window resets.",
           "type": "object"
         },
         "request_kind": {

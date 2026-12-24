@@ -127,6 +127,26 @@
         }
       ]
     },
+    "BudgetConfig": {
+      "name": "BudgetConfig",
+      "doc": "A spend cap in US dollars. Each period is optional.",
+      "fields": [
+        {
+          "name": "day",
+          "doc": "Most to spend per calendar day, in US dollars, resetting at midnight in the server's time zone. Omitted or 0 means no daily cap.",
+          "value": {
+            "kind": "float"
+          }
+        },
+        {
+          "name": "month",
+          "doc": "Most to spend per calendar month, in US dollars, resetting on the 1st in the server's time zone. Omitted or 0 means no monthly cap.",
+          "value": {
+            "kind": "float"
+          }
+        }
+      ]
+    },
     "CLIProxyAPIQuota": {
       "name": "CLIProxyAPIQuota",
       "doc": "Reads the quota CLIProxyAPI has seen on the traffic it served. Polling it sends nothing to Anthropic.",
@@ -265,6 +285,14 @@
           "value": {
             "kind": "object",
             "ref": "RoutingConfig"
+          }
+        },
+        {
+          "name": "budget",
+          "doc": "Spend cap for all providers together. Once reached, providers that have cost money this month are skipped until it resets; subscription providers are not.",
+          "value": {
+            "kind": "object",
+            "ref": "BudgetConfig"
           }
         },
         {
@@ -1207,6 +1235,25 @@
             "kind": "object",
             "ref": "QuotaConfig"
           }
+        },
+        {
+          "name": "budget",
+          "doc": "Spend cap for this provider. Once reached, requests go to the next candidate until it resets. Not valid with billing: subscription, whose real cost is always 0.",
+          "value": {
+            "kind": "object",
+            "ref": "BudgetConfig"
+          }
+        },
+        {
+          "name": "limits",
+          "doc": "Request limits to stay under, usually the upstream's own. Once one is reached, requests it covers go to the next candidate until it frees up.",
+          "value": {
+            "kind": "list",
+            "elem": {
+              "kind": "object",
+              "ref": "RequestLimitConfig"
+            }
+          }
         }
       ]
     },
@@ -1270,6 +1317,36 @@
         {
           "name": "per_day",
           "doc": "Maximum requests per day; 0 means no per-day limit.",
+          "value": {
+            "kind": "int"
+          }
+        }
+      ]
+    },
+    "RequestLimitConfig": {
+      "name": "RequestLimitConfig",
+      "doc": "One request limit. At least one period is required.",
+      "fields": [
+        {
+          "name": "models",
+          "doc": "The models it covers, counted together, by the name sent upstream; * matches anything (\"*:free\"). Omitted means every model of the provider.",
+          "value": {
+            "kind": "list",
+            "elem": {
+              "kind": "string"
+            }
+          }
+        },
+        {
+          "name": "per_minute",
+          "doc": "Most requests in any 60 seconds. Omitted or 0 means no such limit.",
+          "value": {
+            "kind": "int"
+          }
+        },
+        {
+          "name": "per_day",
+          "doc": "Most requests per day, resetting at 00:00 UTC. Omitted or 0 means no such limit.",
           "value": {
             "kind": "int"
           }

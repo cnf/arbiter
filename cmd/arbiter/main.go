@@ -91,6 +91,14 @@ func main() {
 	// Created once and shared across reloads, so a provider's 429 backoff is not
 	// thrown away every time the config file is saved.
 	cooldowns := pipeline.NewCooldownStore()
+	// Spend and requests per provider for the caps in #14, shared the same way
+	// and seeded from the store so a restart does not hand out a fresh budget.
+	ledger := pipeline.NewUsageLedger()
+	if reader != nil {
+		if err := ledger.Seed(context.Background(), reader); err != nil {
+			slog.Warn("reading recorded usage failed; budget caps and request limits count from zero", "error", err)
+		}
+	}
 	// Quota windows (#90): polled from each provider's quota source (only
 	// ever a local proxy's memory, never the upstream itself). With a store
 	// configured, each poll's windows are recorded as samples (#133). Built
@@ -99,7 +107,7 @@ func main() {
 	quotas := newQuotaTracker(logger, quotaSampler(writer))
 	configureQuota(quotas, cfg)
 	defer quotas.Stop()
-	p, err := buildPipeline(cfg, logger, writer, cooldowns, reader, quotas)
+	p, err := buildPipeline(cfg, logger, writer, cooldowns, reader, quotas, ledger)
 	if err != nil {
 		slog.Error("failed to build pipeline", "error", err)
 		os.Exit(1)
@@ -130,9 +138,10 @@ func main() {
 	// 429 cooldowns, shown on the Models page (#134). The store outlives
 	// reloads, so the page reflects the same backoff the pipeline honours.
 	adminUI.SetCooldowns(cooldowns)
+	adminUI.SetLedger(ledger)
 
 	admin := arbiterhttp.NewAdminHandler(func(ctx context.Context) error {
-		return reload(ctx, *configPath, handler, logger, writer, cooldowns, reader, adminUI, quotas)
+		return reload(ctx, *configPath, handler, logger, writer, cooldowns, reader, adminUI, quotas, ledger)
 	}, logger)
 	// The cooldown reset is bound to the shared store, so it clears the state the
 	// live pipeline is actually using.
@@ -140,6 +149,7 @@ func main() {
 
 	stats := arbiterhttp.NewStatsHandler(reader, logger)
 	stats.SetQuota(quotas)
+	stats.SetCaps(adminUI.CapMeters)
 
 	// Content retention runs on its own goroutine and its own connection, so an
 	// expiry sweep never blocks a request. With no TTL configured, content never
@@ -182,7 +192,7 @@ func main() {
 	watchCtx, stopWatch := context.WithCancel(context.Background())
 	defer stopWatch()
 	go func() {
-		if err := watchConfig(watchCtx, *configPath, handler, logger, writer, cooldowns, reader, adminUI, quotas); err != nil {
+		if err := watchConfig(watchCtx, *configPath, handler, logger, writer, cooldowns, reader, adminUI, quotas, ledger); err != nil {
 			slog.Error("config watcher stopped", "error", err)
 		}
 	}()

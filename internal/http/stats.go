@@ -9,6 +9,7 @@ import (
 	"github.com/gorilla/mux"
 
 	"github.com/cnf/arbiter/internal/logging"
+	"github.com/cnf/arbiter/internal/pipeline"
 	"github.com/cnf/arbiter/internal/store"
 )
 
@@ -24,7 +25,8 @@ const defaultStatsWindow = 7 * 24 * time.Hour
 type StatsHandler struct {
 	reader *store.Reader
 	logger logging.Logger
-	quota  QuotaSource // GET /admin/quota; nil = not wired
+	quota  QuotaSource                // GET /admin/quota; nil = not wired
+	caps   func() []pipeline.CapMeter // see SetCaps
 }
 
 // NewStatsHandler builds the stats surface around an already-open Reader.

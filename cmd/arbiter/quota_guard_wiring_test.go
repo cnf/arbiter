@@ -96,7 +96,7 @@ routers:
 		time.Sleep(10 * time.Millisecond)
 	}
 
-	p, err := buildPipeline(cfg, logger, store.NoopWriter{}, pipeline.NewCooldownStore(), nil, quotas)
+	p, err := buildPipeline(cfg, logger, store.NoopWriter{}, pipeline.NewCooldownStore(), nil, quotas, nil)
 	if err != nil {
 		t.Fatalf("buildPipeline: %v", err)
 	}

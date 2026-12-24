@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/cnf/arbiter/internal/classifier"
 	"github.com/cnf/arbiter/internal/config"
 	"github.com/cnf/arbiter/internal/guardrail"
 	"github.com/cnf/arbiter/internal/logging"
@@ -20,7 +21,7 @@ import (
 // translator, classifiers, router, guardrails, upstream client. This is the
 // one place that knows how config type-names map to concrete constructors —
 // adding a new classifier/router/guardrail type means adding a case here.
-func buildPipeline(cfg *config.Config, logger logging.Logger, writer store.Writer, cooldowns *pipeline.CooldownStore, reader *store.Reader, quotaLookup router.QuotaLookup) (*pipeline.Pipeline, error) {
+func buildPipeline(cfg *config.Config, logger logging.Logger, writer store.Writer, cooldowns *pipeline.CooldownStore, reader *store.Reader, quotaLookup router.QuotaLookup, ledger *pipeline.UsageLedger) (*pipeline.Pipeline, error) {
 	providers := make(map[string]types.ProviderConfig, len(cfg.Providers))
 	for name, pc := range cfg.Providers {
 		timeout := 60 * time.Second
@@ -53,6 +54,8 @@ func buildPipeline(cfg *config.Config, logger logging.Logger, writer store.Write
 
 			SendSessionID: pc.SendSessionID,
 			Billing:       pc.Billing,
+			Budget:        pc.Budget.Caps(),
+			Limits:        pc.RequestLimits(),
 		}
 	}
 
@@ -76,6 +79,9 @@ func buildPipeline(cfg *config.Config, logger logging.Logger, writer store.Write
 	t := translator.NewDefaultTranslator()
 	u := upstream.NewHTTPClient(t)
 	u.SetRateLimitHeaderObserver(logger.LogRateLimitHeaders)
+	if ledger != nil {
+		u.SetRequestCounter(ledger.CountRequest)
+	}
 
 	classifiers, err := buildClassifiers(cfg.Classifiers, resolver, providers, u, u)
 	if err != nil {
@@ -157,6 +163,15 @@ func buildPipeline(cfg *config.Config, logger logging.Logger, writer store.Write
 	// store, which only exists once the pipeline is built — so it is handed
 	// over here, after construction, not through the guardrail constructors.
 	p.SetGuardrailPins(pinClearers...)
+	// Budget caps and request limits (#14). The ledger is shared across reloads like the
+	// cooldowns; classifiers pick their own provider, so they get the check.
+	p.SetLedger(ledger)
+	p.SetBudget(cfg.Budget.Caps())
+	for _, c := range classifiers {
+		if pc, ok := c.(classifier.ProviderChecked); ok {
+			pc.SetProviderCheck(p.CheckCaps)
+		}
+	}
 	return p, nil
 }
 

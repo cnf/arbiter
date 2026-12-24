@@ -1,6 +1,9 @@
 package types
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // NormalizedResponse is the canonical internal representation of a response.
 type NormalizedResponse struct {
@@ -146,6 +149,60 @@ type ProviderConfig struct {
 	SendSessionID bool
 	// Billing is "metered" or "subscription" (see config.ProviderConfig.Billing).
 	Billing string
+	// Budget is this provider's own spend cap (#14).
+	Budget Budget
+	// Limits are this provider's request limits (#14).
+	Limits []RequestLimit
+}
+
+// RequestLimit caps how many requests are sent to a provider (#14), counted
+// together over every model Models matches. 0 means no cap for that period.
+type RequestLimit struct {
+	Models    []string // names, * matching any run of characters; empty = all
+	PerMinute int
+	PerDay    int
+}
+
+// Matches reports whether the limit covers model, the name sent upstream.
+func (l RequestLimit) Matches(model string) bool {
+	if len(l.Models) == 0 {
+		return true
+	}
+	for _, pattern := range l.Models {
+		if matchStar(pattern, model) {
+			return true
+		}
+	}
+	return false
+}
+
+// matchStar matches s against a pattern where * is any run of characters,
+// slashes included (path.Match stops at them, and model names have them).
+func matchStar(pattern, s string) bool {
+	parts := strings.Split(pattern, "*")
+	if len(parts) == 1 {
+		return pattern == s
+	}
+	if !strings.HasPrefix(s, parts[0]) {
+		return false
+	}
+	s = s[len(parts[0]):]
+	last := parts[len(parts)-1]
+	for _, part := range parts[1 : len(parts)-1] {
+		i := strings.Index(s, part)
+		if i < 0 {
+			return false
+		}
+		s = s[i+len(part):]
+	}
+	return strings.HasSuffix(s, last)
+}
+
+// Budget is a spend cap in US dollars per calendar day and month (#14).
+// 0 means no cap.
+type Budget struct {
+	Day   float64
+	Month float64
 }
 
 // PinOrigin is the turn that recorded a session affinity pin, and why that

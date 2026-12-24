@@ -102,6 +102,12 @@ before #89 have none and count as metered. The Overview's Cost cell is real
 cost, with any virtual cost beside it, never summed in; cost per 1M tokens
 uses list price for every request so routes stay comparable.
 
+A model-backed classifier's own call is priced and stamped with its provider's
+billing the same way (#14). That cost shows on the classifier's row and in its
+session's total; the Overview, Models and stats figures count client requests
+only. Classifier rows recorded before this have no billing, and a cost only
+where the upstream reported one.
+
 ```yaml
 providers:
   claude:
@@ -263,7 +269,9 @@ store; answered from memory, so polling it sends nothing upstream.
     "balance_usd": 12.34, "usage_today_usd": 1.2,
     "windows": [{"name": "daily", "used": 0.25, "remaining": 0.75,
                  "limit_usd": 4, "remaining_usd": 3, "expired": false}]
-  }]
+  }],
+  "caps": [{"provider": "openrouter", "kind": "budget", "period": "day",
+            "used": 3.2, "limit": 5, "reached": false, "resets_at": "…"}]
 }
 ```
 
@@ -274,6 +282,12 @@ store; answered from memory, so polling it sends nothing upstream.
 - `stale` (subscriptions only) means the last real request through the
   credential is over an hour old — a display hint, as on the Overview.
 - `usage_month_usd` is the spend this UTC month (OpenAI only).
+- `caps` lists Arbiter's own [budgets and request limits](routing.md#budget-caps)
+  and their use, always present and `[]` when none are configured: `provider`
+  (`""` for all together), `kind` (`budget` in US dollars, or `requests`),
+  `period` (`minute`, `day`, `month`), `models` when a limit names some, `used`,
+  `limit`, `reached` and `resets_at` (`null` for `minute`, which slides). They
+  never become the `headline`.
 - `error` carries the last poll's failure; the values are then the last good
   ones. 503 when no quota tracker is wired.
 
@@ -639,7 +653,18 @@ included — with its catalog data (context, max out, prices, hand-entered
 `p50`) beside what the store recorded for it over `?since=`. A provider in a
 429 cooldown shows `cooling until HH:MM` on its card; the cooldown is read
 when the page loads, and the marker greys out once the deadline passes. The
-marker is per **provider**, because that is how cooldowns are keyed.
+marker is per **provider**, because that is how cooldowns are keyed. A provider
+over a [budget cap](routing.md#budget-caps) or at a
+[request limit](routing.md#request-limits) shows `budget reached until …` or
+`request limit reached until …` the same way, and one with none of these shows a
+green `ok`. That `ok` means Arbiter is
+not holding requests back from it; it is not a health check of the upstream.
+
+A provider's card also shows how much of each cap is used (`$3.20 of $5.00
+today`), and the top of the page the same for the budget of all providers
+together. A figure turns amber from 80%. `not counted in budget` marks a model
+with requests in the window, no reported cost and no `model_catalog` row, under
+a budget: whatever it cost, the budget counts it as $0.
 
 **`/admin/ui/overview`** answers two questions: where do requests actually go,
 and did the last config change make that better or worse.

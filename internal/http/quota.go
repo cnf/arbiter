@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/cnf/arbiter/internal/pipeline"
 	"github.com/cnf/arbiter/internal/quota"
 )
 
@@ -16,6 +17,10 @@ type QuotaSource interface {
 // leaves the endpoint reporting that no quota source is wired.
 func (h *StatsHandler) SetQuota(q QuotaSource) { h.quota = q }
 
+// SetCaps installs the source of the configured caps' use (#14) for the same
+// endpoint. Nil reports none.
+func (h *StatsHandler) SetCaps(caps func() []pipeline.CapMeter) { h.caps = caps }
+
 // QuotaReport is the body of GET /admin/quota: the live quota snapshots as
 // a small machine-readable summary, for a menubar ticker or a client app.
 type QuotaReport struct {
@@ -25,6 +30,21 @@ type QuotaReport struct {
 	// reading.
 	Headline    *QuotaHeadline    `json:"headline"`
 	Credentials []QuotaCredential `json:"credentials"`
+	// Caps are Arbiter's own budgets and request limits (#14), apart from the
+	// upstream's quota above; they do not take part in Headline.
+	Caps []CapUse `json:"caps"`
+}
+
+// CapUse is how much of one configured cap is used. Used can exceed Limit.
+type CapUse struct {
+	Provider string     `json:"provider"` // "" = all providers together
+	Kind     string     `json:"kind"`     // "budget" (US dollars) or "requests"
+	Period   string     `json:"period"`   // "minute", "day" or "month"
+	Models   []string   `json:"models,omitempty"`
+	Used     float64    `json:"used"`
+	Limit    float64    `json:"limit"`
+	Reached  bool       `json:"reached"`
+	ResetsAt *time.Time `json:"resets_at"` // null for "minute", which slides
 }
 
 // QuotaHeadline points at the most-used current window.
@@ -80,7 +100,15 @@ func (h *StatsHandler) QuotaHandler(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "quota tracking not wired")
 		return
 	}
-	h.writeJSON(w, r, buildQuotaReport(h.quota.Snapshots(), time.Now()))
+	rep := buildQuotaReport(h.quota.Snapshots(), time.Now())
+	rep.Caps = []CapUse{}
+	if h.caps != nil {
+		for _, m := range h.caps() {
+			rep.Caps = append(rep.Caps, CapUse{Provider: m.Provider, Kind: m.Kind, Period: m.Period, Models: m.Models,
+				Used: m.Used, Limit: m.Limit, Reached: m.Used >= m.Limit, ResetsAt: timePtr(m.ResetsAt)})
+		}
+	}
+	h.writeJSON(w, r, rep)
 }
 
 func buildQuotaReport(snaps []quota.Snapshot, now time.Time) QuotaReport {

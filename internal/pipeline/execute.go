@@ -183,6 +183,7 @@ func (p *Pipeline) Execute(ctx context.Context, payload []byte, format string, t
 			LatencyMs:            time.Since(start).Milliseconds(),
 			StatusCode:           status,
 			Error:                err.Error(),
+			ErrorOrigin:          refusalOrigin(err),
 			Content:              contentOrNil(content),
 			Headers:              headers,
 			ReplyHeaders:         upstream.ReplyHeadersFrom(ctx).Get(),

@@ -136,6 +136,7 @@ func (c *HTTPClient) streamFrom(ctx context.Context, route types.Route, req *typ
 		return err
 	}
 
+	c.sending(route)
 	httpResp, err := c.http.Do(httpReq)
 	if err != nil {
 		return arbitererrors.NewUpstreamError(route.Provider, 0, "request failed", err)

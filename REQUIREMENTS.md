@@ -55,9 +55,11 @@ Keep:
 - Request rate limiting (per-minute/per-day counts).
 
 Add:
-- **Cost/budget caps** — stop or warn on $ spend crossing a threshold
-  (day/month), distinct from request-count rate limiting.
-- **Upstream-mirrored limits** — both budget caps and rate limits should be
+- **Cost/budget caps** — stop on $ spend crossing a threshold (day/month),
+  distinct from request-count rate limiting. **DONE** (#14), as a routing
+  check rather than a guardrail: a capped provider is skipped.
+- **Upstream-mirrored limits** (**DONE**, #14: a provider's `budget:` and
+  `limits:`, with their use on the Models page) — both budget caps and rate limits should be
   definable *per-provider* to mirror the upstream's own published/observed
   limits (e.g. OpenRouter free-tier: 10 req/min, 1000 req/day), not only as
   a single global cap. Purpose is twofold: prevent Arbiter from hammering
@@ -209,9 +211,10 @@ Explicitly out of scope:
   degrades to *unattributed*. See §4. (The admin surface's
   `forward_auth_header` is a separate thing and *is* a presence-checked
   gate; do not model client keys on it.)
-- **Budget-cap guardrail** — spend-based, distinct from the existing
-  request-count `rate_limit` guardrail.
+- **Budget caps** — spend-based, distinct from the existing request-count
+  `rate_limit` guardrail. **DONE** (#14).
 - **Per-provider rate/budget limits that mirror upstream published limits**
+  (**DONE**, #14)
   — config to declare e.g. OpenRouter-free's 10/min, 1000/day, and enforce
   it the same way the existing guardrail enforces its own global counters,
   but scoped by provider and feeding the dashboard's "quota used" view.
@@ -355,9 +358,7 @@ step 3 + the 4a query surface is currently greenlit.
    config-epoch join key + `/admin/stats/*`).
 4. API key auth + client identity threaded into the store. — not started;
    reframed as attribution + per-client shaping, not auth (see §4).
-5. Budget-cap guardrail (consumes the same usage data as #3). — not started.
-   **Next candidate, and the largest remaining requirement-shaped gap**: it
-   and item 6 are the only §3 "Add" items untouched.
+5. Budget caps (consume the same usage data as #3). — **DONE** (#14).
 6. Client-injected-prompt stripper guardrail. — not started.
 7. Dashboard/query tooling over the store from #3 (explicitly last). —
    **PARTIAL** (Phase 4a) — the HTTP query surface exists (`/admin/stats/*`:

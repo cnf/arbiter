@@ -395,9 +395,15 @@ func writeArbiterError(w http.ResponseWriter, err error) {
 	var translationErr *arbitererrors.TranslationError
 	var unknownModelErr *arbitererrors.UnknownModelError
 	var windowErr *arbitererrors.ContextWindowError
+	var limitErr *arbitererrors.LimitError
 
 	status := arbitererrors.StatusFor(err)
 	switch {
+	case errors.As(err, &limitErr):
+		if wait := time.Until(limitErr.Until); status == http.StatusTooManyRequests && wait > 0 {
+			w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
+		}
+		writeError(w, status, limitErr.Message)
 	case errors.As(err, &windowErr):
 		writeError(w, status, windowErr.Message)
 	case errors.As(err, &guardrailErr):

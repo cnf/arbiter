@@ -77,6 +77,7 @@ func (c *HTTPClient) Decide(ctx context.Context, route types.Route, req *types.D
 		httpReq.Header.Set(k, v)
 	}
 
+	c.sending(route)
 	httpResp, err := c.http.Do(httpReq)
 	if err != nil {
 		return nil, arbitererrors.NewUpstreamError(route.Provider, 0, "decision request failed", err)

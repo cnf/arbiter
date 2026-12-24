@@ -24,12 +24,14 @@ the field unset): unknown, never zero. */}}
   {{else}}
   {{with .StatsErr}}<p class="banner banner-err">{{.}}</p>{{end}}
   {{if not .Providers}}<p class="empty">no providers configured</p>{{end}}
+  {{if .Total}}<p class="models-meters total">all providers together: {{range $i, $m := .Total}}{{if $i}} · {{end}}<span{{if $m.Near}} class="near"{{end}} title="{{$m.Title}}">{{$m.Text}}</span>{{end}}</p>{{end}}
   {{range .Providers}}
   <div class="config-card models-card">
     <div class="flow-head">
       <h2>{{.Name}} <span class="models-type">{{.Type}}</span></h2>
-      <span class="hint">{{if .CoolingUntil}}<span class="models-cooling" data-expires="{{.CoolingUntil}}" title="provider is backing off after an upstream 429; requests route around it until this time">cooling until {{.CoolingLabel}}</span> · {{end}}{{.Endpoint}} · {{.Billing}} · timeout {{.Timeout}}</span>
+      <span class="hint">{{if .CoolingUntil}}<span class="models-cooling" data-expires="{{.CoolingUntil}}" title="provider is backing off after an upstream 429; requests route around it until this time">cooling until {{.CoolingLabel}}</span> · {{end}}{{range .Caps}}<span class="models-cooling" data-expires="{{.Until}}" title="{{.Detail}}; requests it covers route around this provider until then">{{.What}} reached until {{.Label}}</span> · {{end}}{{if .StatusOK}}<span class="models-ok" title="no cooldown, budget cap or request limit is keeping requests away from this provider (as of page load; not a health check)">ok</span> · {{end}}{{.Endpoint}} · {{.Billing}} · timeout {{.Timeout}}</span>
     </div>
+    {{if .Meters}}<p class="models-meters">used: {{range $i, $m := .Meters}}{{if $i}} · {{end}}<span{{if $m.Near}} class="near"{{end}} title="{{$m.Title}}">{{$m.Text}}</span>{{end}}</p>{{end}}
     {{if .Models}}
     <table class="models-table">
       <thead>
@@ -53,7 +55,7 @@ the field unset): unknown, never zero. */}}
       <tbody>
         {{range .Models}}
         <tr{{if not .Usage}} class="idle"{{end}}>
-          <td class="mono">{{.Model}}{{if .Embedding}} <span class="models-nocat" title="listed under the provider's embeddings: served by /v1/embeddings">embedding</span>{{end}}{{if .Rerank}} <span class="models-nocat" title="listed under the provider's rerank: served by /v1/rerank">rerank</span>{{end}}{{if .Decision}} <span class="models-nocat" title="listed under the provider's decisions: asked by decisions classifiers only">decisions</span>{{end}}{{if not .Catalog}} <span class="models-nocat" title="no model_catalog row: cost is unknown and the model ranks last in cheapest/fastest groups">no catalog</span>{{end}}</td>
+          <td class="mono">{{.Model}}{{if .Embedding}} <span class="models-nocat" title="listed under the provider's embeddings: served by /v1/embeddings">embedding</span>{{end}}{{if .Rerank}} <span class="models-nocat" title="listed under the provider's rerank: served by /v1/rerank">rerank</span>{{end}}{{if .Decision}} <span class="models-nocat" title="listed under the provider's decisions: asked by decisions classifiers only">decisions</span>{{end}}{{if not .Catalog}} <span class="models-nocat" title="no model_catalog row: cost is unknown and the model ranks last in cheapest/fastest groups">no catalog</span>{{end}}{{if .Unpriced}} <span class="models-nocat models-unpriced" title="requests in this window have no known cost, so a budget counts them as $0; add a model_catalog row with its price">not counted in budget</span>{{end}}</td>
           {{with .Catalog}}
           <td class="num">{{tokenLimit .MaxInputTokens}}</td>
           <td class="num">{{tokenLimit .MaxOutputTokens}}</td>

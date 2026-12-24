@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/cnf/arbiter/internal/logging"
+	"github.com/cnf/arbiter/internal/pipeline"
 	"github.com/cnf/arbiter/internal/quota"
 )
 
@@ -89,5 +91,36 @@ func TestQuotaHandlerUnwiredReturns503(t *testing.T) {
 	h.QuotaHandler(resp, httptest.NewRequest(http.MethodGet, "/admin/quota", nil))
 	if resp.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status = %d, want 503 with no tracker", resp.Code)
+	}
+}
+
+// Arbiter's own caps (#14) are a separate list: a full budget must not take
+// over the headline, which clients read as the upstream's quota.
+func TestQuotaHandlerReportsCaps(t *testing.T) {
+	h := NewStatsHandler(nil, logging.NewStdoutLogger("error"))
+	h.SetQuota(fixedQuota(nil))
+	body := func() string {
+		rec := httptest.NewRecorder()
+		h.QuotaHandler(rec, httptest.NewRequest("GET", "/admin/quota", nil))
+		return rec.Body.String()
+	}
+	if got := body(); !strings.Contains(strings.ReplaceAll(got, " ", ""), `"caps":[]`) {
+		t.Errorf("no caps should be an empty list: %s", got)
+	}
+	h.SetCaps(func() []pipeline.CapMeter {
+		return []pipeline.CapMeter{
+			{Kind: "budget", Period: "month", Used: 5, Limit: 5, ResetsAt: time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)},
+			{Provider: "or", Kind: "requests", Period: "minute", Models: []string{"*:free"}, Used: 1, Limit: 20},
+		}
+	})
+	var rep QuotaReport
+	if err := json.Unmarshal([]byte(body()), &rep); err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.Caps) != 2 || !rep.Caps[0].Reached || rep.Caps[0].ResetsAt == nil || rep.Caps[1].Reached || rep.Caps[1].ResetsAt != nil {
+		t.Errorf("caps = %+v", rep.Caps)
+	}
+	if rep.Headline != nil {
+		t.Errorf("headline = %+v, want it left to upstream quota", rep.Headline)
 	}
 }

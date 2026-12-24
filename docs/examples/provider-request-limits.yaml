@@ -1,0 +1,49 @@
+# Request limits: stay under an upstream's own limits instead of running into
+# its 429s.
+#
+# `limits:` on a provider is a list; each entry takes:
+#   models:      which models it covers, counted together, by the name sent
+#                upstream. * matches anything. Omit for every model.
+#   per_minute:  most requests in any 60 seconds.
+#   per_day:     most requests per day, resetting at 00:00 UTC.
+#
+# At a limit, the models it covers are skipped and the next candidate is tried.
+# The client gets a 429 with Retry-After only when no candidate is left, or
+# when it named an exact model that is at its limit.
+#
+# The numbers below are examples: check your upstream's own documentation.
+# See docs/routing.md ("Request limits") for what is counted.
+#
+# Load this file directly to see it work:
+#   go run ./cmd/arbiter --config docs/examples/provider-request-limits.yaml
+
+version: "1.0"
+
+providers:
+  openrouter:
+    type: "openai"
+    endpoint: "https://openrouter.ai/api/v1"
+    key: "${OPENROUTER_API_KEY}"
+    models: ["deepseek/deepseek-chat", "deepseek/deepseek-chat:free"]
+    limits:
+      - models: ["*:free"]               # paid models are not limited
+        per_minute: 20
+        per_day: 1000
+  local:
+    type: "ollama"
+    endpoint: "http://localhost:11434/v1"
+    models: ["llama2"]
+
+aliases:
+  cheap:
+    type: "group"
+    select: "ordered"
+    members:
+      - { provider: "openrouter", model: "deepseek/deepseek-chat:free" }
+      - { provider: "local", model: "llama2" }     # takes over at the limit
+
+routers:
+  - name: "primary"
+    type: "simple"
+    config:
+      default_provider: "local"

@@ -5,7 +5,8 @@
 // keep claiming a provider is cooling long after it stopped. The marker carries
 // its own deadline in data-expires (RFC3339 UTC), so this needs no query:
 // compare it to the clock, add the expired class, and say it ended. A reload
-// renders the marker only while the provider is still cooling.
+// renders the marker only while the provider is still cooling. The cap
+// markers (#14) use the same class and deadline attribute.
 (function () {
   "use strict";
 
@@ -18,7 +19,7 @@
         marks[i].classList.add("expired");
         marks[i].removeAttribute("data-expires");
         marks[i].appendChild(document.createTextNode(" (ended)"));
-        marks[i].title = "the cooldown has ended; a reload shows no marker";
+        marks[i].title = "this has ended; reload for the current status";
       }
     }
   }

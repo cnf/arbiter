@@ -55,6 +55,7 @@ func (c *HTTPClient) Relay(ctx context.Context, e *types.Endpoint, route types.R
 		httpReq.Header.Set(k, v)
 	}
 
+	c.sending(route)
 	respBody, _, err := c.doAndRead(route.Provider, httpReq, "read "+e.Format+" response body")
 	if err != nil {
 		return nil, nil, err

@@ -28,6 +28,8 @@ import (
 	"github.com/cnf/arbiter/internal/pipeline"
 	"github.com/cnf/arbiter/internal/quota"
 	"github.com/cnf/arbiter/internal/store"
+	arbitererrors "github.com/cnf/arbiter/pkg/errors"
+	"github.com/cnf/arbiter/pkg/types"
 )
 
 // assets holds the templates and the static tree. They are embedded rather
@@ -89,6 +91,9 @@ type Handler struct {
 
 	// cooldowns feeds the Models page's cooling marker (#134); nil shows none.
 	cooldowns CooldownSource
+
+	// ledger answers which caps (#14) rule a provider out now.
+	ledger LedgerSource
 
 	// tracer runs a dry run of a request against the live config (#106);
 	// nil hides the dry-run form.
@@ -227,9 +232,24 @@ type CooldownSource interface {
 }
 
 // SetCooldowns installs the cooldown source. Called once at wiring time; nil
-// (the default) shows no cooling marker on the Models page.
+// (the default) shows no provider status on the Models page.
 func (h *Handler) SetCooldowns(c CooldownSource) {
 	h.cooldowns = c
+}
+
+// LedgerSource is what the Models page asks which caps (#14) keep requests
+// away from a provider now; *pipeline.UsageLedger in production.
+type LedgerSource interface {
+	Blocked(provider, billing string, own, total types.Budget) *arbitererrors.LimitError
+	LimitsReached(provider string, limits []types.RequestLimit) []*arbitererrors.LimitError
+	BudgetMeters(provider string, b types.Budget) []pipeline.CapMeter
+	LimitMeters(provider string, limits []types.RequestLimit) []pipeline.CapMeter
+}
+
+// SetLedger installs the cap source. Called once at wiring time; nil (the
+// default) shows no cap markers.
+func (h *Handler) SetLedger(l LedgerSource) {
+	h.ledger = l
 }
 
 // RejectedConfig is a config load that failed (#107): the previous config

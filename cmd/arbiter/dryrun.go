@@ -25,12 +25,14 @@ import (
 //   - no quota lookup (#90 phase 3), so a rule guarded on `quota_used_below`
 //     is treated as unknown and skipped, same as it would be with no quota
 //     source configured. A dry run deliberately does not read the live
-//     tracker: its answer must not change with traffic.
+//     tracker: its answer must not change with traffic;
+//   - an empty usage ledger (#14), so budget caps and request limits never
+//     apply, for the same reason.
 //
 // Building a pipeline per trace is cheap (no network, no store) and keeps a
 // dry run from ever sharing mutable state with the serving pipeline.
 func dryRun(ctx context.Context, cfg *config.Config, req *types.NormalizedRequest, answers map[string]map[string]string) (pipeline.Trace, error) {
-	p, err := buildPipeline(cfg, logging.NewStdoutLogger("error"), store.NoopWriter{}, pipeline.NewCooldownStore(), nil, nil)
+	p, err := buildPipeline(cfg, logging.NewStdoutLogger("error"), store.NoopWriter{}, pipeline.NewCooldownStore(), nil, nil, nil)
 	if err != nil {
 		return pipeline.Trace{}, err
 	}

@@ -304,6 +304,47 @@ type Target struct {
 	// Decisions looks Model up in providers' decisions: lists instead of
 	// their chat models (#127): a decisions classifier's target.
 	Decisions bool
+
+	// check, when set, returns why a provider's model may not be used now (a
+	// cap, #14), or nil. See SetProviderCheck.
+	check func(provider, model string) error
+}
+
+// ProviderChecked is implemented by the classifiers that call an upstream
+// themselves. The check is set after construction because it belongs to the
+// pipeline, which is built from the classifiers.
+type ProviderChecked interface {
+	SetProviderCheck(check func(provider, model string) error)
+}
+
+// SetProviderCheck makes the classifier pass over candidates check refuses.
+func (c *LLMClassifier) SetProviderCheck(check func(provider, model string) error) {
+	if c.target != nil {
+		c.target.check = check
+	}
+}
+
+// candidates is routes without the ones check refuses. With every one
+// refused it returns the last reason, so the call is recorded as failed with
+// it and the classifier's fallback takes over.
+func (t *Target) candidates(resolver *router.AliasResolver, providers map[string]types.ProviderConfig) ([]types.Route, error) {
+	routes, err := t.routes(resolver, providers)
+	if err != nil || t.check == nil {
+		return routes, err
+	}
+	var usable []types.Route
+	var refused error
+	for _, r := range routes {
+		if why := t.check(r.Provider, r.Model); why != nil {
+			refused = why
+			continue
+		}
+		usable = append(usable, r)
+	}
+	if len(usable) == 0 {
+		return nil, refused
+	}
+	return usable, nil
 }
 
 // routes resolves the target into candidate routes (primary + group
@@ -364,7 +405,7 @@ func providerForModel(providers map[string]types.ProviderConfig, model string, d
 // group-fallback siblings, mirroring the same resolution a client naming
 // this alias directly would get (see router.AliasResolver).
 func (c *LLMClassifier) candidates() ([]types.Route, error) {
-	return c.target.routes(c.resolver, c.providers)
+	return c.target.candidates(c.resolver, c.providers)
 }
 
 // systemPrompt assembles the three-part prompt: framing (configurable), the

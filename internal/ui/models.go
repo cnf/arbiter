@@ -9,6 +9,7 @@
 package ui
 
 import (
+	"fmt"
 	"net/http"
 	"sort"
 	"strconv"
@@ -16,7 +17,9 @@ import (
 	"time"
 
 	"github.com/cnf/arbiter/internal/config"
+	"github.com/cnf/arbiter/internal/pipeline"
 	"github.com/cnf/arbiter/internal/store"
+	arbitererrors "github.com/cnf/arbiter/pkg/errors"
 	"github.com/cnf/arbiter/pkg/types"
 )
 
@@ -26,6 +29,8 @@ type modelsView struct {
 	NoConfig  bool
 	SinceRaw  string
 	Providers []modelsProvider
+	// Total is the use of the budget for all providers together (#14).
+	Total []modelsMeter
 	// Unmatched counts recorded provider/model pairs in the window that no
 	// longer match a declared model (removed from the config, or a failed
 	// request recorded under the alias the client named). Said rather than
@@ -51,6 +56,70 @@ type modelsProvider struct {
 	// CoolingLabel is CoolingUntil as a short wall-clock label ("14:40", or
 	// "Mon 14:40" when not today); "" when not cooling.
 	CoolingLabel string
+	// Caps are the budget cap and request limits reached now (#14).
+	Caps []modelsCap
+	// Meters are how much of each configured cap is used, reached or not.
+	Meters []modelsMeter
+	// StatusOK is true when the provider was checked and nothing keeps
+	// requests away from it, so "fine" is shown and not left to be guessed.
+	StatusOK bool
+}
+
+// modelsCap is a reached cap: what kind, which one exactly, and when it resets
+// in the same two forms as CoolingUntil and CoolingLabel.
+type modelsCap struct{ What, Detail, Until, Label string }
+
+// modelsMeter is one cap's use as text. Near marks 80% and up.
+type modelsMeter struct {
+	Text, Title string
+	Near        bool
+}
+
+func meterViews(meters []pipeline.CapMeter, now time.Time) []modelsMeter {
+	periods := map[string]string{"minute": "in the last minute", "day": "today", "month": "this month"}
+	var out []modelsMeter
+	for _, m := range meters {
+		v := modelsMeter{Near: m.Used >= 0.8*m.Limit}
+		if m.Kind == "budget" {
+			v.Text = fmtUSD2(m.Used) + " of " + fmtUSD2(m.Limit) + " " + periods[m.Period]
+			v.Title = "budget: " + fmtUSD(m.Used) + " spent"
+		} else {
+			v.Text = fmt.Sprintf("%.0f of %.0f requests %s", m.Used, m.Limit, periods[m.Period])
+			v.Title = "request limit, all models"
+			if len(m.Models) > 0 {
+				names := strings.Join(m.Models, ", ")
+				v.Text = names + ": " + v.Text
+				v.Title = "request limit, counted together for " + names
+			}
+		}
+		if !m.ResetsAt.IsZero() {
+			v.Title += "; resets " + fmtResetTime(m.ResetsAt, now)
+		}
+		out = append(out, v)
+	}
+	return out
+}
+
+// CapMeters is the use of every configured cap: the total budget first, then
+// each provider's by name. It also feeds GET /admin/quota, from here because
+// this handler holds the live config across reloads.
+func (h *Handler) CapMeters() []pipeline.CapMeter {
+	cfg := h.cfg.Load()
+	if cfg == nil || h.ledger == nil {
+		return nil
+	}
+	out := h.ledger.BudgetMeters("", cfg.Budget.Caps())
+	names := make([]string, 0, len(cfg.Providers))
+	for n := range cfg.Providers {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		p := cfg.Providers[n]
+		out = append(out, h.ledger.BudgetMeters(n, p.Budget.Caps())...)
+		out = append(out, h.ledger.LimitMeters(n, p.RequestLimits())...)
+	}
+	return out
 }
 
 // modelsRow is one declared model.
@@ -69,6 +138,9 @@ type modelsRow struct {
 	Rerank bool
 	// Decision marks a model listed under the provider's decisions (#127).
 	Decision bool
+	// Unpriced marks a model whose recent requests may have cost money that a
+	// budget covering its provider cannot see: no reported cost, no catalog row.
+	Unpriced bool
 }
 
 // Inputs lists the catalog's input modalities; "—" when unstated, which
@@ -149,7 +221,73 @@ func (h *Handler) ModelsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	cooling := h.coolingProviders()
 	view.Providers, view.Unmatched = buildModelsView(cfg, usage, cooling)
+	h.markStatus(view.Providers, cfg)
+	byProvider := map[string][]pipeline.CapMeter{}
+	for _, m := range h.CapMeters() {
+		byProvider[m.Provider] = append(byProvider[m.Provider], m)
+	}
+	now := time.Now()
+	view.Total = meterViews(byProvider[""], now)
+	for i := range view.Providers {
+		view.Providers[i].Meters = meterViews(byProvider[view.Providers[i].Name], now)
+	}
+	markUnpriced(view.Providers, cfg, usage)
 	h.render(w, r, "models", "models-body", view)
+}
+
+// markUnpriced sets Unpriced. It only matters where a budget counts on the
+// cost, so without one nothing is marked. Left out: subscriptions (never money
+// spent), ollama providers (local), and :free variants.
+func markUnpriced(providers []modelsProvider, cfg *config.Config, usage []store.ModelUsage) {
+	catalog := map[string]bool{}
+	for _, e := range cfg.ModelCatalog {
+		catalog[e.Provider+"\x00"+e.Model] = true
+	}
+	for i := range providers {
+		mp := &providers[i]
+		p := cfg.Providers[mp.Name]
+		capped := p.Budget.Caps() != (types.Budget{}) || cfg.Budget.Caps() != (types.Budget{})
+		if !capped || p.Billing == config.BillingSubscription || p.Type == "ollama" {
+			continue
+		}
+		for j := range mp.Models {
+			row := &mp.Models[j]
+			for _, u := range usage {
+				if u.Provider != mp.Name || u.CostUSD > 0 || u.InputTokens+u.OutputTokens == 0 {
+					continue
+				}
+				base, variants, ok := types.ResolveModelVariant(u.Model, func(m string) bool { return m == row.Model })
+				if !ok || types.HasVariant(variants, types.FreeVariant) || catalog[mp.Name+"\x00"+base] || catalog[mp.Name+"\x00"+u.Model] {
+					continue
+				}
+				row.Unpriced = true
+			}
+		}
+	}
+}
+
+// markStatus fills in each provider's reached caps, and its ok status when
+// neither a cooldown nor a cap applies. With no cooldown source nothing was
+// checked, so nothing is claimed.
+func (h *Handler) markStatus(providers []modelsProvider, cfg *config.Config) {
+	now := time.Now()
+	for i := range providers {
+		mp := &providers[i]
+		add := func(what string, e *arbitererrors.LimitError) {
+			mp.Caps = append(mp.Caps, modelsCap{What: what, Detail: e.Detail,
+				Until: e.Until.UTC().Format(time.RFC3339), Label: fmtResetTime(e.Until, now)})
+		}
+		if h.ledger != nil {
+			p := cfg.Providers[mp.Name]
+			if over := h.ledger.Blocked(mp.Name, p.Billing, p.Budget.Caps(), cfg.Budget.Caps()); over != nil {
+				add("budget", over)
+			}
+			for _, over := range h.ledger.LimitsReached(mp.Name, p.RequestLimits()) {
+				add("request limit", over)
+			}
+		}
+		mp.StatusOK = h.cooldowns != nil && mp.CoolingUntil == "" && len(mp.Caps) == 0
+	}
 }
 
 // coolingProviders returns each provider's active cooldown deadline, keyed by

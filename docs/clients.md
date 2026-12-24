@@ -444,8 +444,8 @@ The pin overrides classification for as long as the client keeps requesting the
 **same `model` value**. A client that explicitly switches models means it, so the
 pin is discarded and routing runs fresh. The pin is recorded from the route that
 *actually served* the request, so it follows a fallback to another provider; a
-pinned provider currently in 429 cooldown is treated as a miss (fresh routing
-runs).
+pinned provider currently in 429 cooldown or at a budget cap or request limit is
+treated as a miss (fresh routing runs).
 
 **Pins are persisted** (the `affinity_pins` table) when a store is configured, so
 a conversation stays pinned across a **config reload** and a **restart**. Both
@@ -475,7 +475,7 @@ example a one-shot title call that never repeats a route.
 A reload rebuilds the whole pipeline — providers, routers, classifiers,
 guardrails — and swaps it in atomically. That is correct for everything derived
 from config, but **runtime state must not live inside the thing being rebuilt**,
-or editing an unrelated setting silently discards it. Three pieces of state are
+or editing an unrelated setting silently discards it. Four pieces of state are
 therefore held outside the pipeline and injected into each new one:
 
 | State | Where it lives | Survives |
@@ -483,8 +483,9 @@ therefore held outside the pipeline and injected into each new one:
 | Session-affinity pins | `affinity_pins` table | reload **and** restart |
 | Rate-limit counters | seeded from the store | reload **and** restart |
 | Provider 429 cooldowns | in-process `CooldownStore` | reload only |
+| Spend and requests counted against caps | in-process `UsageLedger`, seeded from the store | reload **and** restart |
 
-Each was a real bug before:
+The first three were real bugs before:
 
 - **Pins** were lost on every config save, silently re-routing every live
   conversation and costing it its warm prompt cache.

@@ -742,6 +742,75 @@ here once the window reaches this".
 - A threshold must be above 0 and at most 1; anything else fails the load,
   naming the window, rather than silently dropping the condition.
 
+## Budget caps
+
+`budget:` caps what is spent, in US dollars per calendar day and month: on one
+provider, or at the top level for all of them together. A complete, loadable
+config is in **[docs/examples/budget-caps.yaml](examples/budget-caps.yaml)**.
+
+```yaml
+budget: { month: 100 }           # all providers together
+providers:
+  openrouter:
+    budget: { day: 5, month: 50 }
+```
+
+- **A capped provider is skipped** and the next candidate is tried: a group's
+  other members, then `routing.fallback_providers`. This covers embeddings,
+  rerank, and the calls classifiers make.
+- **A refusal is a 402** that says it comes from Arbiter, which cap was reached
+  and when it resets. It is sent when no candidate is left, or when the client
+  named an exact model, which is never substituted. If another candidate is
+  only cooling down or at a request limit, the answer is a 429 instead, since
+  that one is worth retrying.
+- **A conversation pinned to a capped provider is routed again** and pinned to
+  the provider that takes over. It does not move back when the cap resets.
+- **The top-level cap only stops providers that have cost money this month.** A
+  free local provider keeps working; a paid one not used yet this month gets
+  its first request through.
+- Days and months follow the server's time zone.
+
+What counts is real cost, as on the Overview, plus the classifiers' own calls;
+subscription traffic is $0. Limits to know about:
+
+- Cost is known only when a request ends, so the request that crosses a cap
+  completes, and so does anything already in flight.
+- A model with no price in `model_catalog`, on an upstream that reports no
+  cost, counts as $0.
+- Spend is read back from the event store at startup. Without `storage.path`
+  it starts from zero on each restart. A config reload never resets it.
+
+## Request limits
+
+`limits:` on a provider keeps Arbiter under the upstream's own request limits,
+rather than finding them by running into a 429. A complete, loadable config is
+in **[docs/examples/provider-request-limits.yaml](examples/provider-request-limits.yaml)**.
+
+```yaml
+providers:
+  openrouter:
+    limits:
+      - models: ["*:free"]       # omit to cover every model
+        per_minute: 20
+        per_day: 1000
+```
+
+- **At a limit, the models it covers are skipped**, exactly as with a budget cap
+  above: the next candidate is tried, a pinned conversation is routed again, and
+  classifier calls go to another group member. Models it does not cover are not
+  affected.
+- **A refusal is a 429** with `Retry-After`, saying it comes from Arbiter and
+  which limit was reached.
+- `models` are matched against the name sent upstream, suffix included, with `*`
+  matching anything. All the models one entry matches share its count.
+- `per_minute` is any 60 seconds; `per_day` resets at 00:00 UTC.
+- **Every request sent counts**: retries, failed fallbacks and classifier calls
+  too. After a restart the day's count is read from the event store, which has
+  no row for a retry or a failed fallback, so it can be low.
+- Requests already in flight when a limit is reached still go through, and a
+  `retry_max` retry can go over it. Traffic that reaches the same upstream
+  account without Arbiter is not counted. The upstream's own 429 still applies.
+
 ## Workload
 
 `workload` is a contested axis like `domain`: classifiers fill it, the

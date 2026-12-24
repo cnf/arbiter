@@ -289,6 +289,10 @@ the same way. It needs no catalog row. Without a store (`storage.path`
 unset) nothing is measured and the first-listed member wins. A conversation
 pinned to a member stays on it regardless.
 
+A classifier's own call through a `fastest` group ranks on classifier calls
+instead: they are not streamed, so the median is their total latency
+(successful calls only), with the same window, sample minimum and refresh.
+
 The cost strategies read the `model_catalog` block — static figures, keyed by
 provider+model, in USD per million tokens. Members
 with no catalog entry are treated as *unknown cost* and rank last rather than

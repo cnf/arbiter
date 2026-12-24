@@ -51,9 +51,20 @@ func refreshLatency(ctx context.Context, reader *store.Reader, measured *router.
 		slog.Warn("reading measured latency failed; select: fastest keeps its previous data", "error", err)
 		return
 	}
+	measured.Set(latencySamples(rows))
+
+	rows, err = reader.ClassifierLatencyMedians(ctx, store.WindowFrom(latencyWindow))
+	if err != nil {
+		slog.Warn("reading measured classifier latency failed; select: fastest keeps its previous data for classifiers", "error", err)
+		return
+	}
+	measured.SetClassifier(latencySamples(rows))
+}
+
+func latencySamples(rows []store.LatencyMedian) map[[2]string]router.LatencySample {
 	samples := make(map[[2]string]router.LatencySample, len(rows))
 	for _, r := range rows {
 		samples[[2]string{r.Provider, r.Model}] = router.LatencySample{MedianMs: r.MedianMs, Samples: r.Samples}
 	}
-	measured.Set(samples)
+	return samples
 }

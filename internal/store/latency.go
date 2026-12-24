@@ -22,14 +22,30 @@ type LatencyMedian struct {
 // fetched and the median taken here.
 func (r *Reader) TTFTMedians(ctx context.Context, w Window) ([]LatencyMedian, error) {
 	where, args := w.tsClause("ts")
-	q := `
+	return r.medians(ctx, "ttft medians", `
 SELECT provider, model, ttft_ms
 FROM requests
-WHERE ` + where + ` AND kind = 'client' AND ttft_ms IS NOT NULL AND ttft_ms > 0`
+WHERE `+where+` AND kind = 'client' AND ttft_ms IS NOT NULL AND ttft_ms > 0`, args)
+}
 
+// ClassifierLatencyMedians is TTFTMedians for classifier calls, which are not
+// streamed and so have no time to first token: it takes the median total
+// latency instead. A classifier answer is short, so total latency is a fair
+// stand-in. Failed calls are left out, since a fast refusal is not a fast
+// model.
+func (r *Reader) ClassifierLatencyMedians(ctx context.Context, w Window) ([]LatencyMedian, error) {
+	where, args := w.tsClause("ts")
+	return r.medians(ctx, "classifier latency medians", `
+SELECT provider, model, latency_ms
+FROM requests
+WHERE `+where+` AND kind = 'classifier' AND latency_ms > 0 AND NOT `+errorStatusSQL, args)
+}
+
+// medians groups (provider, model, value) rows and takes each group's median.
+func (r *Reader) medians(ctx context.Context, what, q string, args []interface{}) ([]LatencyMedian, error) {
 	rows, err := r.db.QueryContext(ctx, q, args...)
 	if err != nil {
-		return nil, fmt.Errorf("ttft medians: %w", err)
+		return nil, fmt.Errorf("%s: %w", what, err)
 	}
 	defer func() { _ = rows.Close() }()
 
@@ -42,7 +58,7 @@ WHERE ` + where + ` AND kind = 'client' AND ttft_ms IS NOT NULL AND ttft_ms > 0`
 			v int64
 		)
 		if err := rows.Scan(&k.provider, &k.model, &v); err != nil {
-			return nil, fmt.Errorf("scan ttft medians: %w", err)
+			return nil, fmt.Errorf("scan %s: %w", what, err)
 		}
 		if _, seen := samples[k]; !seen {
 			order = append(order, k)

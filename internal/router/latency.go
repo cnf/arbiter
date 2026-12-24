@@ -24,29 +24,53 @@ type LatencySample struct {
 // The table is swapped whole by Set (from a periodic refresh), so a pick only
 // changes at a refresh, which is what keeps `fastest` from flapping between
 // requests. The zero value is usable and knows nothing.
+//
+// Classifier calls have their own table: they are not streamed, so they are
+// ranked on total latency rather than time to first token (#137).
 type MeasuredLatency struct {
-	table atomic.Pointer[map[string]LatencySample]
+	table      atomic.Pointer[map[string]LatencySample]
+	classifier atomic.Pointer[map[string]LatencySample]
 }
 
 // NewMeasuredLatency returns an empty table.
 func NewMeasuredLatency() *MeasuredLatency { return &MeasuredLatency{} }
 
-// Set replaces the whole table. Keys are provider/model pairs.
+// Set replaces the whole client table. Keys are provider/model pairs.
 func (m *MeasuredLatency) Set(samples map[[2]string]LatencySample) {
+	m.table.Store(keyed(samples))
+}
+
+// SetClassifier replaces the whole classifier table.
+func (m *MeasuredLatency) SetClassifier(samples map[[2]string]LatencySample) {
+	m.classifier.Store(keyed(samples))
+}
+
+func keyed(samples map[[2]string]LatencySample) *map[string]LatencySample {
 	t := make(map[string]LatencySample, len(samples))
 	for k, v := range samples {
 		t[catalogKey(k[0], k[1])] = v
 	}
-	m.table.Store(&t)
+	return &t
 }
 
-// Latency returns the measured median for provider/model, and false when
-// there are fewer than MinLatencySamples behind it (or nothing at all).
+// Latency returns the measured client median for provider/model, and false
+// when there are fewer than MinLatencySamples behind it (or nothing at all).
 func (m *MeasuredLatency) Latency(provider, model string) (int64, bool) {
 	if m == nil {
 		return 0, false
 	}
-	t := m.table.Load()
+	return lookupSample(m.table.Load(), provider, model)
+}
+
+// ClassifierLatency is Latency for classifier calls.
+func (m *MeasuredLatency) ClassifierLatency(provider, model string) (int64, bool) {
+	if m == nil {
+		return 0, false
+	}
+	return lookupSample(m.classifier.Load(), provider, model)
+}
+
+func lookupSample(t *map[string]LatencySample, provider, model string) (int64, bool) {
 	if t == nil {
 		return 0, false
 	}
@@ -72,8 +96,20 @@ func WithMeasuredLatency(catalog CostLatencyLookup, measured *MeasuredLatency) C
 }
 
 type measuredCatalog struct {
-	catalog  CostLatencyLookup
-	measured *MeasuredLatency
+	catalog    CostLatencyLookup
+	measured   *MeasuredLatency
+	classifier bool // rank on the classifier table
+}
+
+// forClassifier returns the lookup a classifier's own call resolves through:
+// the same catalog, with `fastest` reading classifier measurements. A lookup
+// without measurements is returned as is.
+func forClassifier(lookup CostLatencyLookup) CostLatencyLookup {
+	if mc, ok := lookup.(measuredCatalog); ok {
+		mc.classifier = true
+		return mc
+	}
+	return lookup
 }
 
 func (c measuredCatalog) Lookup(provider, model string) (types.ModelCost, bool) {
@@ -84,6 +120,9 @@ func (c measuredCatalog) Lookup(provider, model string) (types.ModelCost, bool) 
 }
 
 func (c measuredCatalog) Latency(provider, model string) (int64, bool) {
+	if c.classifier {
+		return c.measured.ClassifierLatency(provider, model)
+	}
 	return c.measured.Latency(provider, model)
 }
 

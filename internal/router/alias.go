@@ -158,11 +158,18 @@ func (r *AliasResolver) RequestKind(name string) (string, bool) {
 // followed up to maxAliasDepth; exceeding it is an error, since it means a
 // cycle that config validation should have caught.
 func (r *AliasResolver) Resolve(name string) (provider, model string, ok bool, err error) {
-	provider, model, ok, err = r.resolve(name, 0)
+	provider, model, ok, err = r.resolve(name, 0, r.catalog)
 	return provider, model, ok, err
 }
 
-func (r *AliasResolver) resolve(name string, depth int) (string, string, bool, error) {
+// ResolveForClassifier is Resolve for a classifier's own call: a `fastest`
+// group ranks on measured classifier latency instead of client time to first
+// token (#137), since classifier calls are not streamed.
+func (r *AliasResolver) ResolveForClassifier(name string) (provider, model string, ok bool, err error) {
+	return r.resolve(name, 0, forClassifier(r.catalog))
+}
+
+func (r *AliasResolver) resolve(name string, depth int, lookup CostLatencyLookup) (string, string, bool, error) {
 	a, ok := r.aliases[name]
 	if !ok {
 		return "", "", false, nil
@@ -189,9 +196,9 @@ func (r *AliasResolver) resolve(name string, depth int) (string, string, bool, e
 		if len(a.Members) == 0 {
 			return "", "", true, fmt.Errorf("alias %q: group has no members", name)
 		}
-		member := r.pick(a.Members, a.Select, r.catalog)
+		member := r.pick(a.Members, a.Select, lookup)
 		// A member's Provider may itself be an alias name.
-		innerProvider, innerModel, isAlias, err := r.resolve(member.Provider, depth+1)
+		innerProvider, innerModel, isAlias, err := r.resolve(member.Provider, depth+1, lookup)
 		if err != nil {
 			return "", "", true, err
 		}

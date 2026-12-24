@@ -39,3 +39,24 @@ func TestTTFTMedians(t *testing.T) {
 		t.Errorf("claude/sonnet = %d ms over %d, want 700 over 1", s.MedianMs, s.Samples)
 	}
 }
+
+// Classifier medians use total latency of successful classifier calls only.
+func TestClassifierLatencyMedians(t *testing.T) {
+	r, db := newTestReader(t)
+	now := time.Now().UTC()
+
+	for _, v := range []int64{300, 100, 200} {
+		insertRow(t, db, Event{Ts: now, Provider: "or", Model: "small", Kind: "classifier", LatencyMs: v})
+	}
+	insertRow(t, db, Event{Ts: now, Provider: "or", Model: "small", Kind: "classifier", LatencyMs: 5, StatusCode: 503}) // failed
+	insertRow(t, db, Event{Ts: now, Provider: "or", Model: "small", LatencyMs: 9999, TTFTMs: 50})                       // client
+	insertRow(t, db, Event{Ts: now.Add(-48 * time.Hour), Provider: "or", Model: "small", Kind: "classifier", LatencyMs: 1})
+
+	got, err := r.ClassifierLatencyMedians(context.Background(), WindowFrom(24*time.Hour))
+	if err != nil {
+		t.Fatalf("ClassifierLatencyMedians: %v", err)
+	}
+	if len(got) != 1 || got[0].MedianMs != 200 || got[0].Samples != 3 {
+		t.Fatalf("got %+v, want or/small 200 ms over 3", got)
+	}
+}

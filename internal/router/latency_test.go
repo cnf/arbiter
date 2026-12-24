@@ -1,6 +1,10 @@
 package router
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/cnf/arbiter/pkg/types"
+)
 
 var fastMembers = []AliasMember{
 	{Provider: "a", Model: "x"},
@@ -69,5 +73,31 @@ func TestWithMeasuredLatencyKeepsCatalog(t *testing.T) {
 	lookup := WithMeasuredLatency(testCatalog(), NewMeasuredLatency())
 	if got := selectMember(costMembers, "cheapest_input", lookup); got.Provider != "cheap" {
 		t.Errorf("cheapest_input through wrapper picked %q, want cheap", got.Provider)
+	}
+}
+
+// A classifier's own call ranks a `fastest` group on classifier measurements;
+// a client naming the same group ranks on client ones.
+func TestFastestClassifierUsesItsOwnTable(t *testing.T) {
+	m := NewMeasuredLatency()
+	m.Set(map[[2]string]LatencySample{
+		{"a", "x"}: {MedianMs: 100, Samples: 10},
+		{"b", "y"}: {MedianMs: 900, Samples: 10},
+	})
+	m.SetClassifier(map[[2]string]LatencySample{
+		{"a", "x"}: {MedianMs: 900, Samples: 10},
+		{"b", "y"}: {MedianMs: 100, Samples: 10},
+	})
+	aliases := map[string]Alias{
+		"g": {Name: "g", Type: "group", Select: "fastest", Members: []AliasMember{{Provider: "a", Model: "x"}, {Provider: "b", Model: "y"}}},
+	}
+	providers := map[string]types.ProviderConfig{"a": {Name: "a"}, "b": {Name: "b"}}
+	r := NewAliasResolver(aliases, providers, nil, WithMeasuredLatency(nil, m))
+
+	if p, _, _, err := r.Resolve("g"); err != nil || p != "a" {
+		t.Errorf("client pick = %q (%v), want a", p, err)
+	}
+	if p, _, _, err := r.ResolveForClassifier("g"); err != nil || p != "b" {
+		t.Errorf("classifier pick = %q (%v), want b", p, err)
 	}
 }

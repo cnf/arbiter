@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	stdhtml "html/template"
+	"net/http"
 	"net/url"
 	"strings"
 	"time"
@@ -29,6 +30,7 @@ var funcs = stdhtml.FuncMap{
 	"clock":       fmtClock,
 	"statusClass": statusClass,
 	"outcome":     outcomeLabel,
+	"statusWord":  statusWord,
 	"trunc":       truncBody,
 	"wasCut":      wasCut,
 	"clampLong":   visualClampLen,
@@ -410,6 +412,27 @@ func statusClass(code int64) string {
 	}
 }
 
+// upstreamErrorLabel is outcomeLabel's generic "an upstream failed" wording
+// — kept as a constant so statusWord can recognise it and prefer the
+// standard HTTP name instead (a 404 from an upstream says "Not Found").
+const upstreamErrorLabel = "Upstream error"
+
+// statusWord says what a status code means *for this request*: an
+// origin-aware outcomeLabel when it names something specific (a 402 can be
+// Arbiter's budget cap, not "Payment Required"; a legacy 502 is a cause we
+// can't tell), else the standard HTTP name. The one generic label that must
+// yield, "Upstream error", is dropped for the standard name so a 404 from an
+// upstream still reads "Not Found". Empty when neither knows the code.
+func statusWord(code int64, errText, origin string) string {
+	if l := outcomeLabel(code, errText, origin); l != "" && l != upstreamErrorLabel {
+		return l
+	}
+	if s := http.StatusText(int(code)); s != "" {
+		return s
+	}
+	return outcomeLabel(code, errText, origin)
+}
+
 // outcomeLabel says, in words, who ended a request that did not succeed
 // (#115). Arbiter must not let a status number imply something that didn't
 // happen: a 502 reads as "upstream failed", so a row whose origin is known is
@@ -429,7 +452,7 @@ func outcomeLabel(code int64, errText, origin string) string {
 	case origin == "arbiter":
 		return "Arbiter error"
 	case origin == "upstream":
-		return "Upstream error"
+		return upstreamErrorLabel
 	case origin == "" && code == 502 && strings.Contains(errText, "context canceled"):
 		return "Cause unknown (recorded before #115)"
 	}

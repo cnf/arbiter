@@ -204,7 +204,7 @@ fetch — the data is already server-rendered, just not visible until clicked. *
 {{if .Run}}
 <div class="node stack{{with .Head.RequestKind}} rk-{{.}}{{end}}{{if .Head.ReasoningShaped}} shaped{{end}}" tabindex="0" role="button"
      data-route="{{.Head.RouteLabel}}" data-provider="{{.Head.Provider}}" data-kind="{{.Head.Kind}}" data-request-kind="{{.Head.RequestKind}}"
-     data-status="{{.Head.StatusCode}}" data-count="{{.Count}}" data-streamed="{{.Streamed}}" data-cost="{{costMark .TotalCostUSD .TotalRealUSD}}"
+     data-status="{{.Head.StatusCode}}" data-status-word="{{statusWord .Head.StatusCode .Head.Error .Head.ErrorOrigin}}" data-count="{{.Count}}" data-streamed="{{.Streamed}}" data-cost="{{costMark .TotalCostUSD .TotalRealUSD}}"
      data-latency="{{dur .Head.LatencyMs}}" data-trace="{{.Head.TraceID}}" data-open-href="{{base}}{{.OpenHref}}" data-reasoning="{{if .Head.ReasoningShaped}}{{.Head.ReasoningNote}}{{end}}"
      data-rationale="{{.Count}} requests serving one user turn, same route, collapsed into one node — click to open its transcript.">
   <span class="tip">{{.Count}} requests · 1 turn ({{.Streamed}} streamed) · {{costMark .TotalCostUSD .TotalRealUSD}} total</span>
@@ -213,10 +213,10 @@ fetch — the data is already server-rendered, just not visible until clicked. *
 {{else}}
 <div class="node client {{statusClass .Head.StatusCode}}{{with .Head.RequestKind}} rk-{{.}}{{end}}{{if .Head.ReasoningShaped}} shaped{{end}}" tabindex="0" role="button"
      data-route="{{.Head.RouteLabel}}" data-provider="{{.Head.Provider}}" data-kind="{{.Head.Kind}}" data-request-kind="{{.Head.RequestKind}}"
-     data-status="{{.Head.StatusCode}}" data-cost="{{costMark .Head.CostUSD .Head.RealCostUSD}}" data-latency="{{dur .Head.LatencyMs}}"
+     data-status="{{.Head.StatusCode}}" data-status-word="{{statusWord .Head.StatusCode .Head.Error .Head.ErrorOrigin}}" data-cost="{{costMark .Head.CostUSD .Head.RealCostUSD}}" data-latency="{{dur .Head.LatencyMs}}"
      data-trace="{{.Head.TraceID}}" data-open-href="{{base}}{{.OpenHref}}" data-reasoning="{{if .Head.ReasoningShaped}}{{.Head.ReasoningNote}}{{end}}"
      data-rationale="{{.Head.RoutingRationale}}">
-  <span class="tip">{{.Head.RouteLabel}} · {{dur .Head.LatencyMs}} · {{.Head.StatusCode}}{{with outcome .Head.StatusCode .Head.Error .Head.ErrorOrigin}} · {{.}}{{end}}{{if .Head.ReasoningShaped}} · reasoning changed{{end}}</span>
+  <span class="tip">{{.Head.RouteLabel}} · {{dur .Head.LatencyMs}} · {{.Head.StatusCode}}{{with statusWord .Head.StatusCode .Head.Error .Head.ErrorOrigin}} {{.}}{{end}}{{if .Head.ReasoningShaped}} · reasoning changed{{end}}</span>
 </div>
 {{end}}
 {{end}}
@@ -229,10 +229,10 @@ call), else Kind (a classifier call). */}}
 <div class="node sat {{if .Head.RequestKind}}{{.Head.RequestKind}}{{else}}{{.Head.Kind}}{{end}} {{statusClass .Head.StatusCode}}"
      tabindex="0" role="button"
      data-route="{{.Head.RouteLabel}}" data-provider="{{.Head.Provider}}" data-kind="{{.Head.Kind}}" data-request-kind="{{.Head.RequestKind}}"
-     data-status="{{.Head.StatusCode}}" data-cost="{{costMark .Head.CostUSD .Head.RealCostUSD}}" data-latency="{{dur .Head.LatencyMs}}"
+     data-status="{{.Head.StatusCode}}" data-status-word="{{statusWord .Head.StatusCode .Head.Error .Head.ErrorOrigin}}" data-cost="{{costMark .Head.CostUSD .Head.RealCostUSD}}" data-latency="{{dur .Head.LatencyMs}}"
      data-trace="{{.Head.TraceID}}" data-open-href="{{base}}{{.OpenHref}}"
      data-rationale="{{.Head.RoutingRationale}}">
-  <span class="tip">{{.Head.RouteLabel}} · {{dur .Head.LatencyMs}} · {{.Head.StatusCode}}</span>
+  <span class="tip">{{.Head.RouteLabel}} · {{dur .Head.LatencyMs}} · {{.Head.StatusCode}}{{with statusWord .Head.StatusCode .Head.Error .Head.ErrorOrigin}} {{.}}{{end}}</span>
 </div>
 {{end}}
 

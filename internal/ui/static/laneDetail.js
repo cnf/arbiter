@@ -59,7 +59,7 @@
       ["route", d.route || "—"],
       ["provider", d.provider || "—"],
       ["kind", kindLabel],
-      ["status", d.status || "—"],
+      ["status", (d.status || "—") + (d.statusWord ? " " + d.statusWord : "")],
       ["cost", d.cost || "—"],
       ["latency", d.latency || "—"],
     ];

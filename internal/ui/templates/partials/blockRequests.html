@@ -45,7 +45,7 @@ response shapes (full page, htmx fragment) never drift apart. */}}
         <tr>
           <td><a href="{{base}}/admin/ui/session?key={{.SessionKey}}">{{.ShortSession}}</a></td>
           <td>{{.RouteLabel}}</td>
-          <td class="num-cell" style="text-align:right"><span class="tag {{statusClass .StatusCode}}">{{.StatusCode}}</span></td>
+          <td class="num-cell" style="text-align:right"><span class="tag {{statusClass .StatusCode}}" title="{{statusWord .StatusCode .Error .ErrorOrigin}}">{{.StatusCode}}</span></td>
           <td class="num-cell" style="text-align:right">{{dur .LatencyMs}}</td>
           <td class="time-cell" style="text-align:right">{{ago .Ts}}</td>
           <td>

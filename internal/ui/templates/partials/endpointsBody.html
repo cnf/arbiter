@@ -148,7 +148,7 @@ second provider served with the same model after the first one failed. */}}
           <td class="mono">{{endpointRoute .RequestKind}}</td>
           <td class="mono">{{.Provider}}</td>
           <td class="mono">{{.Model}}{{with .AliasUsed}} <span class="models-nocat" title="the client asked for this alias">{{.}}</span>{{end}}</td>
-          <td class="num {{statusClass .StatusCode}}">{{.StatusCode}}</td>
+          <td class="num {{statusClass .StatusCode}}" title="{{statusWord .StatusCode .Error .ErrorOrigin}}">{{.StatusCode}}</td>
           <td class="num">{{dur .LatencyMs}}</td>
           <td class="num">{{tokens .InputTokens}}</td>
           <td class="num">{{items .ItemCount}}</td>

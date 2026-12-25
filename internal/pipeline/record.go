@@ -99,6 +99,7 @@ func (p *Pipeline) recordClassifierCalls(req *types.NormalizedRequest, sig types
 			LatencyMs:        call.LatencyMs,
 			StatusCode:       call.StatusCode,
 			Error:            call.Error,
+			Unusable:         call.Unusable,
 			Content:          p.classifierContent(call),
 		})
 	}

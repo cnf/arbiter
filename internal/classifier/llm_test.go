@@ -489,3 +489,24 @@ func TestLLMClassifierRanksOnWholeReply(t *testing.T) {
 		t.Errorf("routes = %+v (%v), want fallback first: it has the faster whole reply", routes, err)
 	}
 }
+
+// A reply that names no label is marked unusable, so the ranking can tell it
+// from an answer (#144); a failed call and a real answer are not.
+func TestLLMClassifierMarksUnusableReply(t *testing.T) {
+	u := &fakeUpstream{responses: map[string]*types.NormalizedResponse{"primary": reply(""), "fallback": reply("chat")}}
+	c := NewLLMClassifier("t", AxisDomain, groupResolver(), &Target{Alias: "classify"}, u, testProviders(), bareLabels, "", "", fakeHeuristic{domain: "code_generation"}, time.Second)
+	sig, _ := c.Classify(context.Background(), testReq())
+	if calls := sig.ClassifierCalls; len(calls) != 2 || !calls[0].Unusable || calls[0].StatusCode != 200 || calls[1].Unusable {
+		t.Errorf("calls = %+v, want the empty reply unusable and the answer not", calls)
+	}
+
+	u = &fakeUpstream{
+		errs:      map[string]error{"primary": arbitererrors.NewUpstreamError("primary", 503, "down", nil)},
+		responses: map[string]*types.NormalizedResponse{"fallback": reply("chat")},
+	}
+	c = NewLLMClassifier("t", AxisDomain, groupResolver(), &Target{Alias: "classify"}, u, testProviders(), bareLabels, "", "", fakeHeuristic{domain: "code_generation"}, time.Second)
+	sig, _ = c.Classify(context.Background(), testReq())
+	if calls := sig.ClassifierCalls; len(calls) != 2 || calls[0].Unusable {
+		t.Errorf("calls = %+v, want a 503 to count by its status alone", calls)
+	}
+}

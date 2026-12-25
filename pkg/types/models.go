@@ -198,6 +198,12 @@ type ClassifierCallInfo struct {
 	// count against it in a `fastest` ranking; without them only the call
 	// that finally answered (or the last failure) left a trace.
 	Earlier []*ClassifierCallInfo
+
+	// Unusable: the model replied, but with nothing the classifier could use
+	// (no configured label, no question answered). StatusCode is 200 then, and
+	// Error alone cannot say it: a decisions call that answered only some of
+	// its questions has one too, and its answers are used (#144).
+	Unusable bool
 }
 
 // Capability names. These are the values a classifier fills

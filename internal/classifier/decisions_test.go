@@ -880,3 +880,24 @@ func TestDecisionsClassifierRecordsEveryFailure(t *testing.T) {
 		t.Error("the last failure is not followed by another candidate")
 	}
 }
+
+// Only a decisions reply that answers nothing is unusable (#144). One that
+// answers some questions has an error naming the rest, and its answers count.
+func TestDecisionsClassifierMarksUnusableReply(t *testing.T) {
+	for name, tc := range map[string]struct {
+		answers  map[string]types.DecisionAnswer
+		unusable bool
+	}{
+		"nothing usable": {map[string]types.DecisionAnswer{"domain": choice("no-such-label", 0.9, nil)}, true},
+		"partly":         {map[string]types.DecisionAnswer{"domain": choice("chat", 0.9, nil)}, false},
+	} {
+		c := twoQuestionClassifier(&fakeDecisionClient{responses: map[string]*types.DecisionResponse{testProvider: decisionReply(tc.answers)}})
+		sig, _ := c.Classify(context.Background(), testRequest())
+		if len(sig.ClassifierCalls) != 1 {
+			t.Fatalf("%s: %d calls, want 1", name, len(sig.ClassifierCalls))
+		}
+		if call := sig.ClassifierCalls[0]; call.Error == "" || call.Unusable != tc.unusable {
+			t.Errorf("%s: error %q, unusable %v; want an error and unusable %v", name, call.Error, call.Unusable, tc.unusable)
+		}
+	}
+}

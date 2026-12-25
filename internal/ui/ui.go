@@ -112,6 +112,10 @@ type Handler struct {
 	// call) means the page has nothing to show yet.
 	cfg atomic.Pointer[config.Config]
 
+	// loaded says which config is live and since when, for the header's
+	// Config stat and the config page. Written with cfg.
+	loaded atomic.Pointer[configLoad]
+
 	// rejected is the last config load that failed (#107): shown as a banner
 	// on every page and in detail on the config page, until a load succeeds.
 	// Same concurrency as cfg: written by a reload, read by every render.
@@ -139,7 +143,7 @@ type Handler struct {
 	// comment for why a TTL cache is the right shape here.
 	discoveryCache *discoveryCache
 
-	// version is the build identity shown in the footer, set once at wiring
+	// version is the build identity shown on the Overview, set once at wiring
 	// time (see SetVersion). Empty renders as "unknown build".
 	version string
 
@@ -194,7 +198,7 @@ func (h *Handler) SetCaptureContent(on bool) {
 	h.captureContent.Store(on)
 }
 
-// SetVersion records the build identity the footer shows. Called once, before
+// SetVersion records the build identity the Overview shows. Called once, before
 // the handler serves anything, so it needs no synchronisation.
 func (h *Handler) SetVersion(v string) {
 	h.version = v
@@ -211,6 +215,7 @@ func (h *Handler) SetBasePath(p string) {
 // once at wiring time and again on every reload — see cfg's field comment.
 func (h *Handler) SetConfig(cfg *config.Config) {
 	h.cfg.Store(cfg)
+	h.loaded.Store(&configLoad{Epoch: shortEpoch(cfg.Epoch()), At: time.Now().UTC()})
 	h.shellGen.Add(1)
 }
 
@@ -521,10 +526,11 @@ type viewBase struct {
 	StoreDisabledReason string
 	// Rejected is the last failed config load, if any (#107).
 	Rejected *RejectedConfig
+	// ConfigStat is the header's Config entry.
+	ConfigStat configStat
 	// ShellGen is the shell-state generation this page was rendered at;
 	// shell.js polls from it (#113).
 	ShellGen uint64
-	Now      time.Time
 }
 
 // navItem is one entry in the header navigation.
@@ -600,10 +606,10 @@ func (h *Handler) base(ctx context.Context, active string) viewBase {
 		},
 		Active:        active,
 		Rejected:      h.rejected.Load(),
+		ConfigStat:    h.configStat(time.Now()),
 		ShellGen:      gen,
 		AssetVersion:  h.assetVersion,
 		Version:       h.version,
-		Now:           time.Now().UTC(),
 		StoreDisabled: h.reader == nil,
 		// The reason string is set here rather than in the template so the
 		// banner and the fragment note cannot drift apart.

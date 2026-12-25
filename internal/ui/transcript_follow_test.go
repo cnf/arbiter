@@ -66,16 +66,13 @@ func TestTranscriptFollowPollFragment(t *testing.T) {
 	}
 }
 
-// The footer shows the build, not the old "nothing is cached" note.
-func TestFooterShowsVersion(t *testing.T) {
+// The Overview shows the build.
+func TestOverviewShowsVersion(t *testing.T) {
 	h, _ := newSeededHandler(t)
 	h.SetVersion("git-abc1234-20261208")
 	body := serve(t, h, "GET", "/admin/ui/overview", false).Body.String()
 	if !strings.Contains(body, "arbiter git-abc1234-20261208") {
-		t.Error("the footer does not show the build version")
-	}
-	if strings.Contains(body, "nothing on this page is cached") {
-		t.Error("the footer still carries the old caching note")
+		t.Error("the overview does not show the build version")
 	}
 
 	h.SetVersion("")

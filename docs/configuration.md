@@ -22,12 +22,14 @@ lists the valid ones).
   Zed and other editors that use `yaml-language-server`. The schema checks
   keys and basic types only. Arbiter's loader checks everything else (that an
   alias exists, that a tag can be produced, ...) and has the final word.
-- **In the admin UI:** the config page (footer → *view config*) shows the
+- **In the admin UI:** the config page (top bar → *Config*) shows the
   running config twice. *What this config does* walks the pipeline in the
   order a request goes through it: model names, pin, classifiers and the
   labels they can produce, rules in order, fallbacks. Below it, the
   annotated config explains each key on hover, and can list the options you
-  have not set.
+  have not set. The page also has the *reload config* button. The top bar
+  shows when the running config was loaded, or `error` if the last change was
+  rejected.
 
 Both are generated from the same source as the loader (the config structs
 and their doc comments), so they always match the build you run.

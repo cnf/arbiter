@@ -1,5 +1,5 @@
 // shell.js keeps the page chrome current without a reload (#113): the
-// rejected-config banner and the in-memory nav stats (Models, and
+// rejected-config banner and the in-memory nav stats (Config, Models, and
 // Discovery's unseen count, which the server recounts only on change). It polls
 // /admin/ui/shell with the generation the page was rendered at; the server
 // answers 204 until a reload (or a rejected one) moves that generation, so an
@@ -64,6 +64,10 @@
 
   function apply(p) {
     root.innerHTML = p.banner || "";
+    var configStat = document.getElementById("config-stat");
+    if (configStat && p.config) {
+      configStat.innerHTML = p.config;
+    }
     root.setAttribute("data-shell-gen", String(p.gen));
     var stats = p.stats || {};
     Object.keys(stats).forEach(function (key) {

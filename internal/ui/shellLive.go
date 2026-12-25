@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"net/http"
 	"strconv"
+	"time"
 )
 
 // shellStateResponse is what ShellStateHandler returns when the shell state
@@ -15,6 +16,8 @@ type shellStateResponse struct {
 	// Banner is the rejected-config banner's markup, empty when no load is
 	// currently rejected.
 	Banner string `json:"banner"`
+	// Config is the markup of the header's Config stat.
+	Config string `json:"config"`
 	// Stats maps a nav stat's data-nav-stat key to its new value. Only
 	// in-memory stats are here (Models from the config, Discovery's unseen
 	// count, which is kept in memory and recounted on change); the Overview
@@ -49,9 +52,16 @@ func (h *Handler) ShellStateHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusInternalServerError, "rendering failed")
 		return
 	}
+	var cfgStat bytes.Buffer
+	if err := h.fragments["fragments"].ExecuteTemplate(&cfgStat, "configStat", h.configStat(time.Now())); err != nil {
+		h.logger.LogError(r.Context(), "warn", err,
+			map[string]interface{}{"phase": "admin_ui_shell_config_stat"})
+		writeJSONError(w, http.StatusInternalServerError, "rendering failed")
+		return
+	}
 	stats := map[string]string{"models": strconv.Itoa(configuredModelCount(h.cfg.Load()))}
 	h.discoveryStats(stats)
-	resp := shellStateResponse{Gen: gen, Banner: banner.String(), Stats: stats}
+	resp := shellStateResponse{Gen: gen, Banner: banner.String(), Config: cfgStat.String(), Stats: stats}
 	if v, ok := stats["discovery"]; ok {
 		resp.Attention = map[string]bool{"discovery": v != "0"}
 	}

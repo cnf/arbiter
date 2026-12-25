@@ -49,6 +49,9 @@ func TestShellStateFollowsRejectedConfig(t *testing.T) {
 	if !strings.Contains(got.Banner, "the last config change was rejected (line 7)") {
 		t.Errorf("banner missing from the shell poll: %q", got.Banner)
 	}
+	if !strings.Contains(got.Config, "errval") {
+		t.Errorf("the poll's Config stat is not an error: %q", got.Config)
+	}
 	if got.Gen == 0 || got.Stats["models"] != "0" {
 		t.Errorf("gen=%d stats=%v, want a new generation and the models stat", got.Gen, got.Stats)
 	}
@@ -67,6 +70,9 @@ func TestShellStateFollowsRejectedConfig(t *testing.T) {
 	}
 	if got.Banner != "" {
 		t.Errorf("banner should be gone after a successful reload: %q", got.Banner)
+	}
+	if strings.Contains(got.Config, "errval") || !strings.Contains(got.Config, "loaded") {
+		t.Errorf("the Config stat should be back to its load time: %q", got.Config)
 	}
 }
 

@@ -1,0 +1,3 @@
+{{/* configStat.html — the Config entry's stat, shared by the layout and the
+shell poll (#113), like shellBanner. */}}
+{{define "configStat"}}<span class="stat{{if .Err}} errval{{end}}" title="{{.Title}}">{{.Stat}}{{with .Unit}}<span class="u">{{.}}</span>{{end}}</span>{{end}}

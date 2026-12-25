@@ -318,9 +318,14 @@ to every page, not just Sessions.
   (e.g. Discovery's gap count) uses `err` for the stat value, not `warn` or
   plain `ink`.
 - **Theme toggle lives in the header's right cluster**, a real button
-  (icon + text label reading the current theme name), not a silent
+  (icon only, no text), not a silent
   `prefers-color-scheme` hook — state changes via `data-theme` on `<html>`,
   default `dark`.
+- **Config is the last entry in the bar**, at the far right, styled as a nav
+  item. Its stat is when the live config was loaded (`14:32 loaded`, the date
+  if not today), or `error` in `err` while the last change is rejected.
+  Reload is on the config page. There is no footer; the build version is on
+  the Overview.
 - **Live status indicator** (`● live · N req today`) sits in the same right
   cluster, confirming this is a running system being watched, not a static
   report.

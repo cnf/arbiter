@@ -29,7 +29,7 @@ import (
 type configView struct {
 	viewBase
 	YAML     string
-	Epoch    string
+	Loaded   *configLoad
 	NoConfig bool
 	// Nodes is the annotated rendering (#103); nil falls back to YAML only.
 	Nodes []cfgNode
@@ -65,7 +65,7 @@ func (h *Handler) ConfigHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	view.YAML = string(raw)
-	view.Epoch = shortEpoch(cfg.Epoch())
+	view.Loaded = h.loaded.Load()
 	view.Flow = buildFlow(cfg)
 	if h.tracer != nil {
 		view.DryRun = &dryRunView{Form: dryRunForm{Supplied: suppliedQuestions(cfg, nil)}, Models: modelChoices(cfg)}

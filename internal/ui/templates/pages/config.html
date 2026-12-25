@@ -6,6 +6,18 @@ responses render from the exact same block (see block.html's own comment
 on why the split exists). */}}
 {{define "content"}}
 <div class="main config">
+  {{/* Either outcome changes this page (a new config, or the rejected card),
+  so both reload it. Anything else (a 401, no connection) only says so. */}}
+  <div class="toolbar">
+    {{with .Loaded}}<span class="count">epoch {{.Epoch}} · loaded {{.At.Format "2006-01-02 15:04:05"}} UTC</span>{{end}}
+    <div class="spacer"></div>
+    <span class="count" id="reloadNote" role="status"></span>
+    <button class="tb-apply" type="button" hx-post="{{base}}/admin/reload" hx-swap="none"
+            hx-on::after-request="var s = event.detail.xhr.status;
+              if (s === 200) { location.replace(location.pathname); }
+              else if (s === 500) { location.hash = 'rejected'; location.reload(); }
+              else { document.getElementById('reloadNote').textContent = 'reload failed' + (s ? ' (HTTP ' + s + ')' : ''); }">reload config</button>
+  </div>
   {{template "config-body" .}}
 </div>
 {{end}}

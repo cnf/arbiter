@@ -187,7 +187,7 @@ pre {
 }
 
 /* ---------------------------------------------------------- site chrome -- */
-/* header.top + footer.appfoot + store-disabled banner: the shared shell,
+/* header.top + store-disabled banner: the shared shell,
  * settled in design/REDESIGN.md §7-§8 and reused verbatim across every
  * newui mockup (transcript-D-merged.html, f3-overview-styled.html). */
 
@@ -285,6 +285,22 @@ header.top nav a.on {
 header.top nav a.on .lbl {
   color: var(--primary);
 }
+/* Config, flush with the bar's right edge, so its divider is on the left. */
+header.top nav.end {
+  margin: 0 -1.2rem 0 14px;
+}
+header.top nav.end a {
+  border-right: 0;
+  border-left: 1px solid var(--border);
+}
+/* Only a swap target for shell.js; the stat inside lays out like the others. */
+#config-stat {
+  display: contents;
+}
+header.top .themebtn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 header.top .actions {
   margin-left: auto;
   display: flex;
@@ -300,11 +316,8 @@ header.top .themebtn {
   all: unset;
   cursor: pointer;
   display: flex;
-  align-items: center;
-  gap: 5px;
   color: var(--text-faint);
-  font-size: 12.5px;
-  padding: 5px 9px;
+  padding: 6px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
 }
@@ -313,8 +326,8 @@ header.top .themebtn:hover {
   border-color: var(--text-faint);
 }
 header.top .themebtn svg {
-  width: 13px;
-  height: 13px;
+  width: 16px;
+  height: 16px;
   stroke: currentColor;
   fill: none;
   stroke-width: 1.8;
@@ -327,54 +340,6 @@ header.top .themebtn svg {
   border-bottom: 1px solid var(--border);
   color: var(--warn);
   font-size: 0.9375rem;
-}
-
-footer.appfoot {
-  display: flex;
-  align-items: center;
-  gap: 1.2rem;
-  flex-wrap: wrap;
-  padding: 0.6rem 1.6rem;
-  border-top: 1px solid var(--border);
-  background: var(--panel);
-  color: var(--text-faint);
-  font-size: 13px;
-  flex: 0 0 auto;
-}
-footer.appfoot .reload {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0;
-  margin: 0;
-  border: 0;
-}
-footer.appfoot .reload button {
-  all: unset;
-  cursor: pointer;
-  font: 700 11px var(--sans);
-  color: var(--text-faint);
-  padding: 5px 11px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
-}
-footer.appfoot .reload button:hover {
-  color: var(--text);
-  border-color: var(--accent-strong);
-}
-footer.appfoot .reload .note {
-  font-family: var(--sans);
-  font-size: 12.5px;
-}
-footer.appfoot .reload .note.ok {
-  color: var(--ok);
-}
-footer.appfoot .clock {
-  font-family: var(--mono);
-  color: var(--text-faint);
-}
-footer.appfoot .spacer {
-  flex: 1 1 auto;
 }
 
 /* ---------------------------------------------------------------------- */
@@ -1512,11 +1477,11 @@ tr.more-row > td { padding: 12px 1rem; text-align: center; }
  * settled after 3 saves"), so it gets room to breathe and truncates rather
  * than pushing the range pill off the toolbar. */
 .overview .tb-field.anchor select { max-width: 330px; }
-.overview .tb-apply, .models .tb-apply {
+.overview .tb-apply, .models .tb-apply, .config .tb-apply {
   all: unset; cursor: pointer; font: 700 11px var(--sans); color: var(--on-primary);
   background: var(--primary); padding: 6px 14px; border-radius: var(--radius-md);
 }
-.overview .tb-apply:hover, .models .tb-apply:hover { filter: brightness(1.08); }
+.overview .tb-apply:hover, .models .tb-apply:hover, .config .tb-apply:hover { filter: brightness(1.08); }
 .overview .seg {
   display: flex; background: var(--panel); border: 1px solid var(--border);
   border-radius: var(--radius-md); overflow: hidden;
@@ -1683,6 +1648,7 @@ tr.more-row > td { padding: 12px 1rem; text-align: center; }
 }
 .overview .footnote b { color: var(--text-dim); }
 .overview .capped { padding: 8px 0 0; }
+.overview .build { margin: 0; padding: 0 1.6rem 1.2rem; color: var(--text-faint); font: 12.5px var(--mono); }
 
 /* A control the current mode does not consult is dimmed and annotated rather
  * than hidden or left looking live: with span="since the change" the window
@@ -1758,12 +1724,6 @@ tr.more-row > td { padding: 12px 1rem; text-align: center; }
 .cfg-raw { margin-top: 14px; }
 .cfg-raw summary { cursor: pointer; font-size: 14px; color: var(--text-faint); margin-bottom: 8px; }
 @media (max-width: 900px) { .cfg-wrap { grid-template-columns: 1fr; } .cfg-info { position: static; } }
-
-footer.appfoot .viewconfig {
-  font: 700 11px var(--sans); color: var(--text-faint);
-  text-decoration: none; letter-spacing: 0.02em;
-}
-footer.appfoot .viewconfig:hover { color: var(--text-dim); text-decoration: underline; }
 
 /* ---- config flow (#104) ---- */
 .flow-card { margin-bottom: 18px; }

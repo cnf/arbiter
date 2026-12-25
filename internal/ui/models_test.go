@@ -397,6 +397,62 @@ func TestModelsFastestRanksOncePerCaller(t *testing.T) {
 	}
 }
 
+// A model only a classifier uses reads "no requests" no more (#138): its row
+// carries its classifier calls as their own tag, while the client columns stay
+// client-only. Reported live as jev-latest showing no traffic with 40 calls.
+func TestModelsShowsClassifierCalls(t *testing.T) {
+	now := time.Now().UTC()
+	ev := func(model string, status int, latency int64) store.Event {
+		return store.Event{TraceID: "c", Ts: now, Format: "openai", Kind: "classifier", Provider: "openrouter", Model: model,
+			RoutingRationale: "r", StatusCode: status, LatencyMs: latency}
+	}
+	h, _ := newSeededHandler(t,
+		ev("vendor/model", 200, 200), ev("vendor/model", 200, 300), ev("vendor/model", 503, 100),
+		// A client request on another model: its row keeps its client figures
+		// and gets no classifier tag.
+		store.Event{TraceID: "a", Ts: now, Format: "anthropic", Provider: "claude", Model: "claude-sonnet-5",
+			RoutingRationale: "r", StatusCode: 200, LatencyMs: 2000},
+	)
+	h.SetConfig(modelsTestConfig())
+	body := serve(t, h, "GET", "/admin/ui/models", false).Body.String()
+
+	row := rowFor(t, body, "vendor/model")
+	if !strings.Contains(row, "3 classifier calls · 1 failed · avg 200ms") {
+		t.Errorf("classifier-only row lacks its classifier tag:\n%s", row)
+	}
+	if !strings.Contains(row, "no client requests in this window") || strings.Contains(row, `class="idle"`) {
+		t.Errorf("classifier-only row must say no CLIENT requests and not be greyed as idle:\n%s", row)
+	}
+	if sonnet := rowFor(t, body, "claude-sonnet-5"); strings.Contains(sonnet, "classifier call") {
+		t.Errorf("client row got a classifier tag:\n%s", sonnet)
+	}
+	if idle := rowFor(t, body, "claude-idle"); !strings.Contains(idle, "no requests in this window") {
+		t.Errorf("an untouched model must still read no requests:\n%s", idle)
+	}
+}
+
+// A member that only failed reads "failing · n errors" (#138), not
+// "measuring 0/5", so it is clear why it is not picked.
+func TestModelsFastestFailingCell(t *testing.T) {
+	cfg := modelsTestConfig()
+	cfg.Aliases = map[string]config.AliasConfig{"chat": {Type: "group", Select: "fastest"}}
+	h := newTestHandler()
+	h.SetConfig(cfg)
+	h.SetFastest(func(*config.Config) []router.FastestGroup {
+		return []router.FastestGroup{{Name: "chat", Members: []router.FastestMember{
+			{Provider: "claude", Model: "claude-sonnet-5", Client: router.LatencySample{Failures: 4}},
+			{Provider: "openrouter", Model: "vendor/model", Client: router.LatencySample{Failures: 2}},
+		}, Pick: 1}}
+	})
+	body := serve(t, h, "GET", "/admin/ui/models", false).Body.String()
+	if !regexp.MustCompile(`class="num models-failing"[^>]*>failing · 4 errors<`).MatchString(body) {
+		t.Error("failing member does not read \"failing · 4 errors\" with the failing class")
+	}
+	if !strings.Contains(body, "measuring 0/5") {
+		t.Error("a member with too few failures must still read measuring")
+	}
+}
+
 // Every .models-table row is tinted under the pointer, as on the session
 // overview's list cards, and the error colour survives the hover.
 func TestModelsTableRowHover(t *testing.T) {

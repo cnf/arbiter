@@ -30,6 +30,17 @@ type ModelUsage struct {
 
 // ModelUsage groups a window's client traffic by provider and model.
 func (r *Reader) ModelUsage(ctx context.Context, w Window) ([]ModelUsage, error) {
+	return r.modelUsage(ctx, w, "client")
+}
+
+// ClassifierUsage is ModelUsage over classifier calls (#138), kept apart so
+// the client figures stay what the client asked for. A model used only by a
+// classifier otherwise reads as idle on the Models page.
+func (r *Reader) ClassifierUsage(ctx context.Context, w Window) ([]ModelUsage, error) {
+	return r.modelUsage(ctx, w, "classifier")
+}
+
+func (r *Reader) modelUsage(ctx context.Context, w Window, kind string) ([]ModelUsage, error) {
 	where, args := w.tsClause("ts")
 	q := `
 SELECT
@@ -47,10 +58,10 @@ SELECT
     CAST(COALESCE(AVG(ttft_ms), 0)            AS INTEGER),
     MAX(ts)
 FROM requests
-WHERE ` + where + ` AND kind = 'client'
+WHERE ` + where + ` AND kind = ?
 GROUP BY provider, model`
 
-	rows, err := r.db.QueryContext(ctx, q, args...)
+	rows, err := r.db.QueryContext(ctx, q, append(args, kind)...)
 	if err != nil {
 		return nil, fmt.Errorf("model usage: %w", err)
 	}

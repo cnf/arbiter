@@ -382,6 +382,24 @@ func (h *Handler) prefillSupplied(ctx context.Context, cfg *config.Config, trace
 		return ""
 	}
 	targets := classifierTargets(cfg)
+	// A classifier records every attempt (#138): a failed call to one
+	// candidate followed by an answer from the next is not a fallback, so a
+	// classifier with any successful row is not listed as fallen back.
+	answered := map[string]bool{}
+	for _, row := range rows {
+		if row.Kind != "classifier" || row.StatusCode != 200 || row.Error != "" {
+			continue
+		}
+		var match []string
+		for name, ts := range targets {
+			if ts[row.Provider+"\x00"+row.Model] || ts["\x00"+row.Model] {
+				match = append(match, name)
+			}
+		}
+		if len(match) == 1 {
+			answered[match[0]] = true
+		}
+	}
 	var filled, fellBack, unmatched []string
 	for _, row := range rows {
 		if row.Kind != "classifier" {
@@ -399,7 +417,9 @@ func (h *Handler) prefillSupplied(ctx context.Context, cfg *config.Config, trace
 		}
 		name := match[0]
 		if row.StatusCode != 200 || row.Error != "" {
-			fellBack = append(fellBack, name)
+			if !answered[name] {
+				fellBack = append(fellBack, name)
+			}
 			continue
 		}
 		axes := map[string]string{"domain": row.Domain, "difficulty": row.Difficulty, "workload": row.Workload}

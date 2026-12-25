@@ -28,7 +28,7 @@ the field unset): unknown, never zero. */}}
   <div class="config-card models-card models-fastest">
     <div class="flow-head">
       <h2>fastest groups</h2>
-      <span class="hint">median over the last 24h, re-read every 5 min · a member with fewer than 5 samples is tried first, so it gets measured · conversations stay pinned to their pick</span>
+      <span class="hint">median over the last 24h, re-read every 5 min · a member with fewer than 5 samples is tried first, so it gets measured · one that only failed (3+ errors) is tried last · conversations stay pinned to their pick</span>
     </div>
     <table class="models-table">
       <thead>
@@ -45,7 +45,7 @@ the field unset): unknown, never zero. */}}
           <td class="mono">{{if and (not $r) (not $i)}}{{$g.Name}}{{end}}</td>
           <td>{{if not $i}}{{$rk.For}}{{end}}</td>
           <td class="mono">{{$m.Target}}</td>
-          <td class="num{{if not $m.Median.Counts}} models-measuring{{end}}" title="{{$rk.Metric}}">{{$m.Median.Text}}{{if $m.Pick}} <span class="models-pick" title="a {{$rk.For}} {{if eq $rk.For "client"}}naming{{else}}calling through{{end}} this group gets this member now">pick</span>{{end}}</td>
+          <td class="num{{if $m.Median.Failing}} models-failing{{else if not $m.Median.Counts}} models-measuring{{end}}" title="{{if $m.Median.Failing}}no successful call and {{$m.Median.Failures}} failed in the last 24h: ranked after the measured members until the failures age out{{else}}{{$rk.Metric}}{{end}}">{{$m.Median.Text}}{{if $m.Pick}} <span class="models-pick" title="a {{$rk.For}} {{if eq $rk.For "client"}}naming{{else}}calling through{{end}} this group gets this member now">pick</span>{{end}}</td>
         </tr>
         {{end}}{{end}}{{end}}
       </tbody>
@@ -82,8 +82,8 @@ the field unset): unknown, never zero. */}}
       </thead>
       <tbody>
         {{range .Models}}
-        <tr{{if not .Usage}} class="idle"{{end}}>
-          <td class="mono">{{.Model}}{{if .Embedding}} <span class="models-nocat" title="listed under the provider's embeddings: served by /v1/embeddings">embedding</span>{{end}}{{if .Rerank}} <span class="models-nocat" title="listed under the provider's rerank: served by /v1/rerank">rerank</span>{{end}}{{if .Decision}} <span class="models-nocat" title="listed under the provider's decisions: asked by decisions classifiers only">decisions</span>{{end}}{{if not .Catalog}} <span class="models-nocat" title="no model_catalog row: cost is unknown and the model ranks last in cheapest groups">no catalog</span>{{end}}{{if .Unpriced}} <span class="models-nocat models-unpriced" title="requests in this window have no known cost, so a budget counts them as $0; add a model_catalog row with its price">not counted in budget</span>{{end}}</td>
+        <tr{{if and (not .Usage) (not .Classifier)}} class="idle"{{end}}>
+          <td class="mono">{{.Model}}{{if .Embedding}} <span class="models-nocat" title="listed under the provider's embeddings: served by /v1/embeddings">embedding</span>{{end}}{{if .Rerank}} <span class="models-nocat" title="listed under the provider's rerank: served by /v1/rerank">rerank</span>{{end}}{{if .Decision}} <span class="models-nocat" title="listed under the provider's decisions: asked by decisions classifiers only">decisions</span>{{end}}{{if not .Catalog}} <span class="models-nocat" title="no model_catalog row: cost is unknown and the model ranks last in cheapest groups">no catalog</span>{{end}}{{with .ClassifierNote}} <span class="models-nocat models-classifier" title="classifier calls to this model in this window; counted apart from the client requests in the other columns">{{.}}</span>{{end}}{{if .Unpriced}} <span class="models-nocat models-unpriced" title="requests in this window have no known cost, so a budget counts them as $0; add a model_catalog row with its price">not counted in budget</span>{{end}}</td>
           {{with .Catalog}}
           <td class="num">{{tokenLimit .MaxInputTokens}}</td>
           <td class="num">{{tokenLimit .MaxOutputTokens}}</td>
@@ -104,7 +104,7 @@ the field unset): unknown, never zero. */}}
           <td class="num">{{dur .AvgTTFTMs}}</td>
           <td class="num" title="{{ts .LastSeen}}">{{ago .LastSeen}}</td>
           {{else}}
-          <td class="idle-note" colspan="8">no requests in this window</td>
+          <td class="idle-note" colspan="8">{{if .Classifier}}no client requests in this window{{else}}no requests in this window{{end}}</td>
           {{end}}
         </tr>
         {{end}}

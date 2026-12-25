@@ -55,3 +55,24 @@ func TestModelUsageGroupsAndAggregates(t *testing.T) {
 		t.Error("LastSeen empty")
 	}
 }
+
+// ClassifierUsage is ModelUsage over classifier calls only (#138).
+func TestClassifierUsage(t *testing.T) {
+	r, db := newTestReader(t)
+	now := time.Now().UTC()
+	insertRow(t, db, Event{Ts: now, Provider: "or", Model: "jev", Kind: "classifier", LatencyMs: 200})
+	insertRow(t, db, Event{Ts: now, Provider: "or", Model: "jev", Kind: "classifier", LatencyMs: 400, StatusCode: 503})
+	insertRow(t, db, Event{Ts: now, Provider: "or", Model: "jev", LatencyMs: 9000}) // client
+
+	rows, err := r.ClassifierUsage(context.Background(), WindowFrom(24*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].Requests != 2 || rows[0].Errors != 1 || rows[0].AvgLatencyMs != 300 {
+		t.Fatalf("got %+v, want or/jev: 2 calls, 1 error, avg 300ms", rows)
+	}
+	client, _ := r.ModelUsage(context.Background(), WindowFrom(24*time.Hour))
+	if len(client) != 1 || client[0].Requests != 1 {
+		t.Errorf("ModelUsage = %+v, want the one client request only", client)
+	}
+}

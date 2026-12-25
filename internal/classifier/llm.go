@@ -239,7 +239,11 @@ func (c *LLMClassifier) tryClassify(ctx context.Context, req *types.NormalizedRe
 	defer cancel()
 
 	var lastCall *types.ClassifierCallInfo
+	var earlier []*types.ClassifierCallInfo
 	for _, route := range candidates {
+		if lastCall != nil {
+			earlier = append(earlier, failedAttempt(lastCall))
+		}
 		start := time.Now()
 		classifyReq.Model = route.Model
 		resp, err := c.upstream.Send(cctx, route, classifyReq)
@@ -265,7 +269,11 @@ func (c *LLMClassifier) tryClassify(ctx context.Context, req *types.NormalizedRe
 			lastCall.Error = fmt.Sprintf("reply %q did not match any configured label", reply)
 			continue
 		}
+		lastCall.Earlier = earlier
 		return lastCall, matched, true
+	}
+	if lastCall != nil {
+		lastCall.Earlier = earlier
 	}
 	return lastCall, nil, false
 }

@@ -191,6 +191,13 @@ type ClassifierCallInfo struct {
 	// all and read back as 0.0% on the request detail page — the verdict and its
 	// certainty were both known and only the verdict was stored.
 	AxisConfidence map[string]float64
+
+	// Earlier are the calls to other candidates that failed before this one
+	// in the same classification, in order (#138). Each is recorded as its
+	// own row, so a member that always fails is visible and its failures can
+	// count against it in a `fastest` ranking; without them only the call
+	// that finally answered (or the last failure) left a trace.
+	Earlier []*ClassifierCallInfo
 }
 
 // Capability names. These are the values a classifier fills

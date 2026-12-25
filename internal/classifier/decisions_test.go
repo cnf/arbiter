@@ -831,3 +831,52 @@ func TestDecisionsClassifierTagEscapeAddsNothing(t *testing.T) {
 		t.Fatalf("Tags = %v, want empty (escape adds nothing, not %q)", sig.Tags, types.UnmatchedValue)
 	}
 }
+
+// Every decisions attempt is recorded (#138), as in the llm classifier: a
+// group whose first member fails yields that failure and then the answer.
+func TestDecisionsClassifierRecordsEveryAttempt(t *testing.T) {
+	providers := map[string]types.ProviderConfig{"a": decisionsProvider("a"), "b": decisionsProvider("b")}
+	aliases := map[string]router.Alias{"jev": {Name: "jev", Type: "group", Select: "ordered", Members: []router.AliasMember{
+		{Provider: "a", Model: "jev-1.16"}, {Provider: "b", Model: "~typesafe/jev-latest"},
+	}}}
+	client := &fakeDecisionClient{
+		errs:      map[string]error{"a": errors.New("404 not found")},
+		responses: map[string]*types.DecisionResponse{"b": decisionReply(map[string]types.DecisionAnswer{"domain": choice("chat", 0.9, nil)})},
+	}
+	c := NewDecisionsClassifier("d", router.NewAliasResolver(aliases, providers, nil, nil), &Target{Alias: "jev"}, client, providers,
+		[]DecisionQuestionConfig{{Name: "domain", Axis: AxisDomain, Type: types.DecisionChoice, Labels: domainLabels(), Escape: "none"}},
+		NewHeuristicClassifier("fb", AxisDomain, nil), 5*time.Second)
+
+	sig, _ := c.Classify(context.Background(), testRequest())
+	if sig.Domain != "chat" {
+		t.Fatalf("Domain = %q, want chat from the second member", sig.Domain)
+	}
+	calls := sig.ClassifierCalls
+	if len(calls) != 2 || calls[0].Provider != "a" || calls[0].Error == "" || calls[1].Provider != "b" || calls[1].Error != "" {
+		t.Fatalf("calls = %+v, want a's failure then b's answer", calls)
+	}
+	if !strings.Contains(calls[0].Verdict, "tried the next candidate") {
+		t.Errorf("failed attempt's verdict = %q", calls[0].Verdict)
+	}
+}
+
+// When every member fails, each failure is recorded, in order.
+func TestDecisionsClassifierRecordsEveryFailure(t *testing.T) {
+	providers := map[string]types.ProviderConfig{"a": decisionsProvider("a"), "b": decisionsProvider("b")}
+	aliases := map[string]router.Alias{"jev": {Name: "jev", Type: "group", Select: "ordered", Members: []router.AliasMember{
+		{Provider: "a", Model: "x"}, {Provider: "b", Model: "y"},
+	}}}
+	client := &fakeDecisionClient{errs: map[string]error{"a": errors.New("down"), "b": errors.New("down too")}}
+	c := NewDecisionsClassifier("d", router.NewAliasResolver(aliases, providers, nil, nil), &Target{Alias: "jev"}, client, providers,
+		[]DecisionQuestionConfig{{Name: "domain", Axis: AxisDomain, Type: types.DecisionChoice, Labels: domainLabels(), Escape: "none"}},
+		NewHeuristicClassifier("fb", AxisDomain, nil), 5*time.Second)
+
+	sig, _ := c.Classify(context.Background(), testRequest())
+	calls := sig.ClassifierCalls
+	if len(calls) != 2 || calls[0].Provider != "a" || calls[1].Provider != "b" || calls[0].Error == "" || calls[1].Error == "" {
+		t.Fatalf("calls = %+v, want both failures in order", calls)
+	}
+	if strings.Contains(calls[1].Verdict, "next candidate") {
+		t.Error("the last failure is not followed by another candidate")
+	}
+}

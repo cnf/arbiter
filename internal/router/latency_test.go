@@ -158,3 +158,54 @@ func TestFastestGroupsReport(t *testing.T) {
 		t.Errorf("classifier pick = %d, want 0 (nothing measured: first listed)", g.ClassifierPick)
 	}
 }
+
+// A member that only ever failed (#138) ranks after the measured members
+// instead of being tried first forever; below the failure minimum it is still
+// unmeasured and tried first.
+func TestFastestFailingMemberRanksLast(t *testing.T) {
+	lookup := measured(map[[2]string]LatencySample{
+		{"a", "x"}: {Failures: MinLatencyFailures},
+		{"b", "y"}: {MedianMs: 900, Samples: 10},
+		{"c", "z"}: {MedianMs: 300, Samples: 10},
+	})
+	if got := selectMember(fastMembers, "fastest", lookup); got.Provider != "c" {
+		t.Errorf("picked %q, want c (a is failing, c is the fastest measured)", got.Provider)
+	}
+	lookup = measured(map[[2]string]LatencySample{
+		{"a", "x"}: {Failures: MinLatencyFailures - 1},
+		{"b", "y"}: {MedianMs: 900, Samples: 10},
+		{"c", "z"}: {MedianMs: 300, Samples: 10},
+	})
+	if got := selectMember(fastMembers, "fastest", lookup); got.Provider != "a" {
+		t.Errorf("picked %q, want a (too few failures: still unmeasured, tried first)", got.Provider)
+	}
+}
+
+// One success makes a member not failing: it is measuring again.
+func TestFastestOneSuccessIsNotFailing(t *testing.T) {
+	if s := (LatencySample{Samples: 1, Failures: 50}); s.State() != Unmeasured {
+		t.Errorf("state = %v, want Unmeasured (it has answered once)", s.State())
+	}
+}
+
+// When every member is failing, the first listed is picked: something has to be.
+func TestFastestAllFailingPicksFirst(t *testing.T) {
+	lookup := measured(map[[2]string]LatencySample{
+		{"a", "x"}: {Failures: 9}, {"b", "y"}: {Failures: 9}, {"c", "z"}: {Failures: 9},
+	})
+	if got := selectMember(fastMembers, "fastest", lookup); got.Provider != "a" {
+		t.Errorf("picked %q, want a", got.Provider)
+	}
+}
+
+// A failing member is ranked after a measured one but before nothing: with an
+// unmeasured sibling listed later, the unmeasured one is tried first.
+func TestFastestUnmeasuredBeatsFailing(t *testing.T) {
+	lookup := measured(map[[2]string]LatencySample{
+		{"a", "x"}: {Failures: 9},
+		{"b", "y"}: {MedianMs: 100, Samples: 10},
+	})
+	if got := selectMember(fastMembers, "fastest", lookup); got.Provider != "c" {
+		t.Errorf("picked %q, want c (unmeasured, so tried first)", got.Provider)
+	}
+}

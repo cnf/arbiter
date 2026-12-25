@@ -2,6 +2,7 @@ package classifier
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"github.com/cnf/arbiter/pkg/types"
@@ -136,14 +137,14 @@ func modelBacked[V any](
 			// own diagnostics rather than losing them to it.
 		}
 		if call != nil {
-			sig.ClassifierCalls = append(sig.ClassifierCalls, call)
+			sig.ClassifierCalls = append(sig.ClassifierCalls, attempts(call)...)
 		}
 		return sig, nil
 	}
 
 	sig := types.Signals{
 		AxisConfidence:  map[string]float64{},
-		ClassifierCalls: []*types.ClassifierCallInfo{call},
+		ClassifierCalls: attempts(call),
 	}
 	onSuccess(&sig, verdicts)
 	return sig, nil
@@ -627,4 +628,25 @@ func (mc *MergedClassifier) Classify(ctx context.Context, req *types.NormalizedR
 		merged.AxisConfidence = axisConfidence
 	}
 	return merged, nil
+}
+
+// attempts flattens a call and the failed calls before it into the order they
+// were made, one entry per upstream call (#138). Earlier is cleared on the
+// returned entries, so each is recorded once.
+func attempts(call *types.ClassifierCallInfo) []*types.ClassifierCallInfo {
+	out := make([]*types.ClassifierCallInfo, 0, len(call.Earlier)+1)
+	out = append(out, call.Earlier...)
+	out = append(out, call)
+	call.Earlier = nil
+	return out
+}
+
+// failedAttempt marks a failed call that another candidate followed, so its
+// row says so instead of claiming the classifier fell back to its heuristic.
+// Its Axes are set empty: it answered nothing, and a nil Axes would make the
+// recorded row borrow the request's merged labels (see recordClassifierCalls).
+func failedAttempt(call *types.ClassifierCallInfo) *types.ClassifierCallInfo {
+	call.Verdict = fmt.Sprintf("classifier call to %s/%s failed (%s); tried the next candidate", call.Provider, call.Model, call.Error)
+	call.Axes = map[string]string{}
+	return call
 }

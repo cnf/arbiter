@@ -139,6 +139,13 @@ routers:
 	rec(store.Event{TraceID: "b", Kind: "client", Provider: "claude", Model: "opus", StatusCode: 200})
 	rec(store.Event{TraceID: "b", Kind: "classifier", Provider: "claude", Model: "haiku", StatusCode: 502,
 		Error: "upstream 502", RoutingRationale: "LLM classifier failed (upstream 502), fell back to heuristic"})
+	// Request 3: one candidate failed, the next answered (#138 records both).
+	// That is not a fallback: the answer counts.
+	rec(store.Event{TraceID: "c", Kind: "client", Provider: "claude", Model: "opus", StatusCode: 200})
+	rec(store.Event{TraceID: "c", Kind: "classifier", Provider: "claude", Model: "haiku", StatusCode: 503,
+		Error: "down", RoutingRationale: "classifier call to claude/haiku failed (down); tried the next candidate"})
+	rec(store.Event{TraceID: "c", Kind: "classifier", Provider: "claude", Model: "haiku", StatusCode: 200,
+		RoutingRationale: `LLM classifier replied "code" — input "hi"`})
 	if err := w.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -173,6 +180,14 @@ routers:
 	}
 	if !strings.Contains(note, "failed then, so left on fallback: domain-llm") {
 		t.Errorf("note = %q", note)
+	}
+
+	f, note = h.prefillFrom(t.Context(), 6)
+	if got := picked(f); got["domain-llm/domain"] != "code" {
+		t.Errorf("the answering attempt must fill the picker: %v (note %q)", got, note)
+	}
+	if strings.Contains(note, "left on fallback") {
+		t.Errorf("a failed attempt followed by an answer is not a fallback: note %q", note)
 	}
 }
 

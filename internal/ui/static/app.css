@@ -1876,6 +1876,7 @@ footer.appfoot .viewconfig:hover { color: var(--text-dim); text-decoration: unde
  * now; a median below the sample minimum reads faint, as not yet counting. */
 .models-pick { color: var(--ok); font-family: var(--sans); font-weight: 600; margin-left: 6px; }
 .models-table td.models-measuring { color: var(--text-faint); }
+.models-table td.models-failing, .models-table tbody tr:hover td.models-failing { color: var(--warn); }
 
 /* ---- endpoints page: reuses the models cards and table ---- */
 .main.endpoints { display: block; overflow-y: auto; min-height: 0; }

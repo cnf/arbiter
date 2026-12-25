@@ -14,6 +14,13 @@ import (
 // it; there are no probe requests.
 const MinLatencySamples = 5
 
+// MinLatencyFailures is how many failed calls, with no successful one, make
+// a member "failing" (#138): it then ranks after the measured members instead
+// of ahead of them, so a member that always fails is no longer tried first on
+// every request. Once its failures age out of the window it is "unmeasured"
+// again and tried first, so nothing is locked out for good.
+const MinLatencyFailures = 3
+
 // LatencyWindow is how far back the medians reach, and LatencyRefresh how
 // often they are re-read from the store; the pick only changes at a refresh.
 const (
@@ -26,6 +33,32 @@ const (
 type LatencySample struct {
 	MedianMs int64
 	Samples  int64
+	Failures int64
+}
+
+// LatencyState is where a member stands for `select: fastest`.
+type LatencyState int
+
+const (
+	// Unmeasured: too few samples and not failing; tried first.
+	Unmeasured LatencyState = iota
+	// Measured: enough samples; ranked by median.
+	Measured
+	// Failing: no successful call and at least MinLatencyFailures failures;
+	// ranked after the measured members.
+	Failing
+)
+
+// State classifies a sample.
+func (s LatencySample) State() LatencyState {
+	switch {
+	case s.Samples >= MinLatencySamples:
+		return Measured
+	case s.Samples == 0 && s.Failures >= MinLatencyFailures:
+		return Failing
+	default:
+		return Unmeasured
+	}
 }
 
 // MeasuredLatency holds the latest measured medians in memory, because a
@@ -62,39 +95,22 @@ func keyed(samples map[[2]string]LatencySample) *map[string]LatencySample {
 	return &t
 }
 
-// Latency returns the measured client median for provider/model, and false
-// when there are fewer than MinLatencySamples behind it (or nothing at all).
-func (m *MeasuredLatency) Latency(provider, model string) (int64, bool) {
-	if m == nil {
-		return 0, false
-	}
-	return lookupSample(m.table.Load(), provider, model)
+// Latency returns the client sample for provider/model; the zero sample
+// (Unmeasured) when there is none.
+func (m *MeasuredLatency) Latency(provider, model string) LatencySample {
+	return m.sample(provider, model, false)
 }
 
 // ClassifierLatency is Latency for classifier calls.
-func (m *MeasuredLatency) ClassifierLatency(provider, model string) (int64, bool) {
-	if m == nil {
-		return 0, false
-	}
-	return lookupSample(m.classifier.Load(), provider, model)
-}
-
-func lookupSample(t *map[string]LatencySample, provider, model string) (int64, bool) {
-	if t == nil {
-		return 0, false
-	}
-	s, ok := (*t)[catalogKey(provider, model)]
-	if !ok || s.Samples < MinLatencySamples {
-		return 0, false
-	}
-	return s.MedianMs, true
+func (m *MeasuredLatency) ClassifierLatency(provider, model string) LatencySample {
+	return m.sample(provider, model, true)
 }
 
 // latencySource is what `select: fastest` ranks on. A CostLatencyLookup that
 // also implements it supplies measured latency; one that doesn't leaves
 // `fastest` with nothing to rank on (first-listed wins).
 type latencySource interface {
-	Latency(provider, model string) (int64, bool)
+	Latency(provider, model string) LatencySample
 }
 
 // WithMeasuredLatency pairs a catalog (may be nil) with measured latencies,
@@ -128,7 +144,7 @@ func (c measuredCatalog) Lookup(provider, model string) (types.ModelCost, bool) 
 	return c.catalog.Lookup(provider, model)
 }
 
-func (c measuredCatalog) Latency(provider, model string) (int64, bool) {
+func (c measuredCatalog) Latency(provider, model string) LatencySample {
 	if c.classifier {
 		return c.measured.ClassifierLatency(provider, model)
 	}
@@ -140,21 +156,34 @@ func (c measuredCatalog) Latency(provider, model string) (int64, bool) {
 // measured (and again once its samples age out of the window) — unknown data
 // never locks a member out. When every member is measured, the lowest median
 // wins; ties go to the first listed. No catalog row is needed.
+//
+// A failing member (no success, MinLatencyFailures failures, #138) ranks
+// after every measured member; when all members are failing, the first
+// listed is picked.
 func fastestMember(members []AliasMember, lookup CostLatencyLookup) AliasMember {
 	src, ok := lookup.(latencySource)
 	if !ok {
 		return members[0]
 	}
-	best := -1
+	best, firstFailing := -1, -1
 	var bestMs int64
 	for i, m := range members {
-		ms, measured := src.Latency(m.Provider, m.Model)
-		if !measured {
+		s := src.Latency(m.Provider, m.Model)
+		switch s.State() {
+		case Unmeasured:
 			return members[i]
+		case Failing:
+			if firstFailing == -1 {
+				firstFailing = i
+			}
+		case Measured:
+			if best == -1 || s.MedianMs < bestMs {
+				best, bestMs = i, s.MedianMs
+			}
 		}
-		if best == -1 || ms < bestMs {
-			best, bestMs = i, ms
-		}
+	}
+	if best == -1 {
+		best = firstFailing
 	}
 	return members[best]
 }
@@ -177,15 +206,15 @@ func (m memberLatency) Lookup(provider, model string) (types.ModelCost, bool) {
 	return m.lookup.Lookup(provider, model)
 }
 
-func (m memberLatency) Latency(provider, model string) (int64, bool) {
+func (m memberLatency) Latency(provider, model string) LatencySample {
 	src, ok := m.lookup.(latencySource)
 	if !ok {
-		return 0, false
+		return LatencySample{}
 	}
 	if _, isAlias := m.r.aliases[provider]; isAlias {
 		p, inner, _, err := m.r.resolve(provider, m.depth+1, m.lookup)
 		if err != nil {
-			return 0, false
+			return LatencySample{}
 		}
 		if model == "" {
 			model = inner

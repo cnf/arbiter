@@ -228,6 +228,41 @@ func TestLLMClassifierTriesGroupFallbackMember(t *testing.T) {
 	}
 }
 
+// Every attempt is recorded (#138): the primary's failure comes first, as its
+// own call marked as followed by the next candidate, then the sibling's
+// answer. Before, only the answer was kept and a member that always failed
+// left no trace.
+func TestLLMClassifierRecordsEveryAttempt(t *testing.T) {
+	u := &fakeUpstream{
+		errs:      map[string]error{"primary": arbitererrors.NewUpstreamError("primary", 503, "down", nil)},
+		responses: map[string]*types.NormalizedResponse{"fallback": reply("chat")},
+	}
+	c := NewLLMClassifier("t", AxisDomain, groupResolver(), &Target{Alias: "classify"}, u, testProviders(), bareLabels, "", "", fakeHeuristic{domain: "code_generation"}, time.Second)
+
+	sig, _ := c.Classify(context.Background(), testReq())
+	calls := sig.ClassifierCalls
+	if len(calls) != 2 {
+		t.Fatalf("ClassifierCalls = %d, want 2 (the failed primary and the answering sibling)", len(calls))
+	}
+	if calls[0].Provider != "primary" || calls[0].StatusCode != 503 || calls[0].Error == "" {
+		t.Errorf("first call = %+v, want primary's 503 with its error", calls[0])
+	}
+	if !strings.Contains(calls[0].Verdict, "tried the next candidate") {
+		t.Errorf("failed attempt's verdict = %q, want it to say the next candidate was tried", calls[0].Verdict)
+	}
+	if calls[0].Axes == nil || len(calls[0].Axes) != 0 {
+		t.Errorf("failed attempt's Axes = %v, want empty non-nil so its row records no labels", calls[0].Axes)
+	}
+	if calls[1].Provider != "fallback" || calls[1].StatusCode != 200 || calls[1].Error != "" {
+		t.Errorf("second call = %+v, want the sibling's success", calls[1])
+	}
+	for _, c := range calls {
+		if len(c.Earlier) != 0 {
+			t.Error("a recorded call still carries Earlier: it would be recorded twice")
+		}
+	}
+}
+
 // TestLLMClassifierUnknownAliasFallsBack proves a misconfigured/unresolvable
 // alias degrades to the fallback rather than panicking or erroring — config
 // validation is the load-time backstop for this (see config.go), this is

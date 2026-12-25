@@ -36,6 +36,19 @@ const affinityDefaultTTL = 25 * time.Hour
 // the store doesn't retain.
 const liveOnlyGraceWindow = 2 * affinityDefaultTTL
 
+// liveActivityWindow is how long a session without a pin stays "live" after
+// its last request. Pins are only written on success, so a session whose
+// requests all failed never has one and would otherwise be hidden (#140).
+// Short on purpose: it shows recent problems and lets them slide off.
+const liveActivityWindow = time.Hour
+
+// recentlyActive reports whether a session's last request (RFC3339, as
+// store.SessionSummary carries it) falls inside liveActivityWindow.
+func recentlyActive(lastSeen string, now time.Time) bool {
+	t, err := time.Parse(time.RFC3339, lastSeen)
+	return err == nil && !t.Before(now.Add(-liveActivityWindow))
+}
+
 // sessionKeyDisplayLen is how much of a session key the UI shows.
 //
 // A content-derived key is 64 hex characters (a sha256 of the client's system
@@ -263,11 +276,10 @@ type sessionsView struct {
 	ErrorsOnly bool
 	ClientOnly bool
 
-	// LiveOnly hides lanes with no live (or recently-expired, within
-	// liveOnlyGraceWindow) affinity pin. Defaults to on: a query string
-	// with no live_only param at all means "on", so a first visit to the
-	// page opens already filtered to the sessions a next turn would still
-	// route consistently for — everything else is history, not "live".
+	// LiveOnly hides lanes with neither an affinity pin that is live or
+	// expired within liveOnlyGraceWindow, nor a request within
+	// liveActivityWindow (#140). Defaults to on: a query string with no live_only param at all
+	// means "on"; everything it hides is history, not "live".
 	// An explicit live_only=0 is the only way to see the unfiltered list.
 	LiveOnly bool
 
@@ -331,8 +343,8 @@ func (h *Handler) SessionsHandler(w http.ResponseWriter, r *http.Request) {
 			// the "hot" dot / live-only filter are courtesy features on top
 			// of it — losing them for one request is preferable to losing
 			// the whole page. Degrading here means every lane reads as
-			// "not active" and live_only=1 (the default) would show nothing;
-			// that is a visible, honest failure mode, not a silent wrong one.
+			// "not active" and live_only=1 (the default) shows only the
+			// recently active ones.
 			h.logger.LogError(ctx, "warn", err,
 				map[string]interface{}{"phase": "admin_ui_sessions_pin_expiry"})
 			pinExpiry = map[string]time.Time{}
@@ -352,9 +364,9 @@ func (h *Handler) SessionsHandler(w http.ResponseWriter, r *http.Request) {
 			}
 
 			_, hasPin := pinExpiry[s.Key]
-			if view.LiveOnly && !hasPin {
-				// No pin at all within the grace floor already applied to
-				// the query — this lane is neither live nor recently live.
+			if view.LiveOnly && !hasPin && !recentlyActive(s.LastSeen, now) {
+				// No pin within the grace floor already applied to the
+				// query, and no recent request either.
 				continue
 			}
 

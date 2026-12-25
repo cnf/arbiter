@@ -1,7 +1,7 @@
 // laneLive.js drives the Sessions page's live updates: every 5 seconds while
 // the tab is visible, it asks the server which sessions are still active
-// (still holding a live affinity pin — the same "hot dot" definition the
-// page itself renders) and swaps in a freshly rendered copy of each one's
+// (holding a live affinity pin, or with a request in the last few minutes)
+// and swaps in a freshly rendered copy of each one's
 // lane, plus the nav bar's "N active" Sessions stat.
 //
 // It is hand-written rather than `hx-trigger="every 5s"` for the same
@@ -142,9 +142,8 @@
     // Insertion is what lets a session that goes live mid-view appear without
     // a reload — the case the poll exists for. Where it goes is not a choice:
     // the page orders lanes by MAX(ts) DESC (store.Sessions' ORDER BY), and a
-    // lane only enters this payload once it holds a live pin, which is written
-    // when a request arrives — so its newest activity is by definition newer
-    // than anything already listed, putting it at the top. It is placed by
+    // lane usually enters this payload because a request was just recorded, so
+    // its newest activity normally puts it at the top. It is placed by
     // insertInOrder rather than simply prepended so that this stays true if
     // the page's ordering or its window ever changes.
     //

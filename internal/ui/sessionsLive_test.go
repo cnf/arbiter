@@ -12,14 +12,13 @@ import (
 	"github.com/cnf/arbiter/internal/store"
 )
 
-// The tail must return exactly the sessions with a *live* affinity pin — not
-// merely one inside the "live only" filter's grace window (TestSessionsLiveOnlyFilter
-// already covers that separate question) — plus a nav ActiveCount matching
-// ActiveSessionCount's own definition. A session with no pin at all, and one
-// whose pin already expired, must both be absent from the poll: refreshing
-// either would be work spent on a lane the poller's own doc comment says is
-// not expected to change.
-func TestSessionsTailReturnsOnlyLivePinnedLanes(t *testing.T) {
+// The tail must return exactly the sessions with a *live* affinity pin or a
+// request within tailActivityWindow — not merely one inside the "live only"
+// filter's grace window (TestSessionsLiveOnlyFilter covers that) — plus a nav
+// ActiveCount that still counts live pins only. The recent one without a pin is
+// a session whose requests all failed (#140). A quiet session with no pin, or
+// an expired one, must be absent: its lane is not expected to change.
+func TestSessionsTailReturnsOnlyActiveLanes(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "test.db")
 	logger := logging.NewStdoutLogger("error")
@@ -32,9 +31,11 @@ func TestSessionsTailReturnsOnlyLivePinnedLanes(t *testing.T) {
 	w.Record(store.Event{TraceID: "t1", SessionKey: "sess-live", Kind: "client",
 		Provider: "p", Model: "m", StatusCode: 200, Ts: now, LatencyMs: 1})
 	w.Record(store.Event{TraceID: "t2", SessionKey: "sess-expired", Kind: "client",
-		Provider: "p", Model: "m", StatusCode: 200, Ts: now.Add(time.Second), LatencyMs: 1})
+		Provider: "p", Model: "m", StatusCode: 200, Ts: now.Add(-2 * tailActivityWindow), LatencyMs: 1})
 	w.Record(store.Event{TraceID: "t3", SessionKey: "sess-nopin", Kind: "client",
-		Provider: "p", Model: "m", StatusCode: 200, Ts: now.Add(2 * time.Second), LatencyMs: 1})
+		Provider: "p", Model: "m", StatusCode: 200, Ts: now.Add(-2 * tailActivityWindow), LatencyMs: 1})
+	w.Record(store.Event{TraceID: "t4", SessionKey: "sess-allfailed", Kind: "client",
+		Provider: "p", Model: "m", StatusCode: 400, Ts: now, LatencyMs: 1})
 
 	if err := w.SavePin(context.Background(), store.AffinityPin{
 		SessionKey: "sess-live", RequestedModel: "auto", Provider: "p", Model: "m",
@@ -71,17 +72,20 @@ func TestSessionsTailReturnsOnlyLivePinnedLanes(t *testing.T) {
 	if resp.ActiveCount != 1 {
 		t.Errorf("ActiveCount = %d, want 1 (only sess-live holds a live pin)", resp.ActiveCount)
 	}
-	if len(resp.Lanes) != 1 {
-		t.Fatalf("got %d lanes, want 1; body: %s", len(resp.Lanes), body)
+	html := map[string]string{}
+	for _, l := range resp.Lanes {
+		html[l.Key] = l.HTML
 	}
-	if resp.Lanes[0].Key != "sess-live" {
-		t.Errorf("lane key = %q, want sess-live", resp.Lanes[0].Key)
+	if len(resp.Lanes) != 2 || html["sess-live"] == "" || html["sess-allfailed"] == "" {
+		t.Fatalf("want exactly sess-live and sess-allfailed, got %d lanes; body: %s", len(resp.Lanes), body)
 	}
-	if !strings.Contains(resp.Lanes[0].HTML, "sess-live") {
-		t.Errorf("lane HTML does not render the session's own id: %s", resp.Lanes[0].HTML)
-	}
-	if !strings.Contains(resp.Lanes[0].HTML, `class="lane-row"`) {
-		t.Errorf("lane HTML does not look like a rendered lane-row: %s", resp.Lanes[0].HTML)
+	for key, h := range html {
+		if !strings.Contains(h, key) {
+			t.Errorf("lane HTML does not render the session's own id %q: %s", key, h)
+		}
+		if !strings.Contains(h, `class="lane-row"`) {
+			t.Errorf("lane HTML does not look like a rendered lane-row: %s", h)
+		}
 	}
 }
 

@@ -27,7 +27,7 @@ not just the rows. */}}
     <label class="chip{{if .ClientOnly}} on{{end}}">
       <input type="checkbox" name="client_only" value="1" {{if .ClientOnly}}checked{{end}} hidden> client only
     </label>
-    <label class="chip{{if .LiveOnly}} on{{end}}" title="only sessions with a live, or recently expired, affinity pin — everything else is history rather than a conversation a next turn would still route to consistently">
+    <label class="chip{{if .LiveOnly}} on{{end}}" title="only sessions with a recent request, or an affinity pin that is live or recently expired — everything else is history">
       <input type="checkbox" name="live_only" value="1" {{if .LiveOnly}}checked{{end}} hidden>
       {{/* live_only defaults to on, unlike client_only — so an unchecked
       box has to actively say "0" rather than just omit the param, or the

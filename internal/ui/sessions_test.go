@@ -471,8 +471,10 @@ func laneRowOpenTag(t *testing.T, html, key string) string {
 
 // "live only" (default on, per its own doc comment on sessionsView.LiveOnly)
 // must show a lane with a live pin, keep showing a lane whose pin expired
-// recently enough to be inside liveOnlyGraceWindow, and drop a lane whose
-// pin expired before that window (or that never had one) — then explicit
+// recently enough to be inside liveOnlyGraceWindow, and drop a lane with no
+// such pin whose last request is older than liveActivityWindow. A recent session
+// without a pin stays: one whose requests all failed never gets a pin, and
+// hiding it hid the failure (#140). Then explicit
 // live_only=0 must bring everything back, including the one with no pin at
 // all. This is the filter itself, not the hot dot (TestSessionsLaneHotDotReflectsActivePin
 // covers that instead — the dot and the filter share a data source but ask
@@ -491,10 +493,13 @@ func TestSessionsLiveOnlyFilter(t *testing.T) {
 		Provider: "p", Model: "m", StatusCode: 200, Ts: now, LatencyMs: 1})
 	w.Record(store.Event{TraceID: "t2", SessionKey: "sess-lingering", Kind: "client",
 		Provider: "p", Model: "m", StatusCode: 200, Ts: now.Add(time.Second), LatencyMs: 1})
+	old := now.Add(-liveActivityWindow - time.Minute)
 	w.Record(store.Event{TraceID: "t3", SessionKey: "sess-longgone", Kind: "client",
-		Provider: "p", Model: "m", StatusCode: 200, Ts: now.Add(2 * time.Second), LatencyMs: 1})
+		Provider: "p", Model: "m", StatusCode: 200, Ts: old, LatencyMs: 1})
 	w.Record(store.Event{TraceID: "t4", SessionKey: "sess-nopin", Kind: "client",
-		Provider: "p", Model: "m", StatusCode: 200, Ts: now.Add(3 * time.Second), LatencyMs: 1})
+		Provider: "p", Model: "m", StatusCode: 200, Ts: old, LatencyMs: 1})
+	w.Record(store.Event{TraceID: "t5", SessionKey: "sess-allfailed", Kind: "client",
+		Provider: "p", Model: "m", StatusCode: 400, Ts: now.Add(-liveActivityWindow / 2), LatencyMs: 1})
 
 	if err := w.SavePin(context.Background(), store.AffinityPin{
 		SessionKey: "sess-live", RequestedModel: "auto", Provider: "p", Model: "m",
@@ -537,12 +542,17 @@ func TestSessionsLiveOnlyFilter(t *testing.T) {
 		t.Errorf("default (live-only on) must hide a lane whose pin expired past the grace window, got:\n%s", body)
 	}
 	if strings.Contains(body, "sess-nopin") {
-		t.Errorf("default (live-only on) must hide a lane with no pin at all, got:\n%s", body)
+		t.Errorf("default (live-only on) must hide an old lane with no pin at all, got:\n%s", body)
+	}
+	for _, url := range []string{"/admin/ui/sessions", "/admin/ui/sessions?errors=1"} {
+		if b := serve(t, h, "GET", url, false).Body.String(); !strings.Contains(b, "sess-allfailed") {
+			t.Errorf("%s must show a recent session whose requests all failed, got:\n%s", url, b)
+		}
 	}
 
 	// Explicit live_only=0: everything, including the never-pinned lane.
 	body = serve(t, h, "GET", "/admin/ui/sessions?live_only=0", false).Body.String()
-	for _, want := range []string{"sess-live", "sess-lingering", "sess-longgone", "sess-nopin"} {
+	for _, want := range []string{"sess-live", "sess-lingering", "sess-longgone", "sess-nopin", "sess-allfailed"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("live_only=0 should show every lane regardless of pin state, missing %q in:\n%s", want, body)
 		}

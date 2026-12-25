@@ -157,21 +157,19 @@ func (p *Pipeline) Execute(ctx context.Context, payload []byte, format string, t
 	upstreamMs := sinceSentMs(served.SentAt)
 	if err != nil {
 		p.logger.LogError(ctx, "error", err, map[string]interface{}{"provider": route.Provider})
-		status, provider := upstreamFailureStatus(err), upstreamFailureProvider(err)
-		if provider == "" {
-			provider = route.Provider
-		}
-		p.recordClient(req, provider, store.Event{
+		on, origin := failedOn(route, served, err)
+		p.recordClient(req, on.Provider, store.Event{
 			TraceID:              traceID,
 			SessionKey:           sessionKey,
 			ThreadKey:            req.ThreadKey,
 			Format:               format,
-			Provider:             provider,
-			Model:                route.Model,
+			Provider:             on.Provider,
+			Model:                on.Model,
 			AliasUsed:            p.aliasName(req.Model),
-			RoutingRationale:     route.Rationale,
-			RouteSource:          route.Source,
-			PinOriginJSON:        encodeOrigin(route.PinOrigin),
+			RoutingRationale:     on.Rationale,
+			RouteSource:          on.Source,
+			FailedAttempts:       on.Failed,
+			PinOriginJSON:        encodeOrigin(on.PinOrigin),
 			Domain:               sig.Domain,
 			RequestKind:          sig.RequestKind,
 			Difficulty:           sig.Difficulty,
@@ -182,9 +180,9 @@ func (p *Pipeline) Execute(ctx context.Context, payload []byte, format string, t
 			ClientEffort:         sig.ClientEffort,
 			ArrivalTs:            start,
 			LatencyMs:            time.Since(start).Milliseconds(),
-			StatusCode:           status,
+			StatusCode:           upstreamFailureStatus(err),
 			Error:                err.Error(),
-			ErrorOrigin:          refusalOrigin(err),
+			ErrorOrigin:          origin,
 			Content:              contentOrNil(content),
 			Headers:              headers,
 			ReplyHeaders:         upstream.ReplyHeadersFrom(ctx).Get(),
@@ -244,6 +242,7 @@ func (p *Pipeline) Execute(ctx context.Context, payload []byte, format string, t
 		AliasUsed:            p.aliasName(req.Model),
 		RoutingRationale:     served.Rationale,
 		RouteSource:          served.Source,
+		FailedAttempts:       served.Failed,
 		PinOriginJSON:        encodeOrigin(served.PinOrigin),
 		Domain:               sig.Domain,
 		RequestKind:          sig.RequestKind,

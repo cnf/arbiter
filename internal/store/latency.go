@@ -14,8 +14,24 @@ type LatencyMedian struct {
 	MedianMs int64
 	Samples  int64
 	// Failures counts the pair's failed calls in the window (#138), so a
-	// member that never succeeds can be told apart from one never tried.
+	// member that never succeeds can be told apart from one never tried. A
+	// call that another provider then answered counts too (#145).
 	Failures int64
+}
+
+// modelFailedSQL is errorStatusSQL for a failure that says something about the
+// model. Arbiter's own refusals do not (#145): a cooldown, a cap, or a request
+// too long for every candidate. Its idle watchdog (504) does: the model
+// stopped answering.
+const modelFailedSQL = "(" + errorStatusSQL + " AND NOT (COALESCE(error_origin, '') = 'arbiter' AND status_code <> 504))"
+
+// repeatArgs binds the same arguments for each of n query parts.
+func repeatArgs(args []interface{}, n int) []interface{} {
+	out := make([]interface{}, 0, len(args)*n)
+	for i := 0; i < n; i++ {
+		out = append(out, args...)
+	}
+	return out
 }
 
 // TTFTMedians returns the median time to first token per provider and model
@@ -32,7 +48,11 @@ WHERE `+where+` AND kind = 'client' AND ttft_ms IS NOT NULL AND ttft_ms > 0
 UNION ALL
 SELECT provider, model, 0, 1
 FROM requests
-WHERE `+where+` AND kind = 'client' AND stream AND `+errorStatusSQL, append(args, args...))
+WHERE `+where+` AND kind = 'client' AND stream AND `+modelFailedSQL+`
+UNION ALL
+SELECT provider, model, 0, 1
+FROM failed_attempts
+WHERE `+where+` AND stream AND NOT too_long`, repeatArgs(args, 3))
 }
 
 // WholeReplyMedians is TTFTMedians for calls that are not streamed: client
@@ -55,7 +75,11 @@ WHERE `+where+` AND `+calls+` AND `+value+` > 0 AND NOT `+errorStatusSQL+`
 UNION ALL
 SELECT provider, model, 0, 1
 FROM requests
-WHERE `+where+` AND `+calls+` AND `+errorStatusSQL, append(args, args...))
+WHERE `+where+` AND `+calls+` AND `+modelFailedSQL+`
+UNION ALL
+SELECT provider, model, 0, 1
+FROM failed_attempts
+WHERE `+where+` AND NOT stream AND NOT too_long`, repeatArgs(args, 3))
 }
 
 // medians groups (provider, model, value, failed) rows: a failed row counts

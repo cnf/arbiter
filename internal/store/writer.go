@@ -143,8 +143,12 @@ type Event struct {
 	// "client" (#115). Empty on success. The status code alone can't carry
 	// this: a 502 must never be shown for something upstream didn't do.
 	ErrorOrigin string
-	Stream      bool
-	ToolCalls   []string
+	// FailedAttempts are the other providers called for this request that
+	// failed (#145), stored in their own table. Client requests only: each
+	// classifier call has its own row.
+	FailedAttempts []types.FailedAttempt
+	Stream         bool
+	ToolCalls      []string
 	// StopReason is the normalized upstream completion reason. Empty (stored
 	// NULL) when the upstream sent no terminal reason.
 	StopReason string
@@ -523,11 +527,12 @@ func (w *SQLiteWriter) run() {
 	}
 }
 
-// writeEvent stores one event and, when present, its captured content — all in
+// writeEvent stores one event and, when present, its failed attempts and
+// captured content — all in
 // a single transaction, so a request can never be half-stored (row without
 // bodies, or bodies without the row that references them).
 func writeEvent(ctx context.Context, db *sql.DB, ev Event) error {
-	if ev.Content == nil || ev.Content.Empty() {
+	if (ev.Content == nil || ev.Content.Empty()) && len(ev.FailedAttempts) == 0 {
 		// The common path: metadata only, no transaction needed.
 		return insertRequest(ctx, db, ev)
 	}
@@ -540,6 +545,9 @@ func writeEvent(ctx context.Context, db *sql.DB, ev Event) error {
 
 	id, err := insertRequestTx(ctx, tx, ev)
 	if err != nil {
+		return err
+	}
+	if err := insertFailedAttempts(ctx, tx, id, ev); err != nil {
 		return err
 	}
 	if ev.Content != nil && !ev.Content.Empty() {

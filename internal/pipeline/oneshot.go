@@ -57,27 +57,24 @@ func (p *Pipeline) ExecuteOneShot(ctx context.Context, e *types.Endpoint, payloa
 		return nil, arbitererrors.NewTranslationError("pre_routing", err.Error(), err)
 	}
 	sig := types.Signals{RequestKind: e.Kind}
-	failed := func(model string, route types.Route, err error) {
-		provider := upstreamFailureProvider(err)
-		if provider == "" {
-			provider = route.Provider
-		}
+	failed := func(model string, route types.Route, origin string, err error) {
 		p.record(store.Event{
 			TraceID:          traceID,
 			Format:           e.Format,
-			Provider:         provider,
+			Provider:         route.Provider,
 			Model:            model,
 			AliasUsed:        p.aliasName(req.Model),
 			RoutingRationale: route.Rationale,
 			RouteSource:      route.Source,
+			FailedAttempts:   route.Failed,
 			RequestKind:      sig.RequestKind,
 			ItemCount:        req.ItemCount,
-			Billing:          p.billingOf(provider),
+			Billing:          p.billingOf(route.Provider),
 			ArrivalTs:        start,
 			LatencyMs:        time.Since(start).Milliseconds(),
 			StatusCode:       arbitererrors.StatusFor(err),
 			Error:            err.Error(),
-			ErrorOrigin:      refusalOrigin(err),
+			ErrorOrigin:      origin,
 			Headers:          headers,
 			ReplyHeaders:     upstream.ReplyHeadersFrom(ctx).Get(),
 		})
@@ -85,13 +82,13 @@ func (p *Pipeline) ExecuteOneShot(ctx context.Context, e *types.Endpoint, payloa
 
 	if p.embeddings == nil {
 		err := arbitererrors.NewRoutingError(e.Format+": no relay client configured", nil)
-		failed(req.Model, types.Route{}, err)
+		failed(req.Model, types.Route{}, refusalOrigin(err), err)
 		return nil, err
 	}
 
 	route, err := p.resolveOneShotRoute(ctx, e, req.Model, sig)
 	if err != nil {
-		failed(req.Model, types.Route{}, err)
+		failed(req.Model, types.Route{}, refusalOrigin(err), err)
 		return nil, err
 	}
 
@@ -99,7 +96,8 @@ func (p *Pipeline) ExecuteOneShot(ctx context.Context, e *types.Endpoint, payloa
 	upstreamMs := sinceSentMs(served.SentAt)
 	if err != nil {
 		p.logger.LogError(ctx, "error", err, map[string]interface{}{"provider": route.Provider})
-		failed(route.Model, route, err)
+		on, origin := failedOn(route, served, err)
+		failed(on.Model, on, origin, err)
 		return nil, err
 	}
 
@@ -122,6 +120,7 @@ func (p *Pipeline) ExecuteOneShot(ctx context.Context, e *types.Endpoint, payloa
 		AliasUsed:        p.aliasName(req.Model),
 		RoutingRationale: served.Rationale,
 		RouteSource:      served.Source,
+		FailedAttempts:   served.Failed,
 		RequestKind:      sig.RequestKind,
 		ItemCount:        req.ItemCount,
 		Billing:          p.billingOf(served.Provider),
@@ -265,6 +264,7 @@ func (p *Pipeline) tryOneShot(ctx context.Context, e *types.Endpoint, route type
 	replyHeaders.Reset()
 
 	var lastErr error
+	var trail attemptTrail
 	var cooling []string
 	var caps capSkips
 candidates:
@@ -290,9 +290,10 @@ candidates:
 			if err == nil {
 				p.logger.LogUpstream(ctx, cand.Provider, http.StatusOK, time.Since(sent), types.Usage{InputTokens: resp.InputTokens()})
 				cand.SentAt = sent
-				return resp, raw, cand, nil
+				return resp, raw, trail.served(cand), nil
 			}
 			lastErr = err
+			trail.fail(cand, err, time.Since(sent))
 			// Judged as a routed (non-explicit) candidate: the alternative is
 			// the same model, so moving on is not a substitution.
 			probe := cand
@@ -301,14 +302,14 @@ candidates:
 			case actionRetrySame:
 				continue
 			case actionFailFast:
-				return nil, nil, types.Route{}, err
+				return nil, nil, trail.gaveUp(), err
 			default:
 				continue candidates
 			}
 		}
 	}
 	if lastErr == nil && caps.any() && len(cooling) == 0 {
-		return nil, nil, types.Route{}, caps.err()
+		return nil, nil, trail.gaveUp(), caps.err()
 	}
 	if lastErr == nil {
 		msg := fmt.Sprintf("every provider serving %s is in cooldown (%s)", route.Model, strings.Join(cooling, ", "))
@@ -317,7 +318,7 @@ candidates:
 		}
 		lastErr = arbitererrors.NewUpstreamError(route.Provider, http.StatusTooManyRequests, msg, nil)
 	}
-	return nil, nil, types.Route{}, lastErr
+	return nil, nil, trail.gaveUp(), lastErr
 }
 
 // declaredAnywhere reports whether some provider lists model for chat or for

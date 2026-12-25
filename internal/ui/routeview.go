@@ -2,6 +2,7 @@ package ui
 
 import (
 	"encoding/json"
+	"fmt"
 	"regexp"
 	"strings"
 
@@ -23,6 +24,9 @@ type routeView struct {
 	// Hops are the routing steps, in order. Usually one; a fallback adds the
 	// step that failed before the one that served.
 	Hops []routeHop
+	// Tried are the providers that were called and failed before the one that
+	// served (#145), in order.
+	Tried []triedView
 	// Served is the provider/model Arbiter sent the request to.
 	Served string
 	// Actual is the upstream-reported model, set only when it names a
@@ -33,6 +37,27 @@ type routeView struct {
 	// originTrace is the pin origin's trace id, resolved to a turn by
 	// resolvePinOrigins once the whole page is built.
 	originTrace string
+}
+
+// triedView is one provider that failed the request, as the card shows it:
+// "kilo/kilo-auto/free failed (503) after 1.2s", with the error on hover.
+type triedView struct {
+	Target string
+	What   string
+	Took   int64
+	Error  string
+}
+
+func triedViews(attempts []types.FailedAttempt) []triedView {
+	var out []triedView
+	for _, a := range attempts {
+		v := triedView{Target: a.Provider + "/" + a.Model, What: fmt.Sprintf("failed (%d)", a.StatusCode), Took: a.LatencyMs, Error: a.Error}
+		if a.TooLong {
+			v.What = "refused it as too long"
+		}
+		out = append(out, v)
+	}
+	return out
 }
 
 // decodePinOrigin reads a row's pin origin. Unreadable, or without a trace

@@ -89,6 +89,26 @@ CREATE INDEX IF NOT EXISTS idx_requests_provider_ts ON requests(provider, ts);
 -- Feeds the per-epoch cost comparison — the whole point of config_epoch.
 CREATE INDEX IF NOT EXISTS idx_requests_epoch_ts ON requests(config_epoch, ts);
 
+-- Providers that were called for a client request and failed, before another
+-- one answered or the request gave up (#145). The requests row names only the
+-- one called last. A table of its own rather than rows in requests, so every
+-- count, cost and error rate there stays one per client request. One row per
+-- provider/model and request, retries included.
+CREATE TABLE IF NOT EXISTS failed_attempts (
+    request_id  INTEGER   NOT NULL,  -- requests.id
+    position    INTEGER   NOT NULL,  -- order they were tried in
+    ts          TIMESTAMP NOT NULL,  -- the request's ts, so time windows agree
+    provider    TEXT      NOT NULL,
+    model       TEXT      NOT NULL,
+    stream      BOOLEAN   NOT NULL,  -- whether the request was streamed
+    status_code INTEGER   NOT NULL,  -- of its last try
+    latency_ms  INTEGER   NOT NULL,  -- spent on it, all tries together
+    error       TEXT,
+    too_long    BOOLEAN   NOT NULL,  -- refused as longer than its context window; not a failure of the model
+    PRIMARY KEY (request_id, position)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_failed_attempts_ts ON failed_attempts(ts);
+
 -- ---------------------------------------------------------------------------
 -- Content store (prompt/response bodies)
 -- ---------------------------------------------------------------------------

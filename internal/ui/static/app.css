@@ -1080,6 +1080,8 @@ tr.more-row > td { padding: 12px 1rem; text-align: center; }
 .route .v .lit { color: var(--text-faint); font-style: italic; }
 .route .v .sub, .route .v .note { font-size: 12.5px; color: var(--text-faint); margin-left: 6px; }
 .route .changed { color: var(--warn); }
+/* A provider that failed before the one that served (#145). */
+.route .v.tried { font-size: 13px; color: var(--text-dim); cursor: help; }
 .route .hop {
   grid-column: 2; display: flex; align-items: baseline; gap: 8px; padding: 3px 0 3px 10px;
   border-left: 2px solid var(--border-strong); margin-left: 2px;

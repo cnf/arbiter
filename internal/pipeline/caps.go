@@ -404,10 +404,12 @@ func (p *Pipeline) logCapSkip(ctx context.Context, cand types.Route, err error) 
 }
 
 // refusalOrigin is the error_origin of a request that failed before any
-// stream started: "arbiter" when a cap refused it, else unstated.
+// stream started: "arbiter" when a cap refused it or no candidate's context
+// window can take it, else unstated.
 func refusalOrigin(err error) string {
 	var be *arbitererrors.LimitError
-	if errors.As(err, &be) {
+	var we *arbitererrors.ContextWindowError
+	if errors.As(err, &be) || errors.As(err, &we) {
 		return "arbiter"
 	}
 	return ""

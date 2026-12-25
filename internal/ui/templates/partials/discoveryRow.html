@@ -14,10 +14,10 @@ just a preview. */}}
   <form class="toolbar" hx-get="{{base}}/admin/ui/content/repeated" hx-target="#repeated-list" hx-swap="outerHTML"
         hx-push-url="true" hx-indicator="#discoveryBusy" hx-trigger="submit, change">
     <h1>Discovery</h1>
-    {{if .UnseenOnly}}
-    <span class="chip on">unseen only</span>
-    <a class="tb-btn" href="{{base}}/admin/ui/content/repeated">all patterns</a>
-    {{end}}
+    <select name="unseen" aria-label="Pattern visibility">
+      <option value="0"{{if not .UnseenOnly}} selected{{end}}>all patterns</option>
+      <option value="1"{{if .UnseenOnly}} selected{{end}}>unseen only</option>
+    </select>
     {{/* since now only bounds the "N sessionless requests" note below — the
     pattern list and counts themselves are all-time (content_hash_stats is a
     rollup, not a windowed query; see store.Reader.RollupContentHashStats).

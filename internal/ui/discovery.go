@@ -162,7 +162,9 @@ func (h *Handler) DiscoveryHandler(w http.ResponseWriter, r *http.Request) {
 		// unchecked box (which, like any HTML checkbox, submits nothing)
 		// correctly falls through to the hide-by-default here.
 		HideIgnored: !q.Has("show_ignored"),
-		UnseenOnly:  q.Has("unseen"),
+		// The toolbar submits unseen=0 for all patterns; existing unseen
+		// links without a value still opt into the unseen view.
+		UnseenOnly: q.Has("unseen") && q.Get("unseen") != "0",
 	}
 	view.Title = "discovery"
 

@@ -673,15 +673,51 @@ func TestDiscoveryUnseenViewMatchesBadge(t *testing.T) {
 	}
 }
 
-// TestDiscoveryUnseenNavBadgeLinksToView pins the pairing: the nav bar's
-// Discovery stat carries a StatHref to the unseen-only view, so clicking the
-// "N new" value reaches the very patterns it counts rather than the whole
-// ranked ledger.
-func TestDiscoveryUnseenNavBadgeLinksToView(t *testing.T) {
+func TestDiscoveryHeaderLinksDirectlyToUnseenView(t *testing.T) {
 	h, _ := newSeededHandler(t, discoverySeed()...)
 
 	body := serve(t, h, "GET", "/admin/ui/overview", false).Body.String()
-	if !strings.Contains(body, `data-stat-href="/admin/ui/content/repeated?unseen=1"`) {
-		t.Fatalf("the Discovery nav badge does not link to the unseen view:\n%s", firstLine(body))
+	beforeLabel, _, found := strings.Cut(body, `<span class="lbl">Discovery</span>`)
+	if !found {
+		t.Fatal("the header did not render a Discovery nav label")
+	}
+	start := strings.LastIndex(beforeLabel, "<a ")
+	if start < 0 || !strings.Contains(beforeLabel[start:], `href="/admin/ui/content/repeated?unseen=1"`) {
+		t.Fatal("the Discovery header anchor does not link directly to the unseen view")
+	}
+}
+
+func TestDiscoveryModeSwitchAvailableInBothViews(t *testing.T) {
+	h, _ := newSeededHandler(t, discoverySeed()...)
+	const path = "/admin/ui/content/repeated"
+
+	for _, tc := range []struct {
+		name, query, allSelected, unseenSelected string
+		fragment                                 bool
+	}{
+		{name: "plain URL", allSelected: " selected"},
+		{name: "unseen page", query: "?unseen=1", unseenSelected: " selected"},
+		{name: "turn unseen on", query: "?unseen=1&since=24h", unseenSelected: " selected", fragment: true},
+		{name: "turn unseen off", query: "?unseen=0&since=24h", allSelected: " selected", fragment: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			resp := serve(t, h, "GET", path+tc.query, tc.fragment)
+			if resp.Code != http.StatusOK {
+				t.Fatalf("Discovery returned %d, want 200", resp.Code)
+			}
+			_, control, found := strings.Cut(resp.Body.String(), `<select name="unseen"`)
+			if !found {
+				t.Fatal("the Discovery toolbar does not offer an All patterns / Unseen only switch")
+			}
+			control, _, _ = strings.Cut(control, "</select>")
+			for _, option := range []string{
+				`<option value="0"` + tc.allSelected + `>all patterns</option>`,
+				`<option value="1"` + tc.unseenSelected + `>unseen only</option>`,
+			} {
+				if !strings.Contains(control, option) {
+					t.Errorf("switch did not render %s", option)
+				}
+			}
+		})
 	}
 }

@@ -43,7 +43,6 @@
   git-hooks.hooks = {
     golangci-lint.enable = true;
     ripsecrets.enable = true;
-    trufflehog.enable = true;
     gitleaks = {
       enable = true;
       #entry = "${lib.getExe pkgs.gitleaks} git --pre-commit --redact --staged --verbose";

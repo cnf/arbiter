@@ -654,6 +654,36 @@ GROUP BY session_key`
 	return out, rows.Err()
 }
 
+// RecentSessionKeys returns the sessions with a client request recorded since
+// `since`, whatever its outcome. A pin is only written on success, so a
+// session whose requests all failed is found here and not in SessionPinExpiry
+// (#140).
+//
+// The unary + keeps SQLite on the ts index: a plain DISTINCT session_key makes
+// it walk the whole session index instead.
+func (r *Reader) RecentSessionKeys(ctx context.Context, since time.Time) ([]string, error) {
+	const q = `
+SELECT DISTINCT +session_key
+FROM requests
+WHERE ts >= ? AND kind = 'client' AND session_key IS NOT NULL AND session_key <> ''`
+
+	rows, err := r.db.QueryContext(ctx, q, since.UTC())
+	if err != nil {
+		return nil, fmt.Errorf("recent session keys: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []string
+	for rows.Next() {
+		var key string
+		if err := rows.Scan(&key); err != nil {
+			return nil, fmt.Errorf("scan recent session key: %w", err)
+		}
+		out = append(out, key)
+	}
+	return out, rows.Err()
+}
+
 // likeEscaper escapes LIKE's wildcards so a search needle matches literally
 // (used with ESCAPE '\').
 var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)

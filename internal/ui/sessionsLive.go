@@ -31,6 +31,13 @@ func writeJSONError(w http.ResponseWriter, code int, msg string) {
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": msg})
 }
 
+// tailActivityWindow is how recent a session's last recorded request must be
+// for the tail to refresh its lane without a live pin (#140). Such a lane only
+// changes when a request is recorded, so this just has to outlast a gap in
+// polling (a hidden tab does not poll); it is far shorter than
+// liveOnlyGraceWindow because every lane in it is rebuilt on every poll.
+const tailActivityWindow = 10 * time.Minute
+
 // sessionTailLane is one lane in a tail response: its session key (so the
 // client can find the .lane-row to replace) and its freshly rendered markup.
 type sessionTailLane struct {
@@ -55,7 +62,7 @@ type sessionTailResponse struct {
 	// screen that is NOT in this list is deliberately left standing: whether
 	// it still belongs depends on the page's filters and window, which only
 	// the server knows, so removal is left to the next load or filter change.
-	// The list is unordered — the tail walks a map of active pins, and the
+	// The list is unordered — the tail starts from a map of active pins, and the
 	// client positions an inserted lane itself, so no sort is needed here.
 	Lanes []sessionTailLane `json:"lanes"`
 
@@ -78,9 +85,10 @@ type sessionTailResponse struct {
 }
 
 // SessionsTailHandler serves GET /admin/ui/sessions/tail: a fresh render of
-// every currently *active* lane (session with a live affinity pin — not
-// merely one inside the "live only" filter's grace window; see
-// sessionsView.LiveOnly), plus the nav bar's active count.
+// every currently *active* lane, plus the nav bar's active count. Active means
+// a live affinity pin or a request within tailActivityWindow, not merely being
+// inside the "live only" filter's grace window (see sessionsView.LiveOnly).
+// The nav count stays pins only.
 //
 // Polled by laneLive.js, not htmx, for the same reasons live.js exists
 // instead of `hx-trigger="every 5s"` on the request list: it must not poll a
@@ -142,8 +150,24 @@ func (h *Handler) SessionsTailHandler(w http.ResponseWriter, r *http.Request) {
 		h.writeJSON(w, r, sessionTailResponse{Error: "query failed: " + err.Error()})
 		return
 	}
-	resp := sessionTailResponse{ActiveCount: int64(len(activePins)), ShellGen: h.shellGen.Load()}
+	recent, err := h.reader.RecentSessionKeys(ctx, now.Add(-tailActivityWindow))
+	if err != nil {
+		h.logger.LogError(ctx, "error", err, map[string]interface{}{"phase": "admin_ui_sessions_tail_recent"})
+		h.writeJSON(w, r, sessionTailResponse{Error: "query failed: " + err.Error()})
+		return
+	}
+	keys := make([]string, 0, len(activePins)+len(recent))
 	for key := range activePins {
+		keys = append(keys, key)
+	}
+	for _, key := range recent {
+		if _, pinned := activePins[key]; !pinned {
+			keys = append(keys, key)
+		}
+	}
+
+	resp := sessionTailResponse{ActiveCount: int64(len(activePins)), ShellGen: h.shellGen.Load()}
+	for _, key := range keys {
 		s, ok, err := h.reader.SessionSummaryFor(ctx, key, sinceTime)
 		if err != nil {
 			h.logger.LogError(ctx, "warn", err,

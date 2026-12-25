@@ -1692,7 +1692,10 @@ tr.more-row > td { padding: 12px 1rem; text-align: center; }
 .cfg-tree { font-family: var(--mono); font-size: 14px; line-height: 1.55;
   max-height: 75vh; overflow: auto; padding: 0 8px 0 2ch; }
 .cfg-line { white-space: pre; border-radius: var(--radius-sm); padding: 0 4px; }
-.cfg-line:hover, .cfg-line.cfg-current { background: var(--accent-dim); }
+/* The row tint used by the other pages' tables. A block's first line is only as
+ * wide as its text, so there the whole summary row is tinted. */
+.cfg-line:hover, .cfg-line.cfg-current,
+.cfg-block > summary:hover, .cfg-block > summary:has(.cfg-current) { background: var(--panel-3); }
 .cfg-key { color: var(--accent); cursor: copy; }
 .cfg-unknown .cfg-key { color: var(--text); cursor: default; }
 .cfg-colon, .cfg-dash { color: var(--text-faint); }
@@ -1711,7 +1714,7 @@ tr.more-row > td { padding: 12px 1rem; text-align: center; }
 .cfg-block > summary { list-style: none; cursor: pointer; }
 .cfg-block > summary::-webkit-details-marker { display: none; }
 .cfg-block > summary .cfg-line { display: inline-block; }
-.cfg-block > summary { position: relative; }
+.cfg-block > summary { position: relative; border-radius: var(--radius-sm); }
 .cfg-block > summary::before { content: "▾"; color: var(--text-faint);
   position: absolute; left: -1.6ch; bottom: 0; }
 .cfg-block:not([open]) > summary::before { content: "▸"; }
@@ -1759,6 +1762,11 @@ tr.more-row > td { padding: 12px 1rem; text-align: center; }
 .cflow-set { color: var(--warn); font-family: var(--mono); }
 .cflow-stop td:last-child { color: var(--err); }
 .cflow-shadowed { opacity: 0.45; text-decoration: line-through; }
+/* Row hover tint, as on .models-table. Must stay after the td colour rules
+ * above; the stop rule's error colour is re-asserted. */
+.cflow-names tr:not(.cflow-th):hover td, .cflow-rules tr:hover td,
+.cflow li li:hover { background: var(--panel-3); color: var(--text); }
+.cflow-rules tr.cflow-stop:hover td:last-child { color: var(--err); }
 .cflow-warn { color: var(--warn); font-size: 14px; margin: 0 0 10px; }
 .cfg-line.cfg-flash { animation: cfgflash 1.2s ease-out; }
 @keyframes cfgflash { from { background: var(--primary); } to { background: transparent; } }
@@ -1839,6 +1847,8 @@ tr.more-row > td { padding: 12px 1rem; text-align: center; }
 .models-meters.total { margin: 1rem 1.6rem 0; }
 /* A long hint must not squeeze the card's name onto two lines. */
 .models-card .flow-head h2 { white-space: nowrap; }
+/* Sits right after the name; the auto margin keeps the details at the right. */
+.models-status { display: flex; flex-wrap: wrap; gap: 0 12px; margin-right: auto; }
 .models-newer { margin: 1rem 1.6rem 0; font-size: 13px; color: var(--warn); }
 .models-newer + .models-newer { margin-top: 4px; }
 .models-meters .near, .models-unpriced { color: var(--warn); }

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -119,6 +120,10 @@ func TestModelsPageAlwaysShowsAStatus(t *testing.T) {
 	body := serve(t, h, "GET", "/admin/ui/models", false).Body.String()
 	if card := cardFor(t, body, "claude"); !strings.Contains(card, ok) {
 		t.Errorf("a provider with nothing wrong does not say ok:\n%s", card)
+	}
+	// The status sits right after the name, the API type with the details.
+	if !regexp.MustCompile(`<h2>claude</h2>\s*<span class="hint models-status"><span class="models-ok"[^>]*>ok</span></span>\s*<span class="hint">anthropic · `).MatchString(body) {
+		t.Error("the claude card is not laid out as name, status, then type and details")
 	}
 	over := cardFor(t, body, "openrouter")
 	for _, want := range []string{"budget reached until", "spent it all", `data-expires="` + until.Format(time.RFC3339) + `"`} {

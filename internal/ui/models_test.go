@@ -237,7 +237,7 @@ func (c coolingStub) Active() []pipeline.Cooling { return c.active }
 func cardFor(t *testing.T, body, provider string) string {
 	t.Helper()
 	head := `<div class="config-card models-card">`
-	start := strings.Index(body, `<h2>`+provider+` `)
+	start := strings.Index(body, `<h2>`+provider+`</h2>`)
 	if start < 0 {
 		t.Fatalf("no card for %q in:\n%s", provider, body)
 	}

@@ -58,8 +58,9 @@ the field unset): unknown, never zero. */}}
   {{range .Providers}}
   <div class="config-card models-card">
     <div class="flow-head">
-      <h2>{{.Name}} <span class="models-type">{{.Type}}</span></h2>
-      <span class="hint">{{if .CoolingUntil}}<span class="models-cooling" data-expires="{{.CoolingUntil}}" title="provider is backing off after an upstream 429; requests route around it until this time">cooling until {{.CoolingLabel}}</span> · {{end}}{{range .Caps}}<span class="models-cooling" data-expires="{{.Until}}" title="{{.Detail}}; requests it covers route around this provider until then">{{.What}} reached until {{.Label}}</span> · {{end}}{{if .StatusOK}}<span class="models-ok" title="no cooldown, budget cap or request limit is keeping requests away from this provider (as of page load; not a health check)">ok</span> · {{end}}{{.Endpoint}} · {{.Billing}} · timeout {{.Timeout}}</span>
+      <h2>{{.Name}}</h2>
+      <span class="hint models-status">{{if .CoolingUntil}}<span class="models-cooling" data-expires="{{.CoolingUntil}}" title="provider is backing off after an upstream 429; requests route around it until this time">cooling until {{.CoolingLabel}}</span>{{end}}{{range .Caps}}<span class="models-cooling" data-expires="{{.Until}}" title="{{.Detail}}; requests it covers route around this provider until then">{{.What}} reached until {{.Label}}</span>{{end}}{{if .StatusOK}}<span class="models-ok" title="no cooldown, budget cap or request limit is keeping requests away from this provider (as of page load; not a health check)">ok</span>{{end}}</span>
+      <span class="hint">{{.Type}} · {{.Endpoint}} · {{.Billing}} · timeout {{.Timeout}}</span>
     </div>
     {{if .Meters}}<p class="models-meters">used: {{range $i, $m := .Meters}}{{if $i}} · {{end}}<span{{if $m.Near}} class="near"{{end}} title="{{$m.Title}}">{{$m.Text}}</span>{{end}}</p>{{end}}
     {{if .Models}}

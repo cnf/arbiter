@@ -96,6 +96,7 @@ func (p *Pipeline) ExecuteOneShot(ctx context.Context, e *types.Endpoint, payloa
 	}
 
 	resp, raw, served, err := p.tryOneShot(ctx, e, route, req)
+	upstreamMs := sinceSentMs(served.SentAt)
 	if err != nil {
 		p.logger.LogError(ctx, "error", err, map[string]interface{}{"provider": route.Provider})
 		failed(route.Model, route, err)
@@ -127,6 +128,7 @@ func (p *Pipeline) ExecuteOneShot(ctx context.Context, e *types.Endpoint, payloa
 		Usage:            usage,
 		ArrivalTs:        start,
 		LatencyMs:        time.Since(start).Milliseconds(),
+		UpstreamMs:       upstreamMs,
 		StatusCode:       http.StatusOK,
 		Headers:          headers,
 		ReplyHeaders:     upstream.ReplyHeadersFrom(ctx).Get(),
@@ -143,7 +145,7 @@ func (p *Pipeline) resolveOneShotRoute(ctx context.Context, e *types.Endpoint, m
 		p.logger.LogRouting(ctx, route, sig, 0)
 		return route, nil
 	}
-	if route, ok := p.aliasRoute(model); ok {
+	if route, ok := p.aliasRoute(model, false); ok {
 		if why := types.WrongModeTarget(route.Config, route.Model, sig.RequestKind); why != "" {
 			return types.Route{}, arbitererrors.NewUnknownModelError(fmt.Sprintf("model %q: alias resolves to %s, which cannot serve %s", model, why, e.Route))
 		}
@@ -287,6 +289,7 @@ candidates:
 			resp, raw, err := p.embeddings.Relay(ctx, e, cand, req)
 			if err == nil {
 				p.logger.LogUpstream(ctx, cand.Provider, http.StatusOK, time.Since(sent), types.Usage{InputTokens: resp.InputTokens()})
+				cand.SentAt = sent
 				return resp, raw, cand, nil
 			}
 			lastErr = err

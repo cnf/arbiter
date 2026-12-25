@@ -71,7 +71,7 @@ func TestLatencyMediansCountFailures(t *testing.T) {
 	}
 	insertRow(t, db, Event{Ts: now, Provider: "or", Model: "jev-latest", Kind: "classifier", LatencyMs: 250})
 	insertRow(t, db, Event{Ts: now, Provider: "or", Model: "jev-latest", Kind: "classifier", LatencyMs: 30, StatusCode: 503})
-	insertRow(t, db, Event{Ts: now, Provider: "oc", Model: "jev-1.16", LatencyMs: 10, StatusCode: 500}) // client, other table
+	insertRow(t, db, Event{Ts: now, Provider: "oc", Model: "jev-1.16", LatencyMs: 10, StatusCode: 500, Stream: true}) // client, other table
 
 	got, err := r.ClassifierLatencyMedians(context.Background(), WindowFrom(24*time.Hour))
 	if err != nil {
@@ -94,5 +94,41 @@ func TestLatencyMediansCountFailures(t *testing.T) {
 	}
 	if len(client) != 1 || client[0].Model != "jev-1.16" || client[0].Failures != 1 || client[0].Samples != 0 {
 		t.Errorf("client medians = %+v, want only jev-1.16 with 1 failure", client)
+	}
+}
+
+// Non-streamed client requests are measured on their time at the provider
+// (#146), not on latency_ms, and apart from streamed ones: samples and
+// failures of one kind never reach the other's medians.
+func TestNonStreamedMedians(t *testing.T) {
+	r, db := newTestReader(t)
+	now := time.Now().UTC()
+	add := func(ev Event) {
+		ev.Ts, ev.Provider, ev.Model = now, "or", "free"
+		insertRow(t, db, ev)
+	}
+	for _, ms := range []int64{100, 300, 200} {
+		add(Event{UpstreamMs: ms, LatencyMs: 9000})
+	}
+	add(Event{LatencyMs: 50})                                   // from before the column: not a sample
+	add(Event{LatencyMs: 10, StatusCode: 503})                  // its own failure
+	add(Event{Kind: "classifier", UpstreamMs: 1, LatencyMs: 1}) // not a client request
+	add(Event{TTFTMs: 40, LatencyMs: 800, Stream: true})        // streamed
+	add(Event{LatencyMs: 10, StatusCode: 500, Stream: true})    // streamed failure
+	add(Event{LatencyMs: 10, StatusCode: 500, Stream: true})
+
+	got, err := r.NonStreamedMedians(context.Background(), WindowFrom(24*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].MedianMs != 200 || got[0].Samples != 3 || got[0].Failures != 1 {
+		t.Errorf("non-streamed = %+v, want 200 ms over 3, 1 failure", got)
+	}
+	streamed, err := r.TTFTMedians(context.Background(), WindowFrom(24*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(streamed) != 1 || streamed[0].MedianMs != 40 || streamed[0].Samples != 1 || streamed[0].Failures != 2 {
+		t.Errorf("streamed = %+v, want 40 ms over 1, 2 failures", streamed)
 	}
 }

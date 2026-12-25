@@ -43,20 +43,25 @@ func startLatencyRefresh(ctx context.Context, reader *store.Reader, measured *ro
 	}()
 }
 
+// refreshLatency re-reads each ranking's medians. They are independent: one
+// that fails to read keeps its previous data and does not hold up the others.
 func refreshLatency(ctx context.Context, reader *store.Reader, measured *router.MeasuredLatency) {
-	rows, err := reader.TTFTMedians(ctx, store.WindowFrom(router.LatencyWindow))
-	if err != nil {
-		slog.Warn("reading measured latency failed; select: fastest keeps its previous data", "error", err)
-		return
+	for _, t := range []struct {
+		what string
+		read func(context.Context, store.Window) ([]store.LatencyMedian, error)
+		set  func(map[[2]string]router.LatencySample)
+	}{
+		{"streamed client requests", reader.TTFTMedians, measured.Set},
+		{"non-streamed client requests", reader.NonStreamedMedians, measured.SetNonStreamed},
+		{"classifier calls", reader.ClassifierLatencyMedians, measured.SetClassifier},
+	} {
+		rows, err := t.read(ctx, store.WindowFrom(router.LatencyWindow))
+		if err != nil {
+			slog.Warn("reading measured latency failed; select: fastest keeps its previous data", "for", t.what, "error", err)
+			continue
+		}
+		t.set(latencySamples(rows))
 	}
-	measured.Set(latencySamples(rows))
-
-	rows, err = reader.ClassifierLatencyMedians(ctx, store.WindowFrom(router.LatencyWindow))
-	if err != nil {
-		slog.Warn("reading measured classifier latency failed; select: fastest keeps its previous data for classifiers", "error", err)
-		return
-	}
-	measured.SetClassifier(latencySamples(rows))
 }
 
 func latencySamples(rows []store.LatencyMedian) map[[2]string]router.LatencySample {

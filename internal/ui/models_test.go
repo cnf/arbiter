@@ -397,6 +397,42 @@ func TestModelsFastestRanksOncePerCaller(t *testing.T) {
 	}
 }
 
+// A group shows a ranking per kind of client request its members have seen
+// (#146). Reported live as a title group stuck at "measuring 0/5" although it
+// was getting calls: none of them were streamed.
+func TestModelsFastestNonStreamedRanking(t *testing.T) {
+	some := router.LatencySample{MedianMs: 700, Samples: 9}
+	for name, c := range map[string]struct {
+		m    router.FastestMember
+		want []string
+	}{
+		"none yet":      {router.FastestMember{}, []string{"client"}},
+		"streamed only": {router.FastestMember{Client: some}, []string{"client"}},
+		"never streams": {router.FastestMember{NonStreamed: some}, []string{"client, not streamed"}},
+		"both":          {router.FastestMember{Client: some, NonStreamed: some}, []string{"client", "client, not streamed"}},
+		"only failures": {router.FastestMember{NonStreamed: router.LatencySample{Failures: 1}}, []string{"client, not streamed"}},
+	} {
+		c.m.Provider, c.m.Model = "claude", "claude-sonnet-5"
+		v := fastestViews([]router.FastestGroup{{Name: "g", Members: []router.FastestMember{c.m}}}, modelsTestConfig())
+		var got []string
+		for _, rk := range v[0].Rankings {
+			got = append(got, rk.For)
+		}
+		if strings.Join(got, "|") != strings.Join(c.want, "|") {
+			t.Errorf("%s: rankings = %q, want %q", name, got, c.want)
+		}
+	}
+	h := newTestHandler()
+	h.SetConfig(modelsTestConfig())
+	h.SetFastest(func(*config.Config) []router.FastestGroup {
+		return []router.FastestGroup{{Name: "g", Members: []router.FastestMember{{Provider: "claude", Model: "claude-sonnet-5", NonStreamed: some}}}}
+	})
+	body := serve(t, h, "GET", "/admin/ui/models", false).Body.String()
+	if !strings.Contains(body, "700ms · 9") || !strings.Contains(body, "a non-streamed client request to this group gets this member now") {
+		t.Error("page lacks the non-streamed median or its pick")
+	}
+}
+
 // A model only a classifier uses reads "no requests" no more (#138): its row
 // carries its classifier calls as their own tag, while the client columns stay
 // client-only. Reported live as jev-latest showing no traffic with 40 calls.

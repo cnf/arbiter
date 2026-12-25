@@ -278,7 +278,7 @@ A `group` alias's `select:` decides which member becomes the primary:
 | `random` (default) | a random member |
 | `cheapest_input` | lowest `input_cost_per_mtok` |
 | `cheapest_output` | lowest `output_cost_per_mtok` |
-| `fastest` | lowest measured median time to first token (see below) |
+| `fastest` | lowest measured median latency (see below) |
 | `ordered` | always the first-listed member |
 
 A complete, loadable config (three members, `model_catalog` with cost and
@@ -297,13 +297,20 @@ being tried first on every request, until its failures age out. It needs no cata
 unset) nothing is measured and the first-listed member wins. A conversation
 pinned to a member stays on it regardless.
 
+Client requests that are not streamed have no time to first token, so they
+have a ranking of their own: the median time from sending the request to the
+provider until its whole reply. The two are never mixed, so a group can pick
+one member for streamed requests and another for the rest. Total time also
+grows with the length of the answer, so this ranking says most about a group
+that serves one kind of request, such as titles.
+
 A classifier's own call through a `fastest` group ranks on classifier calls
 instead: they are not streamed, so the median is their total latency
 (successful calls only), with the same window, sample minimum and refresh.
 
-The Models page lists every `fastest` group with each member's two medians
-and sample counts, and marks the member a client and a classifier would get
-now.
+The Models page lists every `fastest` group with a ranking for each kind of
+call it gets, each member's median and sample count, and marks the member
+that kind of call would get now.
 
 The cost strategies read the `model_catalog` block — static figures, keyed by
 provider+model, in USD per million tokens. Members

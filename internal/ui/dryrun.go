@@ -138,6 +138,9 @@ func buildDryRunRequest(f dryRunForm) *types.NormalizedRequest {
 		SystemPrompt: f.System,
 		Messages:     []types.Message{{Role: "user", Content: content}},
 		OutputEffort: f.Effort,
+		// A `fastest` group ranks streamed requests apart (#146); most chat
+		// clients stream, so the trace shows that pick.
+		Stream: true,
 	}
 	if f.Tools {
 		req.Tools = []types.Tool{{Name: "dry_run_tool", Description: "a tool, so the request offers tools"}}

@@ -512,7 +512,7 @@ func (pr *PolicyRouter) routeViaAlias(rule PolicyRule, req *types.NormalizedRequ
 		return types.Route{}, fmt.Errorf("target %q names an alias, but no aliases are configured", rule.Target)
 	}
 
-	provider, model, ok, err := pr.resolver.Resolve(rule.Target)
+	provider, model, ok, err := pr.resolver.Resolve(rule.Target, req.Stream)
 	if err != nil {
 		return types.Route{}, err
 	}

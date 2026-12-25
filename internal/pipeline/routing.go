@@ -65,7 +65,7 @@ func (p *Pipeline) resolveRoute(ctx context.Context, req *types.NormalizedReques
 	// A client-named pinned/group alias selects a target directly, the same
 	// way a rule target would. Force aliases resolve to nothing by design —
 	// they only shape axes — so they fall through to classify+rules below.
-	if route, ok := p.aliasRoute(req.Model); ok {
+	if route, ok := p.aliasRoute(req.Model, req.Stream); ok {
 		// An alias landing on a model that only embeds cannot serve chat
 		// (#127); it is meant for /v1/embeddings.
 		if why := types.WrongModeTarget(route.Config, route.Model, ""); why != "" {
@@ -257,15 +257,16 @@ func (p *Pipeline) literalModelRoute(model string) (types.Route, bool) {
 // aliasRoute resolves a client-named pinned/group alias into a concrete
 // route. Force aliases and non-alias names yield ok=false so the caller
 // proceeds to classification and rule matching. So do internal aliases, which
-// the caller then refuses as unknown.
-func (p *Pipeline) aliasRoute(name string) (types.Route, bool) {
+// the caller then refuses as unknown. stream says how the request was sent,
+// which decides what a `fastest` group ranks on (#146).
+func (p *Pipeline) aliasRoute(name string, stream bool) (types.Route, bool) {
 	if p.aliasResolver == nil || !p.aliasResolver.HasPublic(name) {
 		return types.Route{}, false
 	}
 	if _, isForce := p.aliasResolver.Force(name); isForce {
 		return types.Route{}, false
 	}
-	provider, model, ok, err := p.aliasResolver.Resolve(name)
+	provider, model, ok, err := p.aliasResolver.Resolve(name, stream)
 	if err != nil || !ok {
 		// A malformed alias is a config error surfaced at load time; treat a
 		// runtime resolution failure as "not an alias" rather than failing the

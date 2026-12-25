@@ -92,6 +92,10 @@ aliases:
     type: "pinned"
     provider: "claude"
     model: "claude-3-haiku-20250307"
+  haiku:                               # latest: first of the provider's models that fits
+    type: "latest"
+    provider: "claude"
+    match: "claude-3-haiku-*"
   free-search:                         # group: ordered candidates + fallback chain
     type: "group"
     select: "random"                   # random | cheapest_input | cheapest_output | fastest

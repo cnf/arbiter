@@ -1,4 +1,4 @@
-# Virtual model aliases: the three shapes a client's `model` field can name.
+# Virtual model aliases: the shapes a client's `model` field can name.
 #
 #   - force:   overrides only the axes it lists, then rules decide. An empty
 #              `force: {}` is the "full auto" alias (classify + rules, no
@@ -8,6 +8,9 @@
 #              last stop in a chain by itself.
 #   - pinned:  names one concrete provider/model. A routing rule's `target:`
 #              naming a pinned alias routes straight to it.
+#   - latest:  a pinned alias that follows the first of the provider's
+#              `models` fitting `match:` (* is any characters). List the
+#              newest model first; adding one there moves the alias.
 #   - group:   an ordered candidate set; the selected member becomes the
 #              primary and the rest are its fallback chain (see
 #              docs/examples/router-group-select.yaml for how `select:`
@@ -59,6 +62,11 @@ aliases:
     type: "pinned"
     provider: "claude"
     model: "claude-3-haiku-20250307"
+
+  opus:                               # latest: first claude model that fits, in list order
+    type: "latest"
+    provider: "claude"
+    match: "claude-3-opus-*"
 
   cheap-free:                         # pinned to a variant: base model + `:free` suffix
     type: "pinned"

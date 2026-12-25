@@ -326,11 +326,14 @@ classifiers:
           - "action"
 
 # Virtual model aliases. A client names one in the request's `model` field.
-# Three shapes:
+# The shapes:
 #   - force:      overrides only the axes it lists, then rules decide; an
 #                 empty `force: {}` is the "full auto" alias (classify +
 #                 rules, no axis locked in).
 #   - pinned:     names one concrete provider/model.
+#   - latest:     pinned to the first of a provider's `models` that fits
+#                 `match:` (* is any characters), so list the newest first:
+#                   opus: { type: "latest", provider: "claude", match: "claude-opus-*" }
 #   - group:      an ordered candidate set; the selected member is the
 #                 primary and the rest are its fallback chain.
 # A FORCE alias may also declare `request_kind:` — what a request naming this

@@ -2,11 +2,53 @@ package config
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	arbitererrors "github.com/cnf/arbiter/pkg/errors"
 	"github.com/cnf/arbiter/pkg/types"
 )
+
+// aliasLatest is the alias type that follows the first of a provider's models
+// matching a pattern. It exists only in the file: see resolveLatestAliases.
+const aliasLatest = "latest"
+
+// resolveLatestAliases turns every `type: latest` alias into a pinned alias on
+// the first entry of its provider's models: that fits match:, so everything
+// after load handles it as the pinned alias it is. Match stays set.
+//
+// List order decides, not a version or release date: names have no common
+// version format, and the catalog may not know a model on the day it is added.
+// Only models: is searched. An embedding model must not change under stored
+// vectors, so the one-shot lists stay pinned by name.
+func (c *Config) resolveLatestAliases() error {
+	for _, name := range sortedMapKeys(c.Aliases) {
+		a := c.Aliases[name]
+		if a.Type != aliasLatest {
+			if a.Match != "" {
+				return arbitererrors.NewConfigError(fmt.Sprintf("alias %q: match needs type \"latest\"", name), nil)
+			}
+			continue
+		}
+		if a.Match == "" {
+			return arbitererrors.NewConfigError(fmt.Sprintf("alias %q: type \"latest\" needs match, the model names to follow (for example \"claude-opus-*\")", name), nil)
+		}
+		if a.Model != "" {
+			return arbitererrors.NewConfigError(fmt.Sprintf("alias %q: type \"latest\" picks its model through match and must not also set model", name), nil)
+		}
+		pc, ok := c.Providers[a.Provider]
+		if !ok {
+			return arbitererrors.NewConfigError(fmt.Sprintf("alias %q: type \"latest\" needs a configured provider, got %q", name, a.Provider), nil)
+		}
+		i := slices.IndexFunc(pc.Models, func(m string) bool { return types.MatchStar(a.Match, m) })
+		if i < 0 {
+			return arbitererrors.NewConfigError(fmt.Sprintf("alias %q: match %q fits none of provider %q's models", name, a.Match, a.Provider), nil)
+		}
+		a.Type, a.Model = "pinned", pc.Models[i]
+		c.Aliases[name] = a
+	}
+	return nil
+}
 
 // validateAliases checks the aliases block: names unique and disjoint from
 // provider names (an unqualified lookup must be unambiguous), pinned/group
@@ -137,7 +179,7 @@ func (c *Config) validateAliases() error {
 			}
 
 		default:
-			return arbitererrors.NewConfigError(fmt.Sprintf("alias %q: must set force, or type \"pinned\"/\"group\"", name), nil)
+			return arbitererrors.NewConfigError(fmt.Sprintf("alias %q: must set force, or type \"pinned\"/\"latest\"/\"group\"", name), nil)
 		}
 	}
 

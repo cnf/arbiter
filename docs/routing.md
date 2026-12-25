@@ -22,7 +22,8 @@ precedence order:
    [Model variant suffixes](#model-variant-suffixes)).
 2. **A session-affinity pin**, if the conversation is already pinned and the
    client is still requesting the same `model` value.
-3. **A pinned or group alias.** A client naming a `pinned` alias routes to it
+3. **A pinned, latest or group alias.** A client naming a `pinned` or
+   [`latest`](#following-the-newest-model-type-latest) alias routes to it
    directly; naming a `group` alias selects a member (its unselected members
    become that route's fallback chain, tried before the global
    `routing.fallback_providers`).
@@ -34,8 +35,8 @@ precedence order:
    policy router errors when nothing matches, so chain a `simple` router after
    it (or write a catch-all rule) to degrade instead of failing.
 
-A complete, loadable config showing all three alias shapes (`force`,
-`pinned`, `group`) side by side is in
+A complete, loadable config showing the alias shapes (`force`,
+`pinned`, `latest`, `group`) side by side is in
 **[docs/examples/router-alias-shapes.yaml](examples/router-alias-shapes.yaml)**.
 
 Any alias — pinned, group or force — may also declare `request_kind:` (see
@@ -161,6 +162,39 @@ Aliases are client-facing and appear in `/models` alongside provider models
 [`internal`](#internal-aliases-internal-true). Any rule `target` may name an alias, and a
 group member may itself be another alias; resolution is depth-limited and a
 cycle is rejected at config load.
+
+### Following the newest model (`type: "latest"`)
+
+A `latest` alias points at the first of a provider's `models` that fits a
+pattern, so rules, classifiers and clients can name the alias and never need
+editing when a new model comes out:
+
+```yaml
+providers:
+  claude:
+    type: "anthropic"
+    endpoint: "https://api.anthropic.com"
+    models: ["claude-opus-5-6", "claude-opus-5-5", "claude-sonnet-5-6"]
+aliases:
+  opus:
+    type: "latest"
+    provider: "claude"
+    match: "claude-opus-*"       # * stands for any characters
+```
+
+Here `opus` is `claude-opus-5-6`. To move to a new model, add it to `models`
+above the old one; the alias follows when the config reloads.
+
+**List order decides**, so keep the newest first. Arbiter does not compare
+version numbers or release dates: a new model added *below* the old one leaves
+the alias where it was. The admin UI's config page shows which model each
+`latest` alias uses now.
+
+The model is picked when the config loads, and from then on the alias is a
+pinned alias: it works wherever one does. A pattern that fits no model is
+rejected at load. Only `models` is searched, not `embeddings`, `rerank` or
+`decisions`. A conversation already pinned to the old model stays on it until
+its [session pin](clients.md#session-affinity) ends.
 
 ### Internal aliases (`internal: true`)
 

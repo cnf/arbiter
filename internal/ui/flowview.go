@@ -162,6 +162,10 @@ func modelNames(cfg *config.Config) []flowName {
 			if a.ContextWindow > 0 {
 				fn.Effect += fmt.Sprintf(" (needs ≥%d tokens context, %s)", a.ContextWindow, orDefault(a.ContextWindowMode, "strict"))
 			}
+		case a.Type == "pinned" && a.Match != "":
+			// Written as type: latest; load resolved it to a pinned alias.
+			fn.Kind = "latest"
+			fn.Effect = "first model matching " + a.Match + ", now " + target(a.Provider, a.Model)
 		case a.Type == "pinned":
 			fn.Kind = "pinned"
 			fn.Effect = "always " + target(a.Provider, a.Model)

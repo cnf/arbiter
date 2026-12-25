@@ -47,14 +47,14 @@
         },
         {
           "name": "type",
-          "doc": "pinned (always one provider/model) or group (pick one of members). Use type or force, not both.",
+          "doc": "pinned (always one provider/model), latest (the first of a provider's models that fits match) or group (pick one of members). Use type or force, not both.",
           "value": {
             "kind": "string"
           }
         },
         {
           "name": "provider",
-          "doc": "pinned: the provider (or another alias) to send to.",
+          "doc": "pinned: the provider (or another alias) to send to. latest: the provider whose models are searched.",
           "value": {
             "kind": "string"
           }
@@ -62,6 +62,13 @@
         {
           "name": "model",
           "doc": "pinned: the model on provider.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
+          "name": "match",
+          "doc": "latest: the model names to follow, where * stands for any characters, for example claude-opus-*. The first entry of the provider's models that fits is used, so list the newest first.",
           "value": {
             "kind": "string"
           }

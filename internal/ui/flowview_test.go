@@ -34,6 +34,7 @@ providers:
     models: ["llama"]
 aliases:
   cheap: { type: pinned, provider: claude, model: haiku }
+  newest: { type: latest, provider: claude, match: "op*" }
   coding: { force: { domain: ["code"] }, request_kind: subagent }
   big: { force: {}, context_window: 100000, context_window_mode: fit }
 model_catalog:
@@ -85,6 +86,9 @@ func TestBuildFlow(t *testing.T) {
 	}
 	if n := names["cheap"]; n.Kind != "pinned" || n.Effect != "always claude / haiku" {
 		t.Errorf("pinned alias: %+v", n)
+	}
+	if n := names["newest"]; n.Kind != "latest" || n.Effect != "first model matching op*, now claude / opus" {
+		t.Errorf("latest alias: %+v", n)
 	}
 	if n := names["coding"]; n.Kind != "force" || !strings.Contains(n.Effect, "domain=code") || n.Kinds != "subagent" {
 		t.Errorf("force alias: %+v", n)

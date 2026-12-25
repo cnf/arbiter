@@ -44,6 +44,10 @@
           "description": "Keeps the alias out of /models and refuses requests that name it, as if it did not exist. Rules, classifiers and other aliases can still use it. Pinned and group aliases only.",
           "type": "boolean"
         },
+        "match": {
+          "description": "latest: the model names to follow, where * stands for any characters, for example claude-opus-*. The first entry of the provider's models that fits is used, so list the newest first.",
+          "type": "string"
+        },
         "members": {
           "description": "group: the candidates to choose from.",
           "items": {
@@ -60,7 +64,7 @@
           "type": "boolean"
         },
         "provider": {
-          "description": "pinned: the provider (or another alias) to send to.",
+          "description": "pinned: the provider (or another alias) to send to. latest: the provider whose models are searched.",
           "type": "string"
         },
         "request_kind": {
@@ -72,7 +76,7 @@
           "type": "string"
         },
         "type": {
-          "description": "pinned (always one provider/model) or group (pick one of members). Use type or force, not both.",
+          "description": "pinned (always one provider/model), latest (the first of a provider's models that fits match) or group (pick one of members). Use type or force, not both.",
           "type": "string"
         }
       },

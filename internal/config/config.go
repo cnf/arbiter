@@ -667,13 +667,25 @@ type AliasConfig struct {
 	// says nothing about the request's kind.
 	RequestKind string `yaml:"request_kind,omitempty"`
 
-	// pinned (always one provider/model) or group (pick one of members).
-	// Use type or force, not both.
+	// pinned (always one provider/model), latest (the first of a provider's
+	// models that fits match) or group (pick one of members). Use type or
+	// force, not both.
+	//
+	// Load rewrites latest to pinned (see resolveLatestAliases), so nothing
+	// after it sees the value "latest".
 	Type string `yaml:"type,omitempty"`
-	// pinned: the provider (or another alias) to send to.
+	// pinned: the provider (or another alias) to send to. latest: the
+	// provider whose models are searched.
 	Provider string `yaml:"provider,omitempty"`
 	// pinned: the model on provider.
 	Model string `yaml:"model,omitempty"`
+	// latest: the model names to follow, where * stands for any characters,
+	// for example claude-opus-*. The first entry of the provider's models
+	// that fits is used, so list the newest first.
+	//
+	// Still set after load, which is how the UI tells a followed model from
+	// one pinned by name.
+	Match string `yaml:"match,omitempty"`
 
 	// group: the candidates to choose from.
 	Members []AliasMemberConfig `yaml:"members,omitempty"`
@@ -1181,6 +1193,10 @@ func Load(path string) (*Config, error) {
 	}
 
 	cfg.stripRemovedCostClass()
+
+	if err := cfg.resolveLatestAliases(); err != nil {
+		return nil, err
+	}
 
 	if err := cfg.Validate(); err != nil {
 		var ce *arbitererrors.ConfigError

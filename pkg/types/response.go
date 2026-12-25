@@ -169,16 +169,16 @@ func (l RequestLimit) Matches(model string) bool {
 		return true
 	}
 	for _, pattern := range l.Models {
-		if matchStar(pattern, model) {
+		if MatchStar(pattern, model) {
 			return true
 		}
 	}
 	return false
 }
 
-// matchStar matches s against a pattern where * is any run of characters,
+// MatchStar matches s against a pattern where * is any run of characters,
 // slashes included (path.Match stops at them, and model names have them).
-func matchStar(pattern, s string) bool {
+func MatchStar(pattern, s string) bool {
 	parts := strings.Split(pattern, "*")
 	if len(parts) == 1 {
 		return pattern == s

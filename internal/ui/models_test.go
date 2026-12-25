@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -512,5 +513,32 @@ func TestModelsPageNewerModelNotice(t *testing.T) {
 	h.SetConfig(cfg("claude-opus-5-6", "claude-opus-5-5"))
 	if body := serve(t, h, "GET", "/admin/ui/models", false).Body.String(); strings.Contains(body, "models-newer") {
 		t.Error("an alias on the newest model has a notice")
+	}
+}
+
+// A newer model the provider does not list gets "add", not "move". Loaded from
+// files, since only config.Load keeps catalog rows for undeclared models.
+func TestModelsPageNewerModelNotListed(t *testing.T) {
+	catalog := t.TempDir() + "/catalog.yaml"
+	if err := os.WriteFile(catalog, []byte(`model_catalog:
+  - { provider: claude, model: claude-opus-5-5, release_date: 2026-09-22 }
+  - { provider: claude, model: claude-opus-5-6, release_date: 2026-12-21 }
+`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h, _ := newSeededHandler(t)
+	h.SetConfig(loadFlowConfig(t, `
+version: "1.0"
+providers:
+  claude: { type: anthropic, endpoint: "https://example.com", models: ["claude-opus-5-5"] }
+aliases:
+  opus: { type: latest, provider: claude, match: "claude-opus-*" }
+routers:
+  - { name: main, type: simple, config: { default_provider: claude } }
+model_catalog_file: "`+catalog+`"
+`))
+	body := serve(t, h, "GET", "/admin/ui/models", false).Body.String()
+	if want := "<b>claude-opus-5-6</b> (2026-12-21) is newer: add it above claude-opus-5-5"; !strings.Contains(body, want) {
+		t.Errorf("notice lacks %q", want)
 	}
 }

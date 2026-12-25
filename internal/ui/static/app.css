@@ -1877,6 +1877,8 @@ footer.appfoot .viewconfig:hover { color: var(--text-dim); text-decoration: unde
 .models-cooling { color: var(--warn); font-weight: 600; }
 .models-meters { margin: 0 0 10px; font-size: 13px; color: var(--text-dim); }
 .models-meters.total { margin: 1rem 1.6rem 0; }
+/* A long hint must not squeeze the card's name onto two lines. */
+.models-card .flow-head h2 { white-space: nowrap; }
 .models-newer { margin: 1rem 1.6rem 0; font-size: 13px; color: var(--warn); }
 .models-newer + .models-newer { margin-top: 4px; }
 .models-meters .near, .models-unpriced { color: var(--warn); }

@@ -815,6 +815,13 @@
           }
         },
         {
+          "name": "release_date",
+          "doc": "When the model came out, as YYYY-MM-DD. Only used to point out on the Models page that a latest alias could use a newer model; never for routing. Omitted means unknown.",
+          "value": {
+            "kind": "string"
+          }
+        },
+        {
           "name": "metadata",
           "doc": "Free-form extra data, passed through to the /models list. Arbiter itself does not use it.",
           "value": {

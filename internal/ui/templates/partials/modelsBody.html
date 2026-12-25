@@ -24,6 +24,8 @@ the field unset): unknown, never zero. */}}
   {{else}}
   {{with .StatsErr}}<p class="banner banner-err">{{.}}</p>{{end}}
   {{if not .Providers}}<p class="empty">no providers configured</p>{{end}}
+  {{range .Newer}}<p class="models-newer">alias <b>{{.Alias}}</b> uses {{.Provider}} / {{.Current}}, but <b>{{.Newer}}</b> ({{.Released}}) is newer: {{if .Declared}}move it above {{.Current}} in the provider's models to use it{{else}}it is in the catalog, not in the provider's models{{end}}</p>
+  {{end}}
   {{if .Fastest}}
   <div class="config-card models-card models-fastest">
     <div class="flow-head">

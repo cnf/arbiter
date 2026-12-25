@@ -196,6 +196,13 @@ rejected at load. Only `models` is searched, not `embeddings`, `rerank` or
 `decisions`. A conversation already pinned to the old model stays on it until
 its [session pin](clients.md#session-affinity) ends.
 
+The Models page says when the catalog knows a newer model that fits the
+pattern: one missing from `models`, or one listed below the model in use. This
+is only a notice; Arbiter never routes to a model you have not listed. It needs
+a `release_date` on both models' catalog rows, which `catalog-convert` writes
+from models.dev sources (LiteLLM's file has no release dates), and it is as
+current as the last catalog refresh and reload.
+
 A group can include it by naming the alias as the member's `provider`, with no
 `model`:
 
@@ -409,6 +416,7 @@ policy rules can route on:
 | `max_output_tokens` | Output limit |
 | `mode` | `embedding`, `rerank` or `decision`; omitted for chat. Load fails if such a row's model is not listed under the provider's `embeddings:` / `rerank:` / `decisions:` |
 | `cost_per_query` | Flat price per request, US dollars (per-query rerank: Cohere, Bedrock, Vertex). Added to the token prices; a Cohere reply's billed search units multiply it |
+| `release_date` | When the model came out, `YYYY-MM-DD`. Only used for the Models page's [newer-model notice](#following-the-newest-model-type-latest) |
 | `metadata` | Free-form; forwarded to `/v1/models` verbatim |
 
 **Absence means unknown, not false.** If a row omits `input_modalities`, or has

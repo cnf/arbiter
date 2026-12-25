@@ -482,3 +482,35 @@ func TestLatencyCellLongWindow(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+// A latest alias the catalog knows a newer model for gets a line saying what
+// to do about it; one that is up to date gets none.
+func TestModelsPageNewerModelNotice(t *testing.T) {
+	cfg := func(models ...string) *config.Config {
+		c := modelsTestConfig()
+		p := c.Providers["claude"]
+		p.Models = models
+		c.Providers["claude"] = p
+		// As config.Load leaves a type: latest alias.
+		c.Aliases["opus"] = config.AliasConfig{Type: "pinned", Provider: "claude", Model: models[0], Match: "claude-opus-*"}
+		c.ModelCatalog = []config.ModelCatalogEntry{
+			{Provider: "claude", Model: "claude-opus-5-5", ReleaseDate: "2026-09-22"},
+			{Provider: "claude", Model: "claude-opus-5-6", ReleaseDate: "2026-12-21"},
+		}
+		return c
+	}
+	h, _ := newSeededHandler(t)
+
+	h.SetConfig(cfg("claude-opus-5-5", "claude-opus-5-6"))
+	body := serve(t, h, "GET", "/admin/ui/models", false).Body.String()
+	for _, want := range []string{"alias <b>opus</b> uses claude / claude-opus-5-5", "<b>claude-opus-5-6</b> (2026-12-21)", "move it above claude-opus-5-5"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("notice lacks %q", want)
+		}
+	}
+
+	h.SetConfig(cfg("claude-opus-5-6", "claude-opus-5-5"))
+	if body := serve(t, h, "GET", "/admin/ui/models", false).Body.String(); strings.Contains(body, "models-newer") {
+		t.Error("an alias on the newest model has a notice")
+	}
+}

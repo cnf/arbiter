@@ -65,6 +65,10 @@ type modelRow struct {
 
 	// CostPerQuery is the source's per-request price, USD (rerank).
 	CostPerQuery float64
+
+	// ReleaseDate is when the model came out, as the source writes it
+	// (models.dev only; litellm has none).
+	ReleaseDate string
 }
 
 // sourceKind identifies how a file is parsed. Named rather than inferred from the
@@ -346,6 +350,8 @@ func modelsDevRow(id, provider string, m modelsDevModel) (modelRow, bool) {
 		Provider: provider,
 		Mode:     mode,
 		Metadata: modelsDevMetadata(m),
+		// Also left in the metadata, which clients see on /models.
+		ReleaseDate: m.ReleaseDate,
 	}
 	if m.Cost != nil {
 		row.InputCostPerMTok = m.Cost.Input

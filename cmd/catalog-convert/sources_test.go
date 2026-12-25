@@ -371,7 +371,7 @@ func TestUnknownSourceKindIsAnError(t *testing.T) {
 // emitted catalog intact — cost, modalities, limits and metadata together.
 func TestBuildCatalogCarriesModelsDevRowThrough(t *testing.T) {
 	raw := `{"opencode":{"id":"opencode","models":{
-	  "claude-opus-4-5":{"id":"claude-opus-4-5","reasoning":true,"tool_call":true,
+	  "claude-opus-4-5":{"id":"claude-opus-4-5","reasoning":true,"tool_call":true,"release_date":"2025-11-24",
 	    "modalities":{"input":["text","image","pdf"],"output":["text"]},
 	    "limit":{"context":200000,"input":160000,"output":64000},
 	    "cost":{"input":5,"output":25}}}}}`
@@ -402,6 +402,9 @@ func TestBuildCatalogCarriesModelsDevRowThrough(t *testing.T) {
 	}
 	if got[0].Metadata["reasoning"] != true || got[0].Metadata["tool_calling"] != true {
 		t.Errorf("Metadata = %v, want reasoning and tool_calling true", got[0].Metadata)
+	}
+	if got[0].ReleaseDate != "2025-11-24" || got[0].Metadata["release_date"] != "2025-11-24" {
+		t.Errorf("release date = %q, metadata %v, want 2025-11-24 in both", got[0].ReleaseDate, got[0].Metadata["release_date"])
 	}
 }
 

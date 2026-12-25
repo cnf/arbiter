@@ -42,6 +42,8 @@ type modelsView struct {
 	StatsErr string
 	// Fastest is every `select: fastest` group and how it ranks now (#137).
 	Fastest []fastestGroupView
+	// Newer is every latest alias the catalog knows a newer model for.
+	Newer []config.NewerModel
 }
 
 // fastestGroupView is one `select: fastest` group on the Models page.
@@ -421,6 +423,7 @@ func (h *Handler) ModelsHandler(w http.ResponseWriter, r *http.Request) {
 	if h.fastest != nil {
 		view.Fastest = fastestViews(h.fastest(cfg), cfg)
 	}
+	view.Newer = cfg.NewerModels()
 	h.render(w, r, "models", "models-body", view)
 }
 

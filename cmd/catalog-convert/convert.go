@@ -404,6 +404,7 @@ func buildCatalog(sources map[string][]modelRow, sourceOrder []string, kinds map
 				InputModalities:       row.InputModalities,
 				MaxInputTokens:        row.MaxInputTokens,
 				MaxOutputTokens:       row.MaxOutputTokens,
+				ReleaseDate:           row.ReleaseDate,
 				Metadata:              row.Metadata,
 			})
 			matched++

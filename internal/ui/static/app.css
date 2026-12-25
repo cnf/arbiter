@@ -1877,6 +1877,8 @@ footer.appfoot .viewconfig:hover { color: var(--text-dim); text-decoration: unde
 .models-cooling { color: var(--warn); font-weight: 600; }
 .models-meters { margin: 0 0 10px; font-size: 13px; color: var(--text-dim); }
 .models-meters.total { margin: 1rem 1.6rem 0; }
+.models-newer { margin: 1rem 1.6rem 0; font-size: 13px; color: var(--warn); }
+.models-newer + .models-newer { margin-top: 4px; }
 .models-meters .near, .models-unpriced { color: var(--warn); }
 .models-cooling.expired { color: var(--text-faint); font-weight: 400; }
 /* Fastest groups (#137): "pick" marks the member a client / classifier gets

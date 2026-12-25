@@ -95,6 +95,12 @@ type Config struct {
 	// on the config file's basename, so a regenerated catalog is only picked
 	// up by an explicit reload.
 	ModelCatalogFile string `yaml:"model_catalog_file,omitempty"`
+
+	// followable holds the catalog file's rows for models no provider declares
+	// but a latest alias would match, for NewerModels. Unexported so that
+	// nothing outside this package can price, list or route to them, and so
+	// that Epoch does not cover them.
+	followable []ModelCatalogEntry
 }
 
 // StorageConfig controls the sqlite event store: the record of requests the
@@ -184,6 +190,11 @@ type ModelCatalogEntry struct {
 	// The most tokens the model can generate in one reply. Shown on
 	// /models; omitted means unknown.
 	MaxOutputTokens *int `yaml:"max_output_tokens,omitempty"`
+
+	// When the model came out, as YYYY-MM-DD. Only used to point out on the
+	// Models page that a latest alias could use a newer model; never for
+	// routing. Omitted means unknown.
+	ReleaseDate string `yaml:"release_date,omitempty"`
 
 	// Free-form extra data, passed through to the /models list. Arbiter
 	// itself does not use it.
@@ -1274,6 +1285,9 @@ func (c *Config) mergeModelCatalogFile(configPath string) error {
 		// validateModelCatalog below still applies its full strictness to the
 		// inline block, where a typo is still worth catching.
 		if p, ok := c.Providers[e.Provider]; !ok || !p.declaresAny(e.Model) {
+			if c.followed(e) {
+				c.followable = append(c.followable, e)
+			}
 			continue
 		}
 		merged = append(merged, e)

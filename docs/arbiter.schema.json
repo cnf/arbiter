@@ -687,6 +687,10 @@
         "provider": {
           "description": "The provider this row is for (a key of providers).",
           "type": "string"
+        },
+        "release_date": {
+          "description": "When the model came out, as YYYY-MM-DD. Only used to point out on the Models page that a latest alias could use a newer model; never for routing. Omitted means unknown.",
+          "type": "string"
         }
       },
       "type": "object"

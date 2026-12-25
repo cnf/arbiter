@@ -55,6 +55,8 @@ type HTTPClient struct {
 	// countRequest, when set, is told of every request about to be sent (see
 	// SetRequestCounter).
 	countRequest func(provider, model string)
+
+	reasoning *reasoningMemory
 }
 
 // SetRequestCounter installs count, called once for every HTTP request sent
@@ -77,6 +79,7 @@ func NewHTTPClient(translator Translator) *HTTPClient {
 	return &HTTPClient{
 		translator: translator,
 		http:       &http.Client{},
+		reasoning:  sharedReasoning,
 	}
 }
 
@@ -101,7 +104,19 @@ func (c *HTTPClient) Send(ctx context.Context, route types.Route, req *types.Nor
 	reqCopy := *req
 	reqCopy.Model = route.Model
 
-	httpReq, err := buildWireRequest(ctx, c.translator, route, &reqCopy, wf)
+	var replayed []string
+	wf = c.withReasoning(route.Provider, wf, &replayed)
+	resp, err := c.sendOnce(ctx, route, &reqCopy, wf)
+	if err != nil && len(replayed) > 0 && reasoningRefused(err) {
+		c.reasoning.forget(replayed)
+		return c.sendOnce(ctx, route, &reqCopy, wf)
+	}
+	return resp, err
+}
+
+// sendOnce is one HTTP attempt of Send.
+func (c *HTTPClient) sendOnce(ctx context.Context, route types.Route, req *types.NormalizedRequest, wf wireFormat) (*types.NormalizedResponse, error) {
+	httpReq, err := buildWireRequest(ctx, c.translator, route, req, wf)
 	if err != nil {
 		return nil, err
 	}
@@ -155,7 +170,15 @@ func (c *HTTPClient) SendStream(ctx context.Context, route types.Route, req *typ
 	eventChan := make(chan *types.NormalizedStreamEvent, 10)
 	errChan := make(chan error, 1)
 
-	if err := c.streamFrom(ctx, route, &reqCopy, wf, eventChan, errChan, watchdog); err != nil {
+	var replayed []string
+	wf = c.withReasoning(route.Provider, wf, &replayed)
+	err := c.streamFrom(ctx, route, &reqCopy, wf, eventChan, errChan, watchdog)
+	if err != nil && len(replayed) > 0 && reasoningRefused(err) {
+		c.reasoning.forget(replayed)
+		watchdog.keepalive()
+		err = c.streamFrom(ctx, route, &reqCopy, wf, eventChan, errChan, watchdog)
+	}
+	if err != nil {
 		watchdog.stop()
 		close(eventChan)
 		return nil, nil, err

@@ -36,7 +36,8 @@ func normalizedToResponsesUpstream(req *types.NormalizedRequest) (*types.Respons
 
 // responsesReplyToNormalized converts a finished upstream reply. A reply can
 // be a failure under HTTP 200; that is returned as an error. Reasoning items
-// are skipped: they are opaque, and no summary is asked for.
+// are skipped: they are opaque, and no summary is asked for. The upstream
+// client keeps them for the next request (reasoningMemory).
 func responsesReplyToNormalized(r *types.ResponsesReply) (*types.NormalizedResponse, error) {
 	if err := responsesFailure(r); err != nil {
 		return nil, err

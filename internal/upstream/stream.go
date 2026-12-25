@@ -23,7 +23,7 @@ const maxSSELine = 32 << 20
 // The caller must close eventChan when done. Every line read — including SSE
 // comments and keepalives — resets the watchdog's idle countdown, so only a
 // genuinely silent upstream trips it.
-func (c *HTTPClient) readSSEStream(ctx context.Context, body io.ReadCloser, providerType string, eventChan chan<- *types.NormalizedStreamEvent, watchdog *streamWatchdog) error {
+func (c *HTTPClient) readSSEStream(ctx context.Context, body io.ReadCloser, provider, providerType string, eventChan chan<- *types.NormalizedStreamEvent, watchdog *streamWatchdog) error {
 	defer func() {
 		_ = body.Close()
 	}()
@@ -31,6 +31,7 @@ func (c *HTTPClient) readSSEStream(ctx context.Context, body io.ReadCloser, prov
 	scanner := bufio.NewScanner(body)
 	scanner.Buffer(nil, maxSSELine)
 	responses := translator.NewResponsesReplyStream()
+	var output []types.ResponsesReplyItem // finished items, for reasoningMemory
 	// finished records that a terminal event has been emitted. It is threaded
 	// into the OpenAI parser so the trailing usage/role chunk cannot be
 	// mistaken for a second message_start after the stop.
@@ -75,6 +76,16 @@ func (c *HTTPClient) readSSEStream(ctx context.Context, body io.ReadCloser, prov
 			var evt types.ResponsesReplyEvent
 			if err = json.Unmarshal([]byte(data), &evt); err == nil {
 				events = responses.Next(&evt)
+				switch evt.Type {
+				case "response.output_item.done":
+					if evt.Item != nil {
+						output = append(output, *evt.Item)
+					}
+				case "response.completed":
+					// Before the client learns the turn is over: its next
+					// request may follow at once.
+					c.reasoning.record(provider, output)
+				}
 			}
 		default:
 			return fmt.Errorf("unknown provider type %q", providerType)
@@ -179,7 +190,7 @@ func (c *HTTPClient) streamFrom(ctx context.Context, route types.Route, req *typ
 	go func() {
 		defer watchdog.stop()
 		defer close(eventChan)
-		errChan <- c.readSSEStream(ctx, httpResp.Body, route.Config.Type, eventChan, watchdog)
+		errChan <- c.readSSEStream(ctx, httpResp.Body, route.Provider, route.Config.Type, eventChan, watchdog)
 	}()
 
 	return nil

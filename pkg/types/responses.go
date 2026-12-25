@@ -149,10 +149,15 @@ type ResponsesReplyEvent struct {
 // ResponsesReplyItem is one output item of an upstream's reply.
 type ResponsesReplyItem struct {
 	Type      string                 `json:"type"` // message, function_call, reasoning, ...
+	ID        string                 `json:"id"`
 	Content   []ResponsesContentPart `json:"content"`
 	CallID    string                 `json:"call_id"`
 	Name      string                 `json:"name"`
 	Arguments string                 `json:"arguments"`
+
+	// reasoning: opaque, only good for sending back to the same upstream.
+	Summary          json.RawMessage `json:"summary"`
+	EncryptedContent string          `json:"encrypted_content"`
 }
 
 // ResponsesError is the error of a failed response.

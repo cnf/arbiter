@@ -104,6 +104,13 @@
           "value": {
             "kind": "bool"
           }
+        },
+        {
+          "name": "no_pin",
+          "doc": "Never pin a session to where this alias sends it, and send no session id upstream for it. A request naming the alias also skips an existing pin. Any alias shape; a rule targeting the alias gets it too.",
+          "value": {
+            "kind": "bool"
+          }
         }
       ]
     },
@@ -934,6 +941,13 @@
           "value": {
             "kind": "object",
             "ref": "PolicySetOptions"
+          }
+        },
+        {
+          "name": "no_pin",
+          "doc": "Never pin a session to this request's route, and send no session id upstream for it. A session already pinned keeps its pin. A rule with only no_pin (and set) opts the request out and lets matching continue, like a set-only rule.",
+          "value": {
+            "kind": "bool"
           }
         }
       ]

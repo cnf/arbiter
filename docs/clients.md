@@ -394,8 +394,9 @@ main thread. Each is recorded with a `thread_key` of
 `<session key>/<request kind>/<8-char prompt hash>`, and that is what it sends
 upstream, so every subagent gets its own sticky slot (its own warm cache)
 instead of sharing the main thread's. A request kind listed in
-`session_affinity.no_pin` (typically `title`) sends no header at all: no_pin
-already says the kind is one-shot, and a sticky slot is the same bet as a pin. This header overrides any `X-Session-Id` in the provider's
+`session_affinity.no_pin` (typically `title`), or routed by a rule or alias
+with `no_pin: true`, sends no header at all: no_pin
+already says the request is one-shot, and a sticky slot is the same bet as a pin. This header overrides any `X-Session-Id` in the provider's
 `headers:` map, because a fixed value there would put every conversation in
 the same sticky slot.
 
@@ -469,6 +470,38 @@ The pin key already separates every kind from every other (see above), so this
 is hygiene, not a correctness fix — nothing collides even with `no_pin` left
 at its default `[]`. It exists for traffic that gets nothing out of a pin, for
 example a one-shot title call that never repeats a route.
+
+**`no_pin: true` on a routing rule or an alias** opts out by route rather than
+by kind: a request routed by that rule, or naming that alias, is never pinned
+and sends no upstream session id. A rule targeting a `no_pin` alias opts out
+too. Use it for targets where stickiness hurts, such as a group of free models
+whose per-model rate limits should not hold a conversation on one of them.
+Either this or `session_affinity.no_pin` is enough to opt out. A session that is
+already pinned keeps its pin; the one exception is a request naming a `no_pin`
+alias, which skips the pin because the alias is known before the pin is looked
+up.
+
+```yaml
+aliases:
+  free:
+    type: group
+    select: fastest
+    no_pin: true
+    members:
+      - { provider: openrouter, model: "vendor/model-a:free" }
+      - { provider: openrouter, model: "vendor/model-b:free" }
+
+routers:
+  - name: main
+    type: policy
+    config:
+      rules:
+        - when: { difficulty: easy }
+          target: cheap
+          no_pin: true
+        - when: { tags: [one_shot] }   # a classifier's label; no target:
+          no_pin: true                 # opts out, matching continues
+```
 
 ## What survives a config reload
 

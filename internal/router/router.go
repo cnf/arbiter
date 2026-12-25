@@ -56,6 +56,7 @@ func (cr *ChainedRouter) Route(ctx context.Context, req *types.NormalizedRequest
 	// shaping wins on a knob both set, as with rules inside one router.
 	var lastErr error
 	var shaping *types.ReasoningShaping
+	var noPin bool
 	// A router whose matching rule was too small for the request (#98) is a
 	// miss a later router may still route. If none does, the window error is
 	// the answer, not a later router's plain "no rule matched".
@@ -64,6 +65,7 @@ func (cr *ChainedRouter) Route(ctx context.Context, req *types.NormalizedRequest
 		route, err := r.Route(ctx, req, signals)
 		if err == nil {
 			route.Shaping = types.MergeShaping(shaping, route.Shaping)
+			route.NoPin = route.NoPin || noPin
 			return route, nil
 		}
 		var stopErr *arbitererrors.StopError
@@ -73,6 +75,7 @@ func (cr *ChainedRouter) Route(ctx context.Context, req *types.NormalizedRequest
 		var shaped *ShapedMissError
 		if errors.As(err, &shaped) {
 			shaping = types.MergeShaping(shaping, shaped.Shaping)
+			noPin = noPin || shaped.NoPin
 		}
 		var we *arbitererrors.ContextWindowError
 		if windowErr == nil && errors.As(err, &we) {

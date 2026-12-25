@@ -210,21 +210,32 @@ type PolicyRule struct {
 	// routing rule applies its own Set with its route. Where two matched
 	// rules set the same knob the earlier wins, like first-match routing.
 	Set *types.ReasoningShaping
+
+	// NoPin opts the request out of session pinning (#132), carried on
+	// types.Route.NoPin. A rule targeting an alias that declares no_pin gets
+	// it as well. On a rule with no route (phase 2) it works like a
+	// shape-only Set: it applies and matching continues, so a classifier's
+	// label can opt a request out without the rule choosing where it goes.
+	NoPin bool
 }
 
-// ShapesOnly reports whether the rule shapes without choosing a route.
+// ShapesOnly reports whether the rule only annotates the request — shapes it
+// (Set), opts it out of pinning (NoPin), or both — without choosing a route.
 func (r PolicyRule) ShapesOnly() bool {
-	return r.Set != nil && r.Stop == nil && r.Target == "" && r.Provider == ""
+	return (r.Set != nil || r.NoPin) && r.Stop == nil && r.Target == "" && r.Provider == ""
 }
 
 // ShapedMissError is a policy router's "no rule matched" when a shape-only
 // rule DID match on the way: the route falls to the next router in a chain,
-// but the shaping must not be lost with it — a `when: {request_kind: title}
-// set: {...}` rule in front of a simple router would otherwise silently do
-// nothing. ChainedRouter merges Shaping into whatever route it finds next.
+// but what that rule decided must not be lost with it — a `when:
+// {request_kind: title} set: {...}` rule in front of a simple router would
+// otherwise silently do nothing. ChainedRouter merges Shaping and NoPin into
+// whatever route it finds next.
 type ShapedMissError struct {
 	Shaping *types.ReasoningShaping
-	Err     error
+	// NoPin: a matched no_pin-only rule opted the request out (#132).
+	NoPin bool
+	Err   error
 }
 
 func (e *ShapedMissError) Error() string { return e.Err.Error() }
@@ -288,6 +299,9 @@ func NewPolicyRouter(name string, rules []PolicyRule, providerConfig map[string]
 // doc for why that distinction matters.
 func (pr *PolicyRouter) Route(ctx context.Context, req *types.NormalizedRequest, signals types.Signals) (types.Route, error) {
 	var shaping *types.ReasoningShaping
+	// noPin: a matched no_pin-only rule opted the request out (#132); it
+	// sticks to whichever rule (or later router) finally routes.
+	var noPin bool
 	// sizeMisses are rules that matched the signals but whose target was too
 	// small for the request (#98). If routing then ends on a stop rule or on
 	// no match, it is reported as a context-window error, not as the stop or
@@ -302,6 +316,7 @@ func (pr *PolicyRouter) Route(ctx context.Context, req *types.NormalizedRequest,
 
 		if rule.ShapesOnly() {
 			shaping = types.MergeShaping(shaping, rule.Set.WithRule(pr.ruleName(i)))
+			noPin = noPin || rule.NoPin
 			continue
 		}
 
@@ -346,6 +361,7 @@ func (pr *PolicyRouter) Route(ctx context.Context, req *types.NormalizedRequest,
 		}
 
 		route.Shaping = types.MergeShaping(shaping, rule.Set.WithRule(pr.ruleName(i)))
+		route.NoPin = noPin || rule.NoPin || (rule.Target != "" && pr.resolver.NoPin(rule.Target))
 		return route, nil
 	}
 
@@ -353,8 +369,8 @@ func (pr *PolicyRouter) Route(ctx context.Context, req *types.NormalizedRequest,
 		return types.Route{}, sizeMissError(sizeMisses)
 	}
 	miss := fmt.Errorf("router %q: no rule matched signals (%s)", pr.name, signalsDescription(signals))
-	if shaping != nil {
-		return types.Route{}, &ShapedMissError{Shaping: shaping, Err: miss}
+	if shaping != nil || noPin {
+		return types.Route{}, &ShapedMissError{Shaping: shaping, NoPin: noPin, Err: miss}
 	}
 	return types.Route{}, miss
 }

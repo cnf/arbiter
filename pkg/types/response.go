@@ -258,6 +258,12 @@ type Route struct {
 	// fallbacks included: it describes the request, not the provider.
 	Shaping *ReasoningShaping
 
+	// NoPin is a routing rule's or alias's "do not make this sticky" (#132):
+	// the pipeline writes no affinity pin after serving it and sends no
+	// upstream session id, whichever candidate (fallbacks included) serves
+	// it. False on a pin hit: a session already pinned keeps its pin.
+	NoPin bool
+
 	// SentAt is when the attempt that succeeded was sent upstream, set by the
 	// pipeline on the route it returns as served; zero on a route not tried.
 	// Time to first token (#67) is measured from here, so Arbiter's own

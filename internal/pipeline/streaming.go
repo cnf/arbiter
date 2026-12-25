@@ -289,7 +289,7 @@ func (p *Pipeline) executeStream(ctx context.Context, traceID string, route type
 		})
 		return nil, err
 	}
-	if hasKey && p.pins(sig.RequestKind) {
+	if hasKey && p.pinsRoute(sig.RequestKind, route) {
 		p.affinity.pinShaped(ctx, sessionKey, promptHash, req.Model, sig.RequestKind, req.Shaping, pinOriginFor(traceID, served), served.Provider, served.Model, p.cacheTTLFor(served.Provider))
 	}
 

@@ -142,7 +142,7 @@ func (p *Pipeline) Execute(ctx context.Context, payload []byte, format string, t
 		p.recordFailed(ctx, traceID, sessionKey, ThreadKey(sessionKey, sig.RequestKind, promptHash), format, req.Model, start, err, content, sig)
 		return nil, err
 	}
-	p.stampThread(req, sig.RequestKind)
+	p.stampThread(req, sig.RequestKind, route)
 	// The matched rules' reasoning shaping (#88) rides on the request so the
 	// outbound body builder applies it for every candidate, fallbacks
 	// included; the client's own Thinking/OutputEffort stay untouched.
@@ -190,7 +190,7 @@ func (p *Pipeline) Execute(ctx context.Context, payload []byte, format string, t
 		})
 		return nil, err
 	}
-	if hasKey && p.pins(sig.RequestKind) {
+	if hasKey && p.pinsRoute(sig.RequestKind, route) {
 		p.affinity.pinShaped(ctx, sessionKey, promptHash, req.Model, sig.RequestKind, req.Shaping, pinOriginFor(traceID, served), served.Provider, served.Model, p.cacheTTLFor(served.Provider))
 	}
 	// Captured before any post-guardrail can touch resp: this is what the

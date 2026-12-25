@@ -64,6 +64,10 @@ type Alias struct {
 	// Internal: only the config (rules, classifiers, other aliases) may name
 	// this alias. To a client it does not exist; see HasPublic.
 	Internal bool
+
+	// NoPin: traffic through this alias is never pinned (#132); see
+	// AliasResolver.NoPin.
+	NoPin bool
 }
 
 // AliasMember is one candidate within a group alias. Provider may itself be
@@ -150,6 +154,17 @@ func (r *AliasResolver) RequestKind(name string) (string, bool) {
 		return "", false
 	}
 	return a.RequestKind, true
+}
+
+// NoPin reports whether name is an alias declaring no_pin (#132): a request
+// it routes is never pinned and sends no upstream session id. Only the named
+// alias counts; an alias its members name is not followed. Safe on a nil
+// resolver.
+func (r *AliasResolver) NoPin(name string) bool {
+	if r == nil {
+		return false
+	}
+	return r.aliases[name].NoPin
 }
 
 // Resolve expands an alias name into a concrete provider/model. ok is false

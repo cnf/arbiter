@@ -35,7 +35,7 @@ func writeJSONError(w http.ResponseWriter, code int, msg string) {
 // for the tail to refresh its lane without a live pin (#140). Such a lane only
 // changes when a request is recorded, so this just has to outlast a gap in
 // polling (a hidden tab does not poll); it is far shorter than
-// liveOnlyGraceWindow because every lane in it is rebuilt on every poll.
+// liveActivityWindow because every lane in it is rebuilt on every poll.
 const tailActivityWindow = 10 * time.Minute
 
 // sessionTailLane is one lane in a tail response: its session key (so the

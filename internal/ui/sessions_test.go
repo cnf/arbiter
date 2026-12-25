@@ -472,7 +472,7 @@ func laneRowOpenTag(t *testing.T, html, key string) string {
 // "live only" (default on, per its own doc comment on sessionsView.LiveOnly)
 // must show a lane with a live pin, keep showing a lane whose pin expired
 // recently enough to be inside liveOnlyGraceWindow, and drop a lane with no
-// such pin whose last request is older than that window too. A recent session
+// such pin whose last request is older than liveActivityWindow. A recent session
 // without a pin stays: one whose requests all failed never gets a pin, and
 // hiding it hid the failure (#140). Then explicit
 // live_only=0 must bring everything back, including the one with no pin at
@@ -493,13 +493,13 @@ func TestSessionsLiveOnlyFilter(t *testing.T) {
 		Provider: "p", Model: "m", StatusCode: 200, Ts: now, LatencyMs: 1})
 	w.Record(store.Event{TraceID: "t2", SessionKey: "sess-lingering", Kind: "client",
 		Provider: "p", Model: "m", StatusCode: 200, Ts: now.Add(time.Second), LatencyMs: 1})
-	old := now.Add(-liveOnlyGraceWindow - time.Hour) // still inside the page's 7d default
+	old := now.Add(-liveActivityWindow - time.Minute)
 	w.Record(store.Event{TraceID: "t3", SessionKey: "sess-longgone", Kind: "client",
 		Provider: "p", Model: "m", StatusCode: 200, Ts: old, LatencyMs: 1})
 	w.Record(store.Event{TraceID: "t4", SessionKey: "sess-nopin", Kind: "client",
 		Provider: "p", Model: "m", StatusCode: 200, Ts: old, LatencyMs: 1})
 	w.Record(store.Event{TraceID: "t5", SessionKey: "sess-allfailed", Kind: "client",
-		Provider: "p", Model: "m", StatusCode: 400, Ts: now.Add(-time.Hour), LatencyMs: 1})
+		Provider: "p", Model: "m", StatusCode: 400, Ts: now.Add(-liveActivityWindow / 2), LatencyMs: 1})
 
 	if err := w.SavePin(context.Background(), store.AffinityPin{
 		SessionKey: "sess-live", RequestedModel: "auto", Provider: "p", Model: "m",

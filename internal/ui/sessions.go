@@ -34,17 +34,19 @@ const affinityDefaultTTL = 25 * time.Hour
 // enough slack for that without the filter drifting far from "live" as a
 // word — the tradeoff explicitly asked for over an exact per-pin TTL, which
 // the store doesn't retain.
-//
-// It is also how long a session without a pin stays "live" after its last
-// request: pins are only written on success, so a session whose requests all
-// failed never has one and would otherwise be hidden (#140).
 const liveOnlyGraceWindow = 2 * affinityDefaultTTL
 
+// liveActivityWindow is how long a session without a pin stays "live" after
+// its last request. Pins are only written on success, so a session whose
+// requests all failed never has one and would otherwise be hidden (#140).
+// Short on purpose: it shows recent problems and lets them slide off.
+const liveActivityWindow = time.Hour
+
 // recentlyActive reports whether a session's last request (RFC3339, as
-// store.SessionSummary carries it) falls inside liveOnlyGraceWindow.
+// store.SessionSummary carries it) falls inside liveActivityWindow.
 func recentlyActive(lastSeen string, now time.Time) bool {
 	t, err := time.Parse(time.RFC3339, lastSeen)
-	return err == nil && !t.Before(now.Add(-liveOnlyGraceWindow))
+	return err == nil && !t.Before(now.Add(-liveActivityWindow))
 }
 
 // sessionKeyDisplayLen is how much of a session key the UI shows.
@@ -275,8 +277,8 @@ type sessionsView struct {
 	ClientOnly bool
 
 	// LiveOnly hides lanes with neither an affinity pin that is live or
-	// expired within liveOnlyGraceWindow, nor a request within that window
-	// (#140). Defaults to on: a query string with no live_only param at all
+	// expired within liveOnlyGraceWindow, nor a request within
+	// liveActivityWindow (#140). Defaults to on: a query string with no live_only param at all
 	// means "on"; everything it hides is history, not "live".
 	// An explicit live_only=0 is the only way to see the unfiltered list.
 	LiveOnly bool

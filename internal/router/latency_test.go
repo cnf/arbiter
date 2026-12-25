@@ -1,6 +1,7 @@
 package router
 
 import (
+	"context"
 	"testing"
 
 	"github.com/cnf/arbiter/pkg/types"
@@ -94,7 +95,7 @@ func TestFastestClassifierUsesItsOwnTable(t *testing.T) {
 	providers := map[string]types.ProviderConfig{"a": {Name: "a"}, "b": {Name: "b"}}
 	r := NewAliasResolver(aliases, providers, nil, WithMeasuredLatency(nil, m))
 
-	if p, _, _, err := r.Resolve("g"); err != nil || p != "a" {
+	if p, _, _, err := r.Resolve("g", true); err != nil || p != "a" {
 		t.Errorf("client pick = %q (%v), want a", p, err)
 	}
 	if p, _, _, err := r.ResolveForClassifier("g"); err != nil || p != "b" {
@@ -118,7 +119,7 @@ func TestFastestAliasMemberIsMeasuredThroughItsTarget(t *testing.T) {
 	}
 	providers := map[string]types.ProviderConfig{"a": {Name: "a"}, "b": {Name: "b"}}
 	r := NewAliasResolver(aliases, providers, nil, WithMeasuredLatency(nil, m))
-	if p, _, _, err := r.Resolve("g"); err != nil || p != "b" {
+	if p, _, _, err := r.Resolve("g", true); err != nil || p != "b" {
 		t.Errorf("pick = %q (%v), want b (the alias member resolves to the slower a/x)", p, err)
 	}
 }
@@ -207,5 +208,64 @@ func TestFastestUnmeasuredBeatsFailing(t *testing.T) {
 	})
 	if got := selectMember(fastMembers, "fastest", lookup); got.Provider != "c" {
 		t.Errorf("picked %q, want c (unmeasured, so tried first)", got.Provider)
+	}
+}
+
+// Streamed and non-streamed requests rank a group apart (#146), through a
+// client naming it and through a routing rule alike.
+func TestFastestNonStreamedUsesItsOwnTable(t *testing.T) {
+	m := NewMeasuredLatency()
+	m.Set(map[[2]string]LatencySample{
+		{"a", "x"}: {MedianMs: 100, Samples: 10},
+		{"b", "y"}: {MedianMs: 900, Samples: 10},
+	})
+	m.SetNonStreamed(map[[2]string]LatencySample{
+		{"a", "x"}: {MedianMs: 5000, Samples: 10},
+		{"b", "y"}: {MedianMs: 2000, Samples: 10},
+	})
+	aliases := map[string]Alias{
+		"g": {Name: "g", Type: "group", Select: "fastest", Members: []AliasMember{{Provider: "a", Model: "x"}, {Provider: "b", Model: "y"}}},
+	}
+	providers := map[string]types.ProviderConfig{"a": {Name: "a"}, "b": {Name: "b"}}
+	r := NewAliasResolver(aliases, providers, nil, WithMeasuredLatency(nil, m))
+	pr := NewPolicyRouter("p", []PolicyRule{{Target: "g"}}, providers, r, nil, nil)
+	for stream, want := range map[bool]string{true: "a", false: "b"} {
+		if p, _, _, err := r.Resolve("g", stream); err != nil || p != want {
+			t.Errorf("stream=%v: alias pick = %q (%v), want %s", stream, p, err, want)
+		}
+		route, err := pr.Route(context.Background(), &types.NormalizedRequest{Stream: stream}, types.Signals{})
+		if err != nil || route.Provider != want {
+			t.Errorf("stream=%v: rule pick = %q (%v), want %s", stream, route.Provider, err, want)
+		}
+	}
+	g := r.FastestGroups()[0]
+	if g.Pick != 0 || g.NonStreamedPick != 1 || g.Members[1].NonStreamed.MedianMs != 2000 {
+		t.Errorf("report = %+v, want streamed pick 0, non-streamed pick 1", g)
+	}
+}
+
+// A member with too few samples in 24h ranks on its last 7 days (#146);
+// failing is still judged on the 24h alone.
+func TestWithLongWindow(t *testing.T) {
+	k := [2]string{"a", "x"}
+	for name, c := range map[string]struct {
+		recent, long, want LatencySample
+		state              LatencyState
+	}{
+		"enough recent samples": {LatencySample{MedianMs: 100, Samples: 5}, LatencySample{MedianMs: 900, Samples: 40}, LatencySample{MedianMs: 100, Samples: 5}, Measured},
+		"quiet":                 {LatencySample{MedianMs: 100, Samples: 4, Failures: 1}, LatencySample{MedianMs: 900, Samples: 40, Failures: 7}, LatencySample{MedianMs: 900, Samples: 40, Failures: 1, Long: true}, Measured},
+		"nothing recent":        {LatencySample{}, LatencySample{MedianMs: 900, Samples: 6, Failures: 9}, LatencySample{MedianMs: 900, Samples: 6, Long: true}, Measured},
+		"too few in 7 days":     {LatencySample{MedianMs: 100, Samples: 1}, LatencySample{MedianMs: 200, Samples: 3}, LatencySample{MedianMs: 200, Samples: 3, Long: true}, Unmeasured},
+		"failing today":         {LatencySample{Failures: 3}, LatencySample{MedianMs: 100, Samples: 40, Failures: 3}, LatencySample{Failures: 3}, Failing},
+		"failed last week only": {LatencySample{}, LatencySample{Failures: 9}, LatencySample{}, Unmeasured},
+	} {
+		recent := map[[2]string]LatencySample{}
+		if c.recent != (LatencySample{}) {
+			recent[k] = c.recent
+		}
+		got := WithLongWindow(recent, map[[2]string]LatencySample{k: c.long})[k]
+		if got != c.want || got.State() != c.state {
+			t.Errorf("%s: got %+v (state %v), want %+v (state %v)", name, got, got.State(), c.want, c.state)
+		}
 	}
 }

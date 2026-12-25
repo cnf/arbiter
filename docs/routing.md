@@ -278,7 +278,7 @@ A `group` alias's `select:` decides which member becomes the primary:
 | `random` (default) | a random member |
 | `cheapest_input` | lowest `input_cost_per_mtok` |
 | `cheapest_output` | lowest `output_cost_per_mtok` |
-| `fastest` | lowest measured median time to first token (see below) |
+| `fastest` | lowest measured median latency (see below) |
 | `ordered` | always the first-listed member |
 
 A complete, loadable config (three members, `model_catalog` with cost and
@@ -287,23 +287,33 @@ capability fields) is in
 
 `fastest` ranks on what Arbiter measured itself: the median time to first
 token of each member's streamed client requests over the last 24 hours,
-re-read every 5 minutes (so the pick only changes then). A member needs 5
+re-read every 5 minutes (so the pick only changes then). A member with fewer
+than 5 samples in those 24 hours uses its last 7 days instead, so a group with
+a few requests a day can still rank; the price is that such a group is slower
+to notice a member speeding up or slowing down. A member needs 5
 measured requests before its median counts; until then it is picked *ahead*
 of the measured members, first-listed first, so real traffic measures it. No
 probe requests are sent, and a member whose samples age out is re-measured
 the same way. A member with no successful request and at least 3 failed ones
-in the window is *failing*: it ranks after the measured members instead of
+in the last 24 hours is *failing*: it ranks after the measured members instead of
 being tried first on every request, until its failures age out. It needs no catalog row. Without a store (`storage.path`
 unset) nothing is measured and the first-listed member wins. A conversation
 pinned to a member stays on it regardless.
+
+Client requests that are not streamed have no time to first token, so they
+have a ranking of their own: the median time from sending the request to the
+provider until its whole reply. The two are never mixed, so a group can pick
+one member for streamed requests and another for the rest. Total time also
+grows with the length of the answer, so this ranking says most about a group
+that serves one kind of request, such as titles.
 
 A classifier's own call through a `fastest` group ranks on classifier calls
 instead: they are not streamed, so the median is their total latency
 (successful calls only), with the same window, sample minimum and refresh.
 
-The Models page lists every `fastest` group with each member's two medians
-and sample counts, and marks the member a client and a classifier would get
-now.
+The Models page lists every `fastest` group with a ranking for each kind of
+call it gets, each member's median and sample count, and marks the member
+that kind of call would get now.
 
 The cost strategies read the `model_catalog` block — static figures, keyed by
 provider+model, in USD per million tokens. Members

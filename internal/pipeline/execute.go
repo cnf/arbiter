@@ -154,6 +154,7 @@ func (p *Pipeline) Execute(ctx context.Context, payload []byte, format string, t
 	}
 
 	resp, _, _, served, err := p.tryUpstream(ctx, route, req)
+	upstreamMs := sinceSentMs(served.SentAt)
 	if err != nil {
 		p.logger.LogError(ctx, "error", err, map[string]interface{}{"provider": route.Provider})
 		status, provider := upstreamFailureStatus(err), upstreamFailureProvider(err)
@@ -256,6 +257,7 @@ func (p *Pipeline) Execute(ctx context.Context, payload []byte, format string, t
 		Content:              contentOrNil(content),
 		ArrivalTs:            start,
 		LatencyMs:            time.Since(start).Milliseconds(),
+		UpstreamMs:           upstreamMs,
 		StatusCode:           http.StatusOK,
 		ToolCalls:            toolCallNames(resp.Content),
 		StopReason:           stopReason,

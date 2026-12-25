@@ -43,7 +43,7 @@ func TestAliasResolverResolvePinned(t *testing.T) {
 	}
 	r := NewAliasResolver(aliases, aliasProviders(), nil, nil)
 
-	provider, model, ok, err := r.Resolve("cheap-claude")
+	provider, model, ok, err := r.Resolve("cheap-claude", true)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -74,7 +74,7 @@ func TestAliasResolverResolveGroup(t *testing.T) {
 	}
 	r := NewAliasResolver(aliases, aliasProviders(), pick, nil)
 
-	provider, model, ok, err := r.Resolve("free-search")
+	provider, model, ok, err := r.Resolve("free-search", true)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -92,7 +92,7 @@ func TestAliasResolverResolveGroup(t *testing.T) {
 func TestAliasResolverResolveUnknownNameOK(t *testing.T) {
 	r := NewAliasResolver(nil, aliasProviders(), nil, nil)
 
-	_, _, ok, err := r.Resolve("not-an-alias")
+	_, _, ok, err := r.Resolve("not-an-alias", true)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -109,7 +109,7 @@ func TestAliasResolverResolveAliasToAlias(t *testing.T) {
 	pick := func(members []AliasMember, _ string, _ CostLatencyLookup) AliasMember { return members[0] }
 	r := NewAliasResolver(aliases, aliasProviders(), pick, nil)
 
-	provider, model, ok, err := r.Resolve("outer")
+	provider, model, ok, err := r.Resolve("outer", true)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -130,7 +130,7 @@ func TestAliasResolverResolveAliasToAliasModelOverride(t *testing.T) {
 	pick := func(members []AliasMember, _ string, _ CostLatencyLookup) AliasMember { return members[0] }
 	r := NewAliasResolver(aliases, aliasProviders(), pick, nil)
 
-	provider, model, ok, err := r.Resolve("outer")
+	provider, model, ok, err := r.Resolve("outer", true)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -150,7 +150,7 @@ func TestAliasResolverResolveCycleErrors(t *testing.T) {
 	pick := func(members []AliasMember, _ string, _ CostLatencyLookup) AliasMember { return members[0] }
 	r := NewAliasResolver(aliases, aliasProviders(), pick, nil)
 
-	_, _, ok, err := r.Resolve("a")
+	_, _, ok, err := r.Resolve("a", true)
 	if err == nil {
 		t.Fatal("expected an error resolving a cycle, got nil")
 	}
@@ -165,7 +165,7 @@ func TestAliasResolverForceAliasCannotBeATarget(t *testing.T) {
 	}
 	r := NewAliasResolver(aliases, aliasProviders(), nil, nil)
 
-	_, _, ok, err := r.Resolve("coding")
+	_, _, ok, err := r.Resolve("coding", true)
 	if err == nil {
 		t.Fatal("expected an error resolving a force-alias as a target")
 	}
@@ -190,7 +190,7 @@ func TestAliasResolverForceEmptyIsStillAForceAlias(t *testing.T) {
 	if len(force) != 0 {
 		t.Errorf("force = %v, want empty", force)
 	}
-	if _, _, _, err := r.Resolve("auto"); err == nil {
+	if _, _, _, err := r.Resolve("auto", true); err == nil {
 		t.Error("resolving a force alias as a concrete target should error")
 	}
 }
@@ -213,7 +213,7 @@ func TestAliasResolverGroupSelectCheapest(t *testing.T) {
 	})
 	r := NewAliasResolver(aliases, aliasProviders(), nil, cat)
 
-	_, model, ok, err := r.Resolve("budget")
+	_, model, ok, err := r.Resolve("budget", true)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -271,7 +271,7 @@ func TestAliasResolverGroupOrderedDegradesInDeclaredOrder(t *testing.T) {
 	}
 	r := NewAliasResolver(aliases, aliasProviders(), nil, nil)
 
-	provider, model, ok, err := r.Resolve("tiered")
+	provider, model, ok, err := r.Resolve("tiered", true)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

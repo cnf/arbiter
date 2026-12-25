@@ -286,6 +286,7 @@ candidates:
 			resp, err := p.upstream.Send(ctx, cand, req)
 			if err == nil {
 				p.logger.LogUpstream(ctx, cand.Provider, http.StatusOK, time.Since(start), resp.Usage)
+				cand.SentAt = start
 				return resp, nil, nil, cand, nil
 			}
 			lastErr = err

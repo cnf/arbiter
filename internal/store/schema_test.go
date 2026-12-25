@@ -313,7 +313,7 @@ func TestMigrationAddsRequestKindToAnExistingTable(t *testing.T) {
 	}
 	// #112's two columns, #123's user_turn and #127's item_count ride the
 	// same pass.
-	for _, col := range []string{"route_source", "pin_origin_json", "user_turn", "item_count"} {
+	for _, col := range []string{"route_source", "pin_origin_json", "user_turn", "item_count", "upstream_ms"} {
 		var n int
 		if err := r.db.QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info('requests') WHERE name = ?`, col).Scan(&n); err != nil {
 			t.Fatalf("check %s migration: %v", col, err)

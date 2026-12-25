@@ -12,8 +12,8 @@ import (
 )
 
 // Measured latency for `select: fastest` (#137): the median per
-// provider/model over router.LatencyWindow, re-read every
-// router.LatencyRefresh. The pick only changes at a refresh, which keeps it
+// provider/model over router.LatencyWindow, or router.LatencyLongWindow for
+// one with too few samples in it, re-read every router.LatencyRefresh. The pick only changes at a refresh, which keeps it
 // from flapping between requests.
 
 // measuredLatency is the process-wide table every alias resolver reads, so a
@@ -43,20 +43,29 @@ func startLatencyRefresh(ctx context.Context, reader *store.Reader, measured *ro
 	}()
 }
 
+// refreshLatency re-reads each ranking's medians. They are independent: one
+// that fails to read keeps its previous data and does not hold up the others.
 func refreshLatency(ctx context.Context, reader *store.Reader, measured *router.MeasuredLatency) {
-	rows, err := reader.TTFTMedians(ctx, store.WindowFrom(router.LatencyWindow))
-	if err != nil {
-		slog.Warn("reading measured latency failed; select: fastest keeps its previous data", "error", err)
-		return
+	for _, t := range []struct {
+		what string
+		read func(context.Context, store.Window) ([]store.LatencyMedian, error)
+		set  func(map[[2]string]router.LatencySample)
+	}{
+		{"streamed client requests", reader.TTFTMedians, measured.Set},
+		{"non-streamed client requests", reader.NonStreamedMedians, measured.SetNonStreamed},
+		{"classifier calls", reader.ClassifierLatencyMedians, measured.SetClassifier},
+	} {
+		recent, err := t.read(ctx, store.WindowFrom(router.LatencyWindow))
+		var long []store.LatencyMedian
+		if err == nil {
+			long, err = t.read(ctx, store.WindowFrom(router.LatencyLongWindow))
+		}
+		if err != nil {
+			slog.Warn("reading measured latency failed; select: fastest keeps its previous data", "for", t.what, "error", err)
+			continue
+		}
+		t.set(router.WithLongWindow(latencySamples(recent), latencySamples(long)))
 	}
-	measured.Set(latencySamples(rows))
-
-	rows, err = reader.ClassifierLatencyMedians(ctx, store.WindowFrom(router.LatencyWindow))
-	if err != nil {
-		slog.Warn("reading measured classifier latency failed; select: fastest keeps its previous data for classifiers", "error", err)
-		return
-	}
-	measured.SetClassifier(latencySamples(rows))
 }
 
 func latencySamples(rows []store.LatencyMedian) map[[2]string]router.LatencySample {

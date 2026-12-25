@@ -236,6 +236,16 @@ func isGeneratedContent(evt *types.NormalizedStreamEvent) bool {
 		evt.ToolCallArgs != "" || evt.DeltaType == "tool_use_delta"
 }
 
+// sinceSentMs is a non-streamed call's time at the provider that answered
+// (#146), taken as soon as its reply is in. At least 1 once sent, because 0
+// means not measured; 0 when nothing was served.
+func sinceSentMs(sentAt time.Time) int64 {
+	if sentAt.IsZero() {
+		return 0
+	}
+	return max(1, time.Since(sentAt).Milliseconds())
+}
+
 // ttftMs is the time from sending the request upstream to its first generated
 // token. Measured from the successful attempt's send, not from arrival, so
 // classification and failed fallback attempts are not charged to the model

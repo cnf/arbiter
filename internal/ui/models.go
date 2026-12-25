@@ -52,11 +52,12 @@ type fastestGroupView struct {
 	Rankings []fastestRanking
 }
 
-// fastestRanking is how a group ranks for one kind of caller: For is
-// "client" or "classifier", and each member carries the one median that
-// caller ranks on.
+// fastestRanking is how a group ranks for one kind of caller: For names it
+// ("client", "client, not streamed" or "classifier"), and each member carries
+// the one median that caller ranks on.
 type fastestRanking struct {
 	For     string
+	Gets    string // who gets the pick, for the tag's title
 	Metric  string // what the median measures, for the cell's title
 	Members []fastestMemberView
 }
@@ -80,14 +81,20 @@ type latencyCell struct {
 	// Failing: no successful call and enough failures that the member ranks
 	// after the measured ones (#138).
 	Failing bool
+	Long    bool // over 7 days, for too few samples in 24h (#146)
 }
 
-// Text renders the cell: "820ms · 37" when it counts, "measuring 2/5" when
+// Text renders the cell: "820ms · 37" when it counts ("820ms · 37 in 7d" when
+// it needed the longer window), "measuring 2/5" when
 // it doesn't yet, "failing · 4 errors" when it only ever failed.
 func (c latencyCell) Text() string {
 	switch {
 	case c.Counts:
-		return fmtDur(c.MedianMs) + " · " + strconv.FormatInt(c.Samples, 10)
+		text := fmtDur(c.MedianMs) + " · " + strconv.FormatInt(c.Samples, 10)
+		if c.Long {
+			text += " in 7d"
+		}
+		return text
 	case c.Failing:
 		return fmt.Sprintf("failing · %d errors", c.Failures)
 	}
@@ -95,7 +102,7 @@ func (c latencyCell) Text() string {
 }
 
 func newLatencyCell(s router.LatencySample) latencyCell {
-	return latencyCell{MedianMs: s.MedianMs, Samples: s.Samples, Failures: s.Failures,
+	return latencyCell{MedianMs: s.MedianMs, Samples: s.Samples, Failures: s.Failures, Long: s.Long,
 		Counts: s.State() == router.Measured, Failing: s.State() == router.Failing}
 }
 
@@ -106,8 +113,8 @@ func fastestViews(groups []router.FastestGroup, cfg *config.Config) []fastestGro
 	out := make([]fastestGroupView, 0, len(groups))
 	for _, g := range groups {
 		gv := fastestGroupView{Name: g.Name}
-		ranking := func(forWhat, metric string, pick int, sample func(router.FastestMember) router.LatencySample) fastestRanking {
-			rk := fastestRanking{For: forWhat, Metric: metric}
+		ranking := func(forWhat, gets, metric string, pick int, sample func(router.FastestMember) router.LatencySample) {
+			rk := fastestRanking{For: forWhat, Gets: gets, Metric: metric}
 			for i, m := range g.Members {
 				target := m.Provider + "/" + m.Model
 				if m.Alias != "" {
@@ -115,22 +122,42 @@ func fastestViews(groups []router.FastestGroup, cfg *config.Config) []fastestGro
 				}
 				rk.Members = append(rk.Members, fastestMemberView{Target: target, Median: newLatencyCell(sample(m)), Pick: i == pick})
 			}
-			return rk
+			gv.Rankings = append(gv.Rankings, rk)
 		}
+		streamed := func(m router.FastestMember) router.LatencySample { return m.Client }
+		nonStreamed := func(m router.FastestMember) router.LatencySample { return m.NonStreamed }
 		// A group nothing seems to reach still shows its client ranking:
 		// a client can name any non-internal alias, and an empty card would
 		// hide what it would pick.
 		if clients[g.Name] || !classifiers[g.Name] {
-			gv.Rankings = append(gv.Rankings, ranking("client", "median time to first token of streamed client requests · samples", g.Pick,
-				func(m router.FastestMember) router.LatencySample { return m.Client }))
+			// Streamed and non-streamed requests rank apart (#146). Only the
+			// kinds the members have seen are shown, so a group that never
+			// streams does not sit at "measuring 0/5"; streamed when neither.
+			hasNonStreamed := anyMeasured(g.Members, nonStreamed)
+			if !hasNonStreamed || anyMeasured(g.Members, streamed) {
+				ranking("client", "a streamed client request to", "median time to first token of streamed client requests · samples", g.Pick, streamed)
+			}
+			if hasNonStreamed {
+				ranking("client, not streamed", "a non-streamed client request to", "median time at the provider of non-streamed client requests, from sending to the whole reply · samples", g.NonStreamedPick, nonStreamed)
+			}
 		}
 		if classifiers[g.Name] {
-			gv.Rankings = append(gv.Rankings, ranking("classifier", "median total latency of successful classifier calls · samples", g.ClassifierPick,
-				func(m router.FastestMember) router.LatencySample { return m.Classifier }))
+			ranking("classifier", "a classifier calling through", "median total latency of successful classifier calls · samples", g.ClassifierPick,
+				func(m router.FastestMember) router.LatencySample { return m.Classifier })
 		}
 		out = append(out, gv)
 	}
 	return out
+}
+
+// anyMeasured reports whether some member has a sample or a failure.
+func anyMeasured(members []router.FastestMember, sample func(router.FastestMember) router.LatencySample) bool {
+	for _, m := range members {
+		if s := sample(m); s.Samples > 0 || s.Failures > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // fastestUses reports which aliases client traffic and classifier calls can

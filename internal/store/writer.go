@@ -131,7 +131,12 @@ type Event struct {
 	// TTFTMs is time to first token (#67): from sending the request upstream
 	// to the first generated content. Streaming only; 0 (stored NULL) when
 	// not measured — a non-streaming call, or a stream that produced nothing.
-	TTFTMs     int64
+	TTFTMs int64
+	// UpstreamMs is a non-streamed call's time at the provider that answered
+	// (#146): from sending it to having its whole reply. LatencyMs also counts
+	// classification and failed attempts, so it cannot rank providers. 0
+	// (stored NULL) when streamed or failed.
+	UpstreamMs int64
 	StatusCode int
 	Error      string
 	// ErrorOrigin says who caused a failed outcome: "upstream", "arbiter" or
@@ -251,7 +256,7 @@ func NewSQLiteWriter(path string, logger logging.Logger) (*SQLiteWriter, error) 
 	// added to schema.sql after a database was first created never appears on
 	// it. Add the ones we know about explicitly; an insert referencing a
 	// missing column fails every time, which would silently lose events.
-	for _, col := range []string{"config_epoch TEXT", "headers_json TEXT", "actual_model TEXT", "kind TEXT NOT NULL DEFAULT 'client'", "request_kind TEXT", "arrival_ts TIMESTAMP", "required_capabilities_json TEXT", "client_effort TEXT", "tags_json TEXT", "thread_key TEXT", "client_thinking TEXT", "sent_effort TEXT", "sent_thinking TEXT", "reasoning_note TEXT", "billing TEXT", "ttft_ms INTEGER", "stop_reason TEXT", "workload TEXT", "reasoning_shaped INTEGER", "error_origin TEXT", "reply_headers_json TEXT", "route_source TEXT", "pin_origin_json TEXT", "user_turn INTEGER", "item_count INTEGER"} {
+	for _, col := range []string{"config_epoch TEXT", "headers_json TEXT", "actual_model TEXT", "kind TEXT NOT NULL DEFAULT 'client'", "request_kind TEXT", "arrival_ts TIMESTAMP", "required_capabilities_json TEXT", "client_effort TEXT", "tags_json TEXT", "thread_key TEXT", "client_thinking TEXT", "sent_effort TEXT", "sent_thinking TEXT", "reasoning_note TEXT", "billing TEXT", "ttft_ms INTEGER", "stop_reason TEXT", "workload TEXT", "reasoning_shaped INTEGER", "error_origin TEXT", "reply_headers_json TEXT", "route_source TEXT", "pin_origin_json TEXT", "user_turn INTEGER", "item_count INTEGER", "upstream_ms INTEGER"} {
 		if err := addColumnIfMissing(db, "requests", col); err != nil {
 			_ = db.Close()
 			return nil, fmt.Errorf("migrate event store schema: %w", err)
@@ -583,7 +588,7 @@ INSERT INTO requests (
     config_epoch, headers_json, kind, request_kind, client_effort, thread_key,
     client_thinking, sent_effort, sent_thinking, reasoning_note, billing, ttft_ms, stop_reason,
     reasoning_shaped, error_origin, reply_headers_json, route_source, pin_origin_json,
-    user_turn, item_count
+    user_turn, item_count, upstream_ms
 ) VALUES (
     ?, ?, ?, ?, ?, ?, ?, ?, ?,
     ?, ?, ?, ?, ?, ?, ?,
@@ -593,7 +598,7 @@ INSERT INTO requests (
     ?, ?, ?, ?, ?, ?,
     ?, ?, ?, ?, ?, ?, ?,
     ?, ?, ?, ?, ?,
-    ?, ?
+    ?, ?, ?
 )`
 
 	// kind is NOT NULL with a schema default, but this INSERT always binds it
@@ -653,7 +658,8 @@ INSERT INTO requests (
 		nullStr(ev.RouteSource),
 		nullStr(ev.PinOriginJSON),
 		nullPositive(int64(ev.UserTurn)),
-		nullPositive(int64(ev.ItemCount)))
+		nullPositive(int64(ev.ItemCount)),
+		nullPositive(ev.UpstreamMs))
 	if err != nil {
 		return 0, fmt.Errorf("insert request: %w", err)
 	}

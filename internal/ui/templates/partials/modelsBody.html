@@ -28,15 +28,15 @@ the field unset): unknown, never zero. */}}
   <div class="config-card models-card models-fastest">
     <div class="flow-head">
       <h2>fastest groups</h2>
-      <span class="hint">median over the last 24h, re-read every 5 min · a member with fewer than 5 samples is tried first, so it gets measured · one that only failed (3+ errors) is tried last · conversations stay pinned to their pick</span>
+      <span class="hint">median over the last 24h, or 7 days for a member with fewer than 5 samples in 24h, re-read every 5 min · a member with fewer than 5 samples in 7 days is tried first, so it gets measured · one that only failed (3+ errors) is tried last · conversations stay pinned to their pick</span>
     </div>
     <table class="models-table">
       <thead>
         <tr>
           <th class="grp-l">group</th>
-          <th class="grp-l" title="which caller this ranking is for: a client naming the group, or a classifier calling through it">ranks for</th>
+          <th class="grp-l" title="which calls this ranking is for: streamed client requests, client requests that are not streamed, or a classifier calling through the group">ranks for</th>
           <th class="grp-l">member</th>
-          <th class="grp-use num" title="client: median time to first token of streamed requests · classifier: median total latency of successful calls · then the sample count">median · samples</th>
+          <th class="grp-use num" title="client: median time to first token of streamed requests · client, not streamed: median time at the provider · classifier: median total latency of successful calls · then the sample count">median · samples</th>
         </tr>
       </thead>
       <tbody>
@@ -45,7 +45,7 @@ the field unset): unknown, never zero. */}}
           <td class="mono">{{if and (not $r) (not $i)}}{{$g.Name}}{{end}}</td>
           <td>{{if not $i}}{{$rk.For}}{{end}}</td>
           <td class="mono">{{$m.Target}}</td>
-          <td class="num{{if $m.Median.Failing}} models-failing{{else if not $m.Median.Counts}} models-measuring{{end}}" title="{{if $m.Median.Failing}}no successful call and {{$m.Median.Failures}} failed in the last 24h: ranked after the measured members until the failures age out{{else}}{{$rk.Metric}}{{end}}">{{$m.Median.Text}}{{if $m.Pick}} <span class="models-pick" title="a {{$rk.For}} {{if eq $rk.For "client"}}naming{{else}}calling through{{end}} this group gets this member now">pick</span>{{end}}</td>
+          <td class="num{{if $m.Median.Failing}} models-failing{{else if not $m.Median.Counts}} models-measuring{{end}}" title="{{if $m.Median.Failing}}no successful call and {{$m.Median.Failures}} failed in the last 24h: ranked after the measured members until the failures age out{{else}}{{$rk.Metric}}{{end}}">{{$m.Median.Text}}{{if $m.Pick}} <span class="models-pick" title="{{$rk.Gets}} this group gets this member now">pick</span>{{end}}</td>
         </tr>
         {{end}}{{end}}{{end}}
       </tbody>

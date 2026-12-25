@@ -35,37 +35,27 @@ FROM requests
 WHERE `+where+` AND kind = 'client' AND stream AND `+errorStatusSQL, append(args, args...))
 }
 
-// NonStreamedMedians is TTFTMedians for client requests that were not
-// streamed (#146). They have no time to first token, so it takes the median
-// time at the provider that answered (upstream_ms). Failures are split the
-// same way: each ranking counts the requests sent its way only.
-func (r *Reader) NonStreamedMedians(ctx context.Context, w Window) ([]LatencyMedian, error) {
+// WholeReplyMedians is TTFTMedians for calls that are not streamed: client
+// requests (#146) and classifier calls. They have no time to first token, so
+// it takes the median time from sending the call to having its whole reply.
+// That is upstream_ms for a client request, whose latency_ms also counts
+// classification and failed attempts, and latency_ms for a classifier call,
+// which is timed per attempt. Failed calls are left out of the median, since a
+// fast refusal is not a fast model.
+func (r *Reader) WholeReplyMedians(ctx context.Context, w Window) ([]LatencyMedian, error) {
 	where, args := w.tsClause("ts")
-	return r.medians(ctx, "non-streamed medians", `
-SELECT provider, model, upstream_ms, 0
+	const (
+		calls = `(kind = 'classifier' OR (kind = 'client' AND NOT stream))`
+		value = `CASE kind WHEN 'classifier' THEN latency_ms ELSE upstream_ms END`
+	)
+	return r.medians(ctx, "whole reply medians", `
+SELECT provider, model, `+value+`, 0
 FROM requests
-WHERE `+where+` AND kind = 'client' AND NOT stream AND upstream_ms > 0 AND NOT `+errorStatusSQL+`
+WHERE `+where+` AND `+calls+` AND `+value+` > 0 AND NOT `+errorStatusSQL+`
 UNION ALL
 SELECT provider, model, 0, 1
 FROM requests
-WHERE `+where+` AND kind = 'client' AND NOT stream AND `+errorStatusSQL, append(args, args...))
-}
-
-// ClassifierLatencyMedians is TTFTMedians for classifier calls, which are not
-// streamed and so have no time to first token: it takes the median total
-// latency instead. A classifier answer is short, so total latency is a fair
-// stand-in. Failed calls are left out, since a fast refusal is not a fast
-// model.
-func (r *Reader) ClassifierLatencyMedians(ctx context.Context, w Window) ([]LatencyMedian, error) {
-	where, args := w.tsClause("ts")
-	return r.medians(ctx, "classifier latency medians", `
-SELECT provider, model, latency_ms, 0
-FROM requests
-WHERE `+where+` AND kind = 'classifier' AND latency_ms > 0 AND NOT `+errorStatusSQL+`
-UNION ALL
-SELECT provider, model, 0, 1
-FROM requests
-WHERE `+where+` AND kind = 'classifier' AND `+errorStatusSQL, append(args, args...))
+WHERE `+where+` AND `+calls+` AND `+errorStatusSQL, append(args, args...))
 }
 
 // medians groups (provider, model, value, failed) rows: a failed row counts

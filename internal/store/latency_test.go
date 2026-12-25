@@ -41,7 +41,7 @@ func TestTTFTMedians(t *testing.T) {
 }
 
 // Classifier medians use total latency of successful classifier calls only.
-func TestClassifierLatencyMedians(t *testing.T) {
+func TestWholeReplyMediansClassifier(t *testing.T) {
 	r, db := newTestReader(t)
 	now := time.Now().UTC()
 
@@ -52,9 +52,9 @@ func TestClassifierLatencyMedians(t *testing.T) {
 	insertRow(t, db, Event{Ts: now, Provider: "or", Model: "small", LatencyMs: 9999, TTFTMs: 50})                       // client
 	insertRow(t, db, Event{Ts: now.Add(-48 * time.Hour), Provider: "or", Model: "small", Kind: "classifier", LatencyMs: 1})
 
-	got, err := r.ClassifierLatencyMedians(context.Background(), WindowFrom(24*time.Hour))
+	got, err := r.WholeReplyMedians(context.Background(), WindowFrom(24*time.Hour))
 	if err != nil {
-		t.Fatalf("ClassifierLatencyMedians: %v", err)
+		t.Fatalf("WholeReplyMedians: %v", err)
 	}
 	if len(got) != 1 || got[0].MedianMs != 200 || got[0].Samples != 3 {
 		t.Fatalf("got %+v, want or/small 200 ms over 3", got)
@@ -73,7 +73,7 @@ func TestLatencyMediansCountFailures(t *testing.T) {
 	insertRow(t, db, Event{Ts: now, Provider: "or", Model: "jev-latest", Kind: "classifier", LatencyMs: 30, StatusCode: 503})
 	insertRow(t, db, Event{Ts: now, Provider: "oc", Model: "jev-1.16", LatencyMs: 10, StatusCode: 500, Stream: true}) // client, other table
 
-	got, err := r.ClassifierLatencyMedians(context.Background(), WindowFrom(24*time.Hour))
+	got, err := r.WholeReplyMedians(context.Background(), WindowFrom(24*time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ func TestLatencyMediansCountFailures(t *testing.T) {
 // Non-streamed client requests are measured on their time at the provider
 // (#146), not on latency_ms, and apart from streamed ones: samples and
 // failures of one kind never reach the other's medians.
-func TestNonStreamedMedians(t *testing.T) {
+func TestWholeReplyMediansNonStreamed(t *testing.T) {
 	r, db := newTestReader(t)
 	now := time.Now().UTC()
 	add := func(ev Event) {
@@ -110,14 +110,13 @@ func TestNonStreamedMedians(t *testing.T) {
 	for _, ms := range []int64{100, 300, 200} {
 		add(Event{UpstreamMs: ms, LatencyMs: 9000})
 	}
-	add(Event{LatencyMs: 50})                                   // from before the column: not a sample
-	add(Event{LatencyMs: 10, StatusCode: 503})                  // its own failure
-	add(Event{Kind: "classifier", UpstreamMs: 1, LatencyMs: 1}) // not a client request
-	add(Event{TTFTMs: 40, LatencyMs: 800, Stream: true})        // streamed
-	add(Event{LatencyMs: 10, StatusCode: 500, Stream: true})    // streamed failure
+	add(Event{LatencyMs: 50})                                // from before the column: not a sample
+	add(Event{LatencyMs: 10, StatusCode: 503})               // its own failure
+	add(Event{TTFTMs: 40, LatencyMs: 800, Stream: true})     // streamed
+	add(Event{LatencyMs: 10, StatusCode: 500, Stream: true}) // streamed failure
 	add(Event{LatencyMs: 10, StatusCode: 500, Stream: true})
 
-	got, err := r.NonStreamedMedians(context.Background(), WindowFrom(24*time.Hour))
+	got, err := r.WholeReplyMedians(context.Background(), WindowFrom(24*time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,5 +129,24 @@ func TestNonStreamedMedians(t *testing.T) {
 	}
 	if len(streamed) != 1 || streamed[0].MedianMs != 40 || streamed[0].Samples != 1 || streamed[0].Failures != 2 {
 		t.Errorf("streamed = %+v, want 40 ms over 1, 2 failures", streamed)
+	}
+}
+
+// A classifier call and a non-streamed client request are the same statistic,
+// send to whole reply, so they feed one median: the first from latency_ms, the
+// second from upstream_ms, never the other way round.
+func TestWholeReplyMediansPoolsBothKinds(t *testing.T) {
+	r, db := newTestReader(t)
+	now := time.Now().UTC()
+	insertRow(t, db, Event{Ts: now, Provider: "p", Model: "m", Kind: "classifier", LatencyMs: 100, UpstreamMs: 7000})
+	insertRow(t, db, Event{Ts: now, Provider: "p", Model: "m", UpstreamMs: 300, LatencyMs: 9000})
+	insertRow(t, db, Event{Ts: now, Provider: "p", Model: "m", UpstreamMs: 200, LatencyMs: 9000})
+	insertRow(t, db, Event{Ts: now, Provider: "p", Model: "m", TTFTMs: 1, LatencyMs: 9000, Stream: true})
+	got, err := r.WholeReplyMedians(context.Background(), WindowFrom(24*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].MedianMs != 200 || got[0].Samples != 3 || got[0].Failures != 0 {
+		t.Errorf("got %+v, want 200 ms over 3", got)
 	}
 }

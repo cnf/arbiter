@@ -173,22 +173,11 @@ func (r *AliasResolver) NoPin(name string) bool {
 // followed up to maxAliasDepth; exceeding it is an error, since it means a
 // cycle that config validation should have caught.
 //
-// stream says whether the request is streamed: a `fastest` group ranks
-// streamed requests on time to first token, and the others, which have none,
-// on their time at the provider (#146).
+// stream says whether the call is streamed: a `fastest` group ranks streamed
+// calls on time to first token, and the others, which have none, on the time
+// to their whole reply (#146). A classifier's own call is never streamed.
 func (r *AliasResolver) Resolve(name string, stream bool) (provider, model string, ok bool, err error) {
-	kind := streamedCall
-	if !stream {
-		kind = nonStreamedCall
-	}
-	return r.resolve(name, 0, forCall(r.catalog, kind))
-}
-
-// ResolveForClassifier is Resolve for a classifier's own call: a `fastest`
-// group ranks on measured classifier latency instead of client requests
-// (#137).
-func (r *AliasResolver) ResolveForClassifier(name string) (provider, model string, ok bool, err error) {
-	return r.resolve(name, 0, forCall(r.catalog, classifierCall))
+	return r.resolve(name, 0, forCall(r.catalog, kindOf(stream)))
 }
 
 func (r *AliasResolver) resolve(name string, depth int, lookup CostLatencyLookup) (string, string, bool, error) {

@@ -15,7 +15,7 @@ var fastMembers = []AliasMember{
 
 func measured(samples map[[2]string]LatencySample) CostLatencyLookup {
 	m := NewMeasuredLatency()
-	m.Set(samples)
+	m.SetTTFT(samples)
 	return WithMeasuredLatency(nil, m)
 }
 
@@ -81,11 +81,11 @@ func TestWithMeasuredLatencyKeepsCatalog(t *testing.T) {
 // a client naming the same group ranks on client ones.
 func TestFastestClassifierUsesItsOwnTable(t *testing.T) {
 	m := NewMeasuredLatency()
-	m.Set(map[[2]string]LatencySample{
+	m.SetTTFT(map[[2]string]LatencySample{
 		{"a", "x"}: {MedianMs: 100, Samples: 10},
 		{"b", "y"}: {MedianMs: 900, Samples: 10},
 	})
-	m.SetClassifier(map[[2]string]LatencySample{
+	m.SetWholeReply(map[[2]string]LatencySample{
 		{"a", "x"}: {MedianMs: 900, Samples: 10},
 		{"b", "y"}: {MedianMs: 100, Samples: 10},
 	})
@@ -98,7 +98,7 @@ func TestFastestClassifierUsesItsOwnTable(t *testing.T) {
 	if p, _, _, err := r.Resolve("g", true); err != nil || p != "a" {
 		t.Errorf("client pick = %q (%v), want a", p, err)
 	}
-	if p, _, _, err := r.ResolveForClassifier("g"); err != nil || p != "b" {
+	if p, _, _, err := r.Resolve("g", false); err != nil || p != "b" {
 		t.Errorf("classifier pick = %q (%v), want b", p, err)
 	}
 }
@@ -107,7 +107,7 @@ func TestFastestClassifierUsesItsOwnTable(t *testing.T) {
 // otherwise it would always look unmeasured and always win.
 func TestFastestAliasMemberIsMeasuredThroughItsTarget(t *testing.T) {
 	m := NewMeasuredLatency()
-	m.Set(map[[2]string]LatencySample{
+	m.SetTTFT(map[[2]string]LatencySample{
 		{"a", "x"}: {MedianMs: 900, Samples: 10},
 		{"b", "y"}: {MedianMs: 100, Samples: 10},
 	})
@@ -128,11 +128,11 @@ func TestFastestAliasMemberIsMeasuredThroughItsTarget(t *testing.T) {
 // their raw samples, and the picks a client and a classifier would get.
 func TestFastestGroupsReport(t *testing.T) {
 	m := NewMeasuredLatency()
-	m.Set(map[[2]string]LatencySample{
+	m.SetTTFT(map[[2]string]LatencySample{
 		{"a", "x"}: {MedianMs: 900, Samples: 10},
 		{"b", "y"}: {MedianMs: 100, Samples: 10},
 	})
-	m.SetClassifier(map[[2]string]LatencySample{
+	m.SetWholeReply(map[[2]string]LatencySample{
 		{"b", "y"}: {MedianMs: 50, Samples: 2},
 	})
 	aliases := map[string]Alias{
@@ -149,14 +149,14 @@ func TestFastestGroupsReport(t *testing.T) {
 	if g.Members[0].Alias != "slow" || g.Members[0].Provider != "a" || g.Members[0].Model != "x" {
 		t.Errorf("alias member = %+v, want slow → a/x", g.Members[0])
 	}
-	if g.Members[1].Classifier.Samples != 2 {
-		t.Errorf("classifier samples = %d, want 2 (raw, below the minimum)", g.Members[1].Classifier.Samples)
+	if g.Members[1].WholeReply.Samples != 2 {
+		t.Errorf("classifier samples = %d, want 2 (raw, below the minimum)", g.Members[1].WholeReply.Samples)
 	}
-	if g.Pick != 1 {
-		t.Errorf("client pick = %d, want 1 (b/y is faster)", g.Pick)
+	if g.TTFTPick != 1 {
+		t.Errorf("client pick = %d, want 1 (b/y is faster)", g.TTFTPick)
 	}
-	if g.ClassifierPick != 0 {
-		t.Errorf("classifier pick = %d, want 0 (nothing measured: first listed)", g.ClassifierPick)
+	if g.WholeReplyPick != 0 {
+		t.Errorf("classifier pick = %d, want 0 (nothing measured: first listed)", g.WholeReplyPick)
 	}
 }
 
@@ -215,11 +215,11 @@ func TestFastestUnmeasuredBeatsFailing(t *testing.T) {
 // client naming it and through a routing rule alike.
 func TestFastestNonStreamedUsesItsOwnTable(t *testing.T) {
 	m := NewMeasuredLatency()
-	m.Set(map[[2]string]LatencySample{
+	m.SetTTFT(map[[2]string]LatencySample{
 		{"a", "x"}: {MedianMs: 100, Samples: 10},
 		{"b", "y"}: {MedianMs: 900, Samples: 10},
 	})
-	m.SetNonStreamed(map[[2]string]LatencySample{
+	m.SetWholeReply(map[[2]string]LatencySample{
 		{"a", "x"}: {MedianMs: 5000, Samples: 10},
 		{"b", "y"}: {MedianMs: 2000, Samples: 10},
 	})
@@ -239,7 +239,7 @@ func TestFastestNonStreamedUsesItsOwnTable(t *testing.T) {
 		}
 	}
 	g := r.FastestGroups()[0]
-	if g.Pick != 0 || g.NonStreamedPick != 1 || g.Members[1].NonStreamed.MedianMs != 2000 {
+	if g.TTFTPick != 0 || g.WholeReplyPick != 1 || g.Members[1].WholeReply.MedianMs != 2000 {
 		t.Errorf("report = %+v, want streamed pick 0, non-streamed pick 1", g)
 	}
 }

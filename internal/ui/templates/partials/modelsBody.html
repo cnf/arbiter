@@ -34,20 +34,20 @@ the field unset): unknown, never zero. */}}
       <thead>
         <tr>
           <th class="grp-l">group</th>
-          <th class="grp-l" title="which calls this ranking is for: streamed client requests, client requests that are not streamed, or a classifier calling through the group">ranks for</th>
           <th class="grp-l">member</th>
-          <th class="grp-use num" title="client: median time to first token of streamed requests · client, not streamed: median time at the provider · classifier: median total latency of successful calls · then the sample count">median · samples</th>
+          <th class="grp-use num" title="median time to first token, for streamed requests · then the sample count">TTFT</th>
+          <th class="grp-use num" title="median time to the whole reply, for everything that is not streamed, classifier calls included · then the sample count">latency</th>
         </tr>
       </thead>
       <tbody>
-        {{range $g := .Fastest}}{{range $r, $rk := $g.Rankings}}{{range $i, $m := $rk.Members}}
+        {{range $g := .Fastest}}{{range $i, $m := $g.Members}}
         <tr>
-          <td class="mono">{{if and (not $r) (not $i)}}{{$g.Name}}{{end}}</td>
-          <td>{{if not $i}}{{$rk.For}}{{end}}</td>
+          <td class="mono">{{if not $i}}{{$g.Name}}{{end}}</td>
           <td class="mono">{{$m.Target}}</td>
-          <td class="num{{if $m.Median.Failing}} models-failing{{else if not $m.Median.Counts}} models-measuring{{end}}" title="{{if $m.Median.Failing}}no successful call and {{$m.Median.Failures}} failed in the last 24h: ranked after the measured members until the failures age out{{else}}{{$rk.Metric}}{{end}}">{{$m.Median.Text}}{{if $m.Pick}} <span class="models-pick" title="{{$rk.Gets}} this group gets this member now">pick</span>{{end}}</td>
+          {{with $m.TTFT}}{{template "fastest-cell" .}}{{else}}<td class="num models-measuring" title="no streamed requests in this group">—</td>{{end}}
+          {{with $m.Latency}}{{template "fastest-cell" .}}{{else}}<td class="num models-measuring" title="only streamed requests in this group">—</td>{{end}}
         </tr>
-        {{end}}{{end}}{{end}}
+        {{end}}{{end}}
       </tbody>
     </table>
   </div>
@@ -118,3 +118,6 @@ the field unset): unknown, never zero. */}}
   {{end}}
 </div>
 {{end}}
+
+{{/* One median in the fastest groups card; dot is a latencyCell. */}}
+{{define "fastest-cell"}}<td class="num{{if .Failing}} models-failing{{else if not .Counts}} models-measuring{{end}}"{{if .Failing}} title="no successful call and {{.Failures}} failed in the last 24h: ranked after the measured members until the failures age out"{{end}}>{{.Text}}{{if .Pick}} <span class="models-pick" title="the next call this column ranks gets this member">pick</span>{{end}}</td>{{end}}

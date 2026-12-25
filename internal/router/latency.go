@@ -99,39 +99,40 @@ type MeasuredLatency struct {
 	tables [callKinds]atomic.Pointer[map[string]LatencySample]
 }
 
-// callKind is how a call reaches a `fastest` group, which decides what its
-// members are ranked on.
+// callKind is how a call through a `fastest` group is answered, which decides
+// what its members are ranked on.
 type callKind int
 
 const (
 	// streamedCall: a streamed client request, on time to first token.
 	streamedCall callKind = iota
-	// nonStreamedCall: any other client request, on its time at the provider
-	// (#146). It has no time to first token.
-	nonStreamedCall
-	// classifierCall: a classifier's own call, on total latency (#137).
-	classifierCall
+	// wholeCall: a call answered in one piece, on the time to its whole
+	// reply: a client request that is not streamed (#146), or a classifier's.
+	wholeCall
 
 	callKinds
 )
 
+// kindOf is the callKind of a call that is, or is not, streamed.
+func kindOf(stream bool) callKind {
+	if stream {
+		return streamedCall
+	}
+	return wholeCall
+}
+
 // NewMeasuredLatency returns an empty table.
 func NewMeasuredLatency() *MeasuredLatency { return &MeasuredLatency{} }
 
-// Set replaces the whole table for streamed client requests. Keys are
+// SetTTFT replaces the whole table for streamed calls. Keys are
 // provider/model pairs.
-func (m *MeasuredLatency) Set(samples map[[2]string]LatencySample) {
+func (m *MeasuredLatency) SetTTFT(samples map[[2]string]LatencySample) {
 	m.tables[streamedCall].Store(keyed(samples))
 }
 
-// SetNonStreamed replaces the whole table for non-streamed client requests.
-func (m *MeasuredLatency) SetNonStreamed(samples map[[2]string]LatencySample) {
-	m.tables[nonStreamedCall].Store(keyed(samples))
-}
-
-// SetClassifier replaces the whole classifier table.
-func (m *MeasuredLatency) SetClassifier(samples map[[2]string]LatencySample) {
-	m.tables[classifierCall].Store(keyed(samples))
+// SetWholeReply replaces the whole table for calls answered in one piece.
+func (m *MeasuredLatency) SetWholeReply(samples map[[2]string]LatencySample) {
+	m.tables[wholeCall].Store(keyed(samples))
 }
 
 func keyed(samples map[[2]string]LatencySample) *map[string]LatencySample {
@@ -275,21 +276,20 @@ func (m *MeasuredLatency) sample(provider, model string, kind callKind) LatencyS
 type FastestGroup struct {
 	Name    string
 	Members []FastestMember
-	// Pick, NonStreamedPick and ClassifierPick index Members: what a streamed
-	// client request, a non-streamed one and a classifier would get now.
-	Pick, NonStreamedPick, ClassifierPick int
+	// TTFTPick and WholeReplyPick index Members: what a streamed request, and
+	// any other call, would get now.
+	TTFTPick, WholeReplyPick int
 }
 
 // FastestMember is one member and the measurements it ranks on. Provider
 // and Model are what it resolves to (an alias member's target); Alias is
 // the alias name when it names one.
 type FastestMember struct {
-	Alias       string
-	Provider    string
-	Model       string
-	Client      LatencySample // streamed client requests
-	NonStreamed LatencySample // the other client requests (#146)
-	Classifier  LatencySample
+	Alias      string
+	Provider   string
+	Model      string
+	TTFT       LatencySample // streamed requests, to the first token
+	WholeReply LatencySample // everything else, to the whole reply
 }
 
 // FastestGroups lists every `select: fastest` group by name, with each
@@ -313,15 +313,14 @@ func (r *AliasResolver) FastestGroups() []FastestGroup {
 					}
 				}
 			}
-			fm.Client = mc.measured.sample(fm.Provider, fm.Model, streamedCall)
-			fm.NonStreamed = mc.measured.sample(fm.Provider, fm.Model, nonStreamedCall)
-			fm.Classifier = mc.measured.sample(fm.Provider, fm.Model, classifierCall)
+			fm.TTFT = mc.measured.sample(fm.Provider, fm.Model, streamedCall)
+			fm.WholeReply = mc.measured.sample(fm.Provider, fm.Model, wholeCall)
 			g.Members = append(g.Members, fm)
 		}
 		pick := func(kind callKind) int {
 			return indexOf(a.Members, fastestMember(a.Members, memberLatency{r: r, lookup: forCall(r.catalog, kind)}))
 		}
-		g.Pick, g.NonStreamedPick, g.ClassifierPick = pick(streamedCall), pick(nonStreamedCall), pick(classifierCall)
+		g.TTFTPick, g.WholeReplyPick = pick(streamedCall), pick(wholeCall)
 		out = append(out, g)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })

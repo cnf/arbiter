@@ -466,3 +466,26 @@ func TestLLMClassifierRecordsInputOnFailureToo(t *testing.T) {
 		t.Error("SystemPrompt is empty on a failed call; the prompt that failed is what distinguishes a bad rubric from a dead provider")
 	}
 }
+
+// A classifier's call is never streamed, so a `fastest` group ranks it on the
+// time to the whole reply, even when its members are chat models that also
+// have a time to first token (#147).
+func TestLLMClassifierRanksOnWholeReply(t *testing.T) {
+	m := router.NewMeasuredLatency()
+	m.SetTTFT(map[[2]string]router.LatencySample{
+		{"primary", "m-primary"}:   {MedianMs: 100, Samples: 10},
+		{"fallback", "m-fallback"}: {MedianMs: 900, Samples: 10},
+	})
+	m.SetWholeReply(map[[2]string]router.LatencySample{
+		{"primary", "m-primary"}:   {MedianMs: 5000, Samples: 10},
+		{"fallback", "m-fallback"}: {MedianMs: 2000, Samples: 10},
+	})
+	aliases := map[string]router.Alias{"classify": {Name: "classify", Type: "group", Select: "fastest", Members: []router.AliasMember{
+		{Provider: "primary", Model: "m-primary"}, {Provider: "fallback", Model: "m-fallback"},
+	}}}
+	resolver := router.NewAliasResolver(aliases, testProviders(), nil, router.WithMeasuredLatency(nil, m))
+	routes, err := (&Target{Alias: "classify"}).routes(resolver, testProviders())
+	if err != nil || len(routes) == 0 || routes[0].Provider != "fallback" {
+		t.Errorf("routes = %+v (%v), want fallback first: it has the faster whole reply", routes, err)
+	}
+}

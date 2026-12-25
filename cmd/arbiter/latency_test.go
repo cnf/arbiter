@@ -32,7 +32,7 @@ func TestFastestGroupsFromConfig(t *testing.T) {
 	}
 }
 
-// A refresh reads all three rankings from the store, reaching back 7 days for
+// A refresh reads both rankings from the store, reaching back 7 days for
 // a pair with too few samples in 24h (#146) and no further.
 func TestRefreshLatency(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "t.db")
@@ -65,16 +65,16 @@ func TestRefreshLatency(t *testing.T) {
 	members := []router.AliasMember{{Provider: "p", Model: "quiet"}, {Provider: "p", Model: "old"}, {Provider: "p", Model: "busy"}, {Provider: "p", Model: "judge"}}
 	g := router.NewAliasResolver(map[string]router.Alias{"g": {Name: "g", Type: "group", Select: "fastest", Members: members}},
 		nil, nil, router.WithMeasuredLatency(nil, m)).FastestGroups()[0]
-	if s := g.Members[0].NonStreamed; s.MedianMs != 700 || s.Samples != 5 || !s.Long {
+	if s := g.Members[0].WholeReply; s.MedianMs != 700 || s.Samples != 5 || !s.Long {
 		t.Errorf("quiet = %+v, want 700 ms over 5 from the 7-day window", s)
 	}
-	if s := g.Members[1].NonStreamed; s.Samples != 0 {
+	if s := g.Members[1].WholeReply; s.Samples != 0 {
 		t.Errorf("old = %+v, want nothing: older than 7 days", s)
 	}
-	if s := g.Members[2].Client; s.MedianMs != 300 || s.Samples != 5 || s.Long {
+	if s := g.Members[2].TTFT; s.MedianMs != 300 || s.Samples != 5 || s.Long {
 		t.Errorf("busy = %+v, want 300 ms over 5 from the last 24h", s)
 	}
-	if s := g.Members[3].Classifier; s.MedianMs != 200 || s.Samples != 5 {
+	if s := g.Members[3].WholeReply; s.MedianMs != 200 || s.Samples != 5 {
 		t.Errorf("judge = %+v, want 200 ms over 5", s)
 	}
 }

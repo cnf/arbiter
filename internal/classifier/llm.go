@@ -364,7 +364,7 @@ func (t *Target) routes(resolver *router.AliasResolver, providers map[string]typ
 		return nil, fmt.Errorf("classifier has no target (need alias or model)")
 	}
 	if t.Alias != "" {
-		provider, model, ok, err := resolver.ResolveForClassifier(t.Alias)
+		provider, model, ok, err := resolver.Resolve(t.Alias, false)
 		if err != nil {
 			return nil, err
 		}

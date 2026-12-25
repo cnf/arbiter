@@ -182,8 +182,8 @@ Hub-and-spoke: every wire format converts to/from a `NormalizedRequest` /
 wire format. Adding a provider wire format means adding one spoke (to/from
 Normalized), not an N×N matrix. The HTTP layer knows the caller's format from
 which endpoint was hit; routing picks a provider, and the provider's `type`
-field selects the outbound wire format (`anthropic`, `openai`, `ollama` — the
-last being OpenAI-compatible transport, preserving provider identity).
+field selects the outbound wire format (`anthropic`, `openai-chat`, `ollama` —
+the last being OpenAI-compatible transport, preserving provider identity).
 
 ## Configuration
 

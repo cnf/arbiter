@@ -757,8 +757,9 @@ was vendored for.
 Provider notes:
 
 - `type` selects the wire format/transport, independent of the provider's name
-  — a `type: openai` provider covers OpenAI, OpenRouter, LiteLLM, and
-  Ollama's `/v1` alike.
+  — a `type: openai-chat` provider (Chat Completions) covers OpenAI,
+  OpenRouter, LiteLLM, and Ollama's `/v1` alike. `openai` is the old name for
+  `openai-chat` and still works.
 - `endpoint` is normalized (trailing `/` stripped) at load time.
 - Per-provider `timeout` defaults to 60s if unset. On non-streaming requests
   it is a total deadline. On streams it is an *idle* timeout instead: it

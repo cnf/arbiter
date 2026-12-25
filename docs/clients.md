@@ -126,13 +126,13 @@ for example from a memory store — and returns the upstream's reply unchanged.
 Only `model` is replaced with the routed model; every other field
 (`dimensions`, `encoding_format`, provider extras) is passed through.
 
-Embedding models are declared apart from chat models, on `openai` and
+Embedding models are declared apart from chat models, on `openai-chat` and
 `ollama` providers only:
 
 ```yaml
 providers:
   openrouter:
-    type: "openai"
+    type: "openai-chat"
     endpoint: "https://openrouter.ai/api/v1"
     models: ["anthropic/claude-haiku-5.5"]          # chat
     embeddings: ["openai/text-embedding-3-small"]  # /v1/embeddings
@@ -195,8 +195,8 @@ vLLM, llama.cpp and the LiteLLM proxy all speak this shape; Voyage's
 (`top_k`, `data`) is not translated. As with embeddings, only `model` is
 replaced and every other field is passed through.
 
-Rerank models are listed under a provider's `rerank:` (`openai` and `ollama`
-types), and everything in the Embeddings section applies the same way: the
+Rerank models are listed under a provider's `rerank:` (`openai-chat` and
+`ollama` types), and everything in the Embeddings section applies the same way: the
 request kind is `"rerank"` (`when: { request_kind: "rerank" }`), a rule whose
 target is not a rerank model is skipped, and **the model never changes on a
 fallback** — scores from two rerankers are on different scales, so a
@@ -207,7 +207,7 @@ embedding or chat members.
 ```yaml
 providers:
   jina:
-    type: "openai"
+    type: "openai-chat"
     endpoint: "https://api.jina.ai/v1"
     key: "${JINA_API_KEY}"
     embeddings: ["jina-embeddings-v3"]
@@ -378,7 +378,7 @@ Arbiter send one:
 ```yaml
 providers:
   openrouter:
-    type: "openai"
+    type: "openai-chat"
     endpoint: "https://openrouter.ai/api/v1"
     models: ["vendor/model"]
     send_session_id: true

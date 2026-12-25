@@ -30,7 +30,7 @@ providers:
     models: ["claude-3-haiku-20250307"]
     retry_max: 2                         # retry a 5xx twice before falling back
   gpt4:
-    type: "openai"
+    type: "openai-chat"
     endpoint: "https://api.openai.com/v1"
     key: "${OPENAI_API_KEY}"
     models: ["gpt-4o"]

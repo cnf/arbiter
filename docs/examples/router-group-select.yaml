@@ -46,7 +46,7 @@ providers:
     key: "${ANTHROPIC_API_KEY}"
     models: ["claude-3-haiku-20250307"]
   openrouter:
-    type: "openai"
+    type: "openai-chat"
     endpoint: "https://openrouter.ai/api/v1"
     key: "${OPENROUTER_API_KEY}"
     models: ["openrouter/free"]

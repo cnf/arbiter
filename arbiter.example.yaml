@@ -2,7 +2,7 @@ version: "1.0"
 
 providers:
   mockllm:
-    type: "openai"
+    type: "openai-chat"
     endpoint: "http://localhost:5665/v1"
     models: ["mock-llm"]
 
@@ -17,7 +17,7 @@ providers:
       - "claude-hal"
 
   gpt4:
-    type: "openai"
+    type: "openai-chat"
     endpoint: "https://api.openai.com/v1"
     key: "${OPENAI_API_KEY}"
     models:

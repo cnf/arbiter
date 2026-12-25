@@ -21,7 +21,7 @@ version: "1.0"
 
 providers:
   openrouter:
-    type: "openai"
+    type: "openai-chat"
     endpoint: "https://openrouter.ai/api/v1"
     key: "${OPENROUTER_API_KEY}"
     models: ["deepseek/deepseek-chat", "deepseek/deepseek-chat:free"]

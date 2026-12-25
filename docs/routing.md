@@ -239,7 +239,7 @@ suffixes appended is accepted, and the full string goes upstream unchanged:
 ```yaml
 providers:
   openrouter:
-    type: "openai"
+    type: "openai-chat"
     endpoint: "https://openrouter.ai/api/v1"
     models: ["vendor/model"]
 aliases:
@@ -1079,7 +1079,7 @@ guard is in
 **[docs/examples/classifier-decisions.yaml](examples/classifier-decisions.yaml)**.
 
 **Decision models are listed under a provider's `decisions:`**, beside its
-chat `models:` (an `openai`-type provider). A model may be in both: OpenAI's
+chat `models:` (an `openai-chat`-type provider). A model may be in both: OpenAI's
 `gpt-6-luna` is a chat model and the Decisions API's model. A decision call is
 not a chat completion, and two protocols exist, chosen by `decisions_type`:
 
@@ -1098,7 +1098,7 @@ unversioned `/api/alpha/decisions`, so it needs one:
 ```yaml
 providers:
   openrouter:
-    type: "openai"
+    type: "openai-chat"
     endpoint: "https://openrouter.ai/api/v1"
     models: ["anthropic/claude-haiku-5.5"]
     decisions: ["~typesafe/jev-latest"]
@@ -1110,7 +1110,7 @@ OpenAI needs only the type:
 ```yaml
 providers:
   openai:
-    type: "openai"
+    type: "openai-chat"
     endpoint: "https://api.openai.com/v1"
     models: ["gpt-6-luna"]
     decisions: ["gpt-6-luna"]
@@ -1127,7 +1127,7 @@ change. Auth is the bearer token, with the provider's own `headers` applied
 last.
 
 The former `type: "decisions"` provider is gone: such a config fails to load
-with a message saying what to write instead (`type: "openai"`, the models
+with a message saying what to write instead (`type: "openai-chat"`, the models
 moved to `decisions:`, the old `endpoint` as `decisions_url:`).
 
 The target — an `alias` or a `model:` — must be a model listed under some

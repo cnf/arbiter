@@ -50,17 +50,17 @@ replace.
 ```yaml
 providers:
   claude:
-    type: "anthropic"                  # anthropic | openai | ollama
+    type: "anthropic"                  # anthropic | openai-chat | ollama
     endpoint: "https://api.anthropic.com"
     key: "${ANTHROPIC_API_KEY}"
     models: ["claude-3-opus-20250219", "claude-3-haiku-20250307"]
   gpt4:
-    type: "openai"
+    type: "openai-chat"
     endpoint: "https://api.openai.com/v1"
     key: "${OPENAI_API_KEY}"
     models: ["gpt-4o"]
   openrouter:
-    type: "openai"
+    type: "openai-chat"
     endpoint: "${OPENROUTER_URL}"
     key: "${OPENROUTER_API_KEY}"
     models: ["openrouter/free"]

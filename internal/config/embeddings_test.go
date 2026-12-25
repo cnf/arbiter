@@ -40,12 +40,29 @@ func TestEmbeddingsListLoads(t *testing.T) {
 	}
 }
 
+// openai-chat is the documented name and openai the old one (#141): both load
+// as the same provider, lists that need the type included, and moving from one
+// to the other does not start a new config epoch.
+func TestOpenAIChatIsTheOpenAIType(t *testing.T) {
+	renamed := strings.ReplaceAll(embeddingsConfig, `type: "openai"`, `type: "openai-chat"`)
+	if renamed == embeddingsConfig {
+		t.Fatal("replacement did not apply")
+	}
+	was, now := loadConfigOK(t, embeddingsConfig), loadConfigOK(t, renamed)
+	if got := now.Providers["gpt4"].Type; got != "openai" {
+		t.Errorf("type openai-chat loaded as %q, want the internal openai", got)
+	}
+	if was.Epoch() != now.Epoch() {
+		t.Error("renaming the type changed the config epoch")
+	}
+}
+
 func TestEmbeddingsRejectedOnAnthropicProvider(t *testing.T) {
 	err := loadConfig(t, strings.Replace(embeddingsConfig,
 		`models: ["claude-3-haiku"]`,
 		`models: ["claude-3-haiku"]
     embeddings: ["voyage-3"]`, 1))
-	if err == nil || !strings.Contains(err.Error(), `embeddings need type "openai" or "ollama"`) {
+	if err == nil || !strings.Contains(err.Error(), `embeddings need type "openai-chat" or "ollama"`) {
 		t.Fatalf("Load: want embeddings-on-anthropic error, got %v", err)
 	}
 }
@@ -256,7 +273,7 @@ model_catalog:
 	}
 
 	if err := loadConfig(t, strings.Replace(embeddingsConfig, `models: ["claude-3-haiku"]`, `models: ["claude-3-haiku"]
-    rerank: ["r"]`, 1)); err == nil || !strings.Contains(err.Error(), `rerank need type "openai" or "ollama"`) {
+    rerank: ["r"]`, 1)); err == nil || !strings.Contains(err.Error(), `rerank need type "openai-chat" or "ollama"`) {
 		t.Errorf("rerank on anthropic: err = %v", err)
 	}
 

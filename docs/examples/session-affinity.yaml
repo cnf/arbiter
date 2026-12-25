@@ -66,7 +66,7 @@ providers:
     models: ["claude-3-opus-20250219", "claude-3-haiku-20250307"]
     cache_ttl: "1h"                  # overrides session_affinity.default_ttl for this provider's pins
   openrouter:
-    type: "openai"
+    type: "openai-chat"
     endpoint: "https://openrouter.ai/api/v1"
     key: "${OPENROUTER_API_KEY}"
     models: ["anthropic/claude-sonnet-4"]

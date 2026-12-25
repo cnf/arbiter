@@ -592,7 +592,7 @@ func TestDecisionsListRules(t *testing.T) {
 	for name, tc := range map[string]struct{ from, to, want string }{
 		"anthropic type": {`type: "openai"
     endpoint: "https://openrouter.ai/api/alpha/decisions"`, `type: "anthropic"
-    endpoint: "https://openrouter.ai/api/alpha/decisions"`, `decisions need type "openai"`},
+    endpoint: "https://openrouter.ai/api/alpha/decisions"`, `decisions need type "openai-chat"`},
 		"unknown type": {`decisions: ["~typesafe/jev-latest"]`, `decisions: ["~typesafe/jev-latest"]
     decisions_type: "jev"`, `unknown decisions_type "jev"`},
 		"type without models": {`decisions: ["~typesafe/jev-latest"]`, `decisions: []

@@ -899,7 +899,8 @@ footer.appfoot .spacer {
   gap: 2px; min-width: 0; padding: 2px 0;
 }
 .entry .row .main .u-preview,
-.entry .row .main .summary {
+.entry .row .main .summary,
+.entry .row .main .row-err {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%;
 }
 .entry .row .main .u-preview { color: var(--user-text); }
@@ -920,6 +921,10 @@ footer.appfoot .spacer {
 .entry .row.error-row .main .summary { color: var(--err); }
 .entry .row.error-row .dot { background: var(--err); }
 .entry .row.warn-row .main .summary { color: var(--warn); }
+/* A failed request's status and error (#140), coloured as its dot: 4xx
+ * orange, 5xx red. Also used inside a failed classifier call's child row. */
+.entry .row-err { color: var(--warn); }
+.entry .row-err.s5 { color: var(--err); }
 /* An internal request (title-generation, subagent) is NOT a user message, and
  * the list marks them apart — the .internal class carries that distinction and
  * the kind badge it hangs off.

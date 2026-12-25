@@ -212,6 +212,18 @@ func (p *Pipeline) computeCost(provider, model string, usage types.Usage) float6
 		return 0
 	}
 	const perMTok = 1_000_000.0
+	// This wire's input tokens include the cached ones, so those with a rate
+	// of their own below would be paid for twice (#141). Without a stated
+	// rate they stay at the input price.
+	if p.providers[provider].Type == "openai-responses" {
+		if mc.CacheReadCostPerMTok > 0 {
+			usage.InputTokens -= usage.CacheRead
+		}
+		if mc.CacheWriteCostPerMTok > 0 {
+			usage.InputTokens -= usage.CacheWrite
+		}
+		usage.InputTokens = max(0, usage.InputTokens)
+	}
 	return (float64(usage.InputTokens)*mc.InputCostPerMTok +
 		float64(usage.OutputTokens)*mc.OutputCostPerMTok +
 		float64(usage.CacheRead)*mc.CacheReadCostPerMTok +

@@ -13,9 +13,8 @@ import (
 // responsesRequestToNormalized: decoding its output gives back the same
 // conversation, system prompt, tools and settings.
 //
-// No upstream speaks Responses today, so nothing sends this. It exists to
-// rebuild what a Responses client sent (#119) and for a later Responses
-// upstream. kinds restores what normalizing flattened away: a tool declared
+// It rebuilds what a Responses client sent (#119) and is the base of the body
+// sent to a Responses upstream (normalizedToResponsesUpstream). kinds restores what normalizing flattened away: a tool declared
 // `custom` (freeform) is a function taking one `input` string inside Arbiter,
 // and a tool inside a `namespace` lost its namespace. Pass ToolKinds of the
 // original request, or nil when there is none (every tool is then a plain
@@ -56,6 +55,8 @@ func NormalizedToResponsesRequest(req *types.NormalizedRequest, kinds ResponsesT
 			case "attachment":
 				if b.IsImage() {
 					parts = append(parts, types.ResponsesContentPart{Type: "input_image", ImageURL: b.AttachmentURL()})
+				} else if b.IsURL {
+					parts = append(parts, types.ResponsesContentPart{Type: "input_file", FileURL: b.AttachmentURL()})
 				} else {
 					parts = append(parts, types.ResponsesContentPart{Type: "input_file", FileData: b.AttachmentURL(), Filename: b.Name})
 				}

@@ -39,6 +39,8 @@ type Translator interface {
 	NormalizedToOpenAIRequest(req *types.NormalizedRequest) (*types.OpenAIRequest, error)
 	AnthropicResponseToNormalized(resp *types.AnthropicResponse) (*types.NormalizedResponse, error)
 	OpenAIResponseToNormalized(resp *types.OpenAIResponse) (*types.NormalizedResponse, error)
+	NormalizedToResponsesUpstream(req *types.NormalizedRequest) (*types.ResponsesRequest, error)
+	ResponsesReplyToNormalized(reply *types.ResponsesReply) (*types.NormalizedResponse, error)
 }
 
 // HTTPClient calls upstream providers over plain HTTP(S).
@@ -112,6 +114,10 @@ func (c *HTTPClient) Send(ctx context.Context, route types.Route, req *types.Nor
 
 	normalized, err := wf.fromWire(c.translator, body)
 	if err != nil {
+		var ue *arbitererrors.UpstreamError
+		if errors.As(err, &ue) && ue.Provider == "" {
+			ue.Provider = route.Provider
+		}
 		return nil, err
 	}
 	return normalized, nil

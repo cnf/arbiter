@@ -20,7 +20,7 @@ const embeddingsOKBody = `{"object":"list","data":[{"object":"embedding","index"
 // bearer auth and headers, sends the routed model, and relays every other
 // field the client sent (provider extensions included) unchanged.
 func TestEmbedWireRequestShape(t *testing.T) {
-	for _, providerType := range []string{"openai", "ollama"} {
+	for _, providerType := range []string{"openai", "ollama", "openai-responses"} {
 		t.Run(providerType, func(t *testing.T) {
 			var seen http.Header
 			var path string

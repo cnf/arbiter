@@ -26,6 +26,10 @@ type ResponsesRequest struct {
 	// request carrying one is refused rather than answered without its
 	// history.
 	PreviousResponseID string `json:"previous_response_id,omitempty"`
+
+	// Store is set to false on upstream requests (#141): the API keeps every
+	// response unless told not to.
+	Store *bool `json:"store,omitempty"`
 }
 
 // ResponsesReasoning is the request's reasoning dial.
@@ -54,6 +58,23 @@ type ResponsesInputItem struct {
 	Output json.RawMessage `json:"output"`
 }
 
+// MarshalJSON writes only the fields the item's Type has: an upstream refuses
+// a function_call carrying an empty role or a null content.
+func (it ResponsesInputItem) MarshalJSON() ([]byte, error) {
+	m := map[string]interface{}{"type": it.Type}
+	switch it.Type {
+	case "function_call":
+		m["call_id"], m["name"], m["arguments"] = it.CallID, it.Name, it.Arguments
+	case "custom_tool_call":
+		m["call_id"], m["name"], m["input"] = it.CallID, it.Name, it.Input
+	case "function_call_output", "custom_tool_call_output":
+		m["call_id"], m["output"] = it.CallID, it.Output
+	default:
+		m["role"], m["content"] = it.Role, it.Content
+	}
+	return json.Marshal(m)
+}
+
 // ResponsesContentPart is one content part of a message or a tool output.
 type ResponsesContentPart struct {
 	Type     string `json:"type"` // input_text, output_text, refusal, input_image, input_file
@@ -61,6 +82,7 @@ type ResponsesContentPart struct {
 	Refusal  string `json:"refusal,omitempty"`
 	ImageURL string `json:"image_url,omitempty"` // a string here, unlike Chat Completions
 	FileData string `json:"file_data,omitempty"`
+	FileURL  string `json:"file_url,omitempty"` // written only, for a file the upstream fetches
 	Filename string `json:"filename,omitempty"`
 }
 
@@ -73,6 +95,9 @@ type ResponsesTool struct {
 	Description string                 `json:"description,omitempty"`
 	Parameters  map[string]interface{} `json:"parameters,omitempty"`
 	Format      *ResponsesToolFormat   `json:"format,omitempty"`
+	// Strict is set to false on upstream requests (#141): left out, the API
+	// tries to rewrite the schema to its strict subset.
+	Strict *bool `json:"strict,omitempty"`
 }
 
 // ResponsesToolFormat is a custom tool's input grammar.
@@ -95,6 +120,34 @@ type ResponsesResponse struct {
 	IncompleteDetails *ResponsesIncompleteDetails `json:"incomplete_details,omitempty"`
 }
 
+// ResponsesReply is a response object read from an upstream (#141). It is
+// apart from ResponsesResponse, which is what Arbiter writes: an upstream's
+// items nest their text in content parts and may be of kinds Arbiter skips.
+type ResponsesReply struct {
+	ID                string                      `json:"id"`
+	Status            string                      `json:"status"` // completed, incomplete, failed
+	Model             string                      `json:"model"`
+	Output            []ResponsesReplyItem        `json:"output"`
+	Usage             *ResponsesUsage             `json:"usage"`
+	IncompleteDetails *ResponsesIncompleteDetails `json:"incomplete_details"`
+	Error             *ResponsesError             `json:"error"`
+}
+
+// ResponsesReplyItem is one output item of an upstream's reply.
+type ResponsesReplyItem struct {
+	Type      string                 `json:"type"` // message, function_call, reasoning, ...
+	Content   []ResponsesContentPart `json:"content"`
+	CallID    string                 `json:"call_id"`
+	Name      string                 `json:"name"`
+	Arguments string                 `json:"arguments"`
+}
+
+// ResponsesError is the error of a failed response.
+type ResponsesError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
 // ResponsesIncompleteDetails says why a response stopped early.
 type ResponsesIncompleteDetails struct {
 	Reason string `json:"reason"` // "max_output_tokens"
@@ -111,7 +164,8 @@ type ResponsesUsage struct {
 
 // ResponsesInputTokensDetails carries the cached share of the input.
 type ResponsesInputTokensDetails struct {
-	CachedTokens int `json:"cached_tokens"`
+	CachedTokens     int `json:"cached_tokens"`
+	CacheWriteTokens int `json:"cache_write_tokens,omitempty"`
 }
 
 // ResponsesOutputTokensDetails carries the reasoning share of the output.

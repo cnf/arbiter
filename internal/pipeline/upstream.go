@@ -54,13 +54,6 @@ func upstreamFailureStatus(err error) int {
 // cannot drift apart silently.
 const badGatewayStatus = 502
 
-// upstreamFailureProvider names the provider a failed attempt reached, when the
-// error knows one; "" means the caller's own route provider is the answer.
-func upstreamFailureProvider(err error) string {
-	_, provider := upstreamFailure(err)
-	return provider
-}
-
 // upstreamFailure extracts the status code and serving provider from a failed
 // attempt. A non-UpstreamError (Arbiter's own translation/routing failure)
 // has no upstream status, so it records 0.
@@ -163,6 +156,7 @@ func (p *Pipeline) tryUpstream(ctx context.Context, route types.Route, req *type
 	replyHeaders.Reset()
 
 	var lastErr error
+	var trail attemptTrail
 	// Candidates skipped because the request does not fit them (#91), for the
 	// error when nothing else is left.
 	var windowMisses []string
@@ -193,7 +187,7 @@ candidates:
 			p.logCapSkip(ctx, cand, over)
 			// Not substituted, for the reason given for a cooldown below.
 			if cand.ExplicitModel {
-				return nil, nil, nil, types.Route{}, over
+				return nil, nil, nil, trail.gaveUp(), over
 			}
 			caps.add(over)
 			continue
@@ -208,7 +202,7 @@ candidates:
 			// must never get. This is also the cheaper refusal: the upstream is
 			// known to be rate-limited, so it is not contacted at all.
 			if cand.ExplicitModel {
-				return nil, nil, nil, types.Route{}, p.cooldownError(cand, until)
+				return nil, nil, nil, trail.gaveUp(), p.cooldownError(cand, until)
 			}
 			cooled = append(cooled, cand.Provider)
 			continue
@@ -251,6 +245,7 @@ candidates:
 					return nil, eventChan, errChan, cand, nil
 				}
 				lastErr = err
+				trail.fail(cand)
 				switch p.classifyUpstreamError(ctx, cand, err, time.Since(start)) {
 				case actionRetrySame:
 					continue
@@ -262,11 +257,11 @@ candidates:
 					if attempt < maxAttempts && p.waitOutCooldown(ctx, cand.Provider) {
 						continue
 					}
-					return nil, nil, nil, types.Route{}, lastErr
+					return nil, nil, nil, trail.gaveUp(), lastErr
 				case actionNextCandidate:
 					continue candidates
 				case actionFailFast:
-					return nil, nil, nil, types.Route{}, lastErr
+					return nil, nil, nil, trail.gaveUp(), lastErr
 				case actionShrinkOutput:
 					if !shrunk && p.shrinkOutputCap(ctx, cand, req, err) {
 						shrunk = true
@@ -274,7 +269,7 @@ candidates:
 						continue
 					}
 					if cand.ExplicitModel {
-						return nil, nil, nil, types.Route{}, lastErr
+						return nil, nil, nil, trail.gaveUp(), lastErr
 					}
 					continue candidates
 				case actionTooLong:
@@ -290,6 +285,7 @@ candidates:
 				return resp, nil, nil, cand, nil
 			}
 			lastErr = err
+			trail.fail(cand)
 			switch p.classifyUpstreamError(ctx, cand, err, time.Since(start)) {
 			case actionRetrySame:
 				continue
@@ -299,11 +295,11 @@ candidates:
 				if attempt < maxAttempts && p.waitOutCooldown(ctx, cand.Provider) {
 					continue
 				}
-				return nil, nil, nil, types.Route{}, lastErr
+				return nil, nil, nil, trail.gaveUp(), lastErr
 			case actionNextCandidate:
 				continue candidates
 			case actionFailFast:
-				return nil, nil, nil, types.Route{}, lastErr
+				return nil, nil, nil, trail.gaveUp(), lastErr
 			case actionShrinkOutput:
 				// See the streaming branch. Once the shrink is spent (or not
 				// possible), a routed request tries another provider — its
@@ -314,7 +310,7 @@ candidates:
 					continue
 				}
 				if cand.ExplicitModel {
-					return nil, nil, nil, types.Route{}, lastErr
+					return nil, nil, nil, trail.gaveUp(), lastErr
 				}
 				continue candidates
 			case actionTooLong:
@@ -327,7 +323,7 @@ candidates:
 	// Nothing was tried and only a cap stands in the way. With a candidate
 	// cooling down as well, the 429 below is right: that one is back soon.
 	if lastErr == nil && caps.any() && len(cooled) == 0 {
-		return nil, nil, nil, types.Route{}, caps.err()
+		return nil, nil, nil, trail.gaveUp(), caps.err()
 	}
 	if len(windowMisses) > 0 && (lastErr == nil || isContextOverflow(lastErr)) {
 		// Arbiter's own wording, never the upstream's (#98): an upstream's
@@ -338,7 +334,7 @@ candidates:
 		werr := arbitererrors.NewContextWindowError(
 			"no available model can take this request: " + strings.Join(windowMisses, "; "))
 		werr.Cause = lastErr
-		return nil, nil, nil, types.Route{}, werr
+		return nil, nil, nil, trail.gaveUp(), werr
 	}
 	if lastErr == nil {
 		// Every candidate was skipped as cooling down; surface that as a 429.
@@ -348,7 +344,7 @@ candidates:
 		}
 		lastErr = arbitererrors.NewUpstreamError(route.Provider, http.StatusTooManyRequests, msg, nil)
 	}
-	return nil, nil, nil, types.Route{}, lastErr
+	return nil, nil, nil, trail.gaveUp(), lastErr
 }
 
 // tooLongMiss is the window-miss entry for a candidate whose upstream refused

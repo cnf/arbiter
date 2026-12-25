@@ -277,21 +277,18 @@ func (p *Pipeline) executeStream(ctx context.Context, traceID string, route type
 	_, eventChan, errChan, served, err := p.tryUpstream(ctx, route, req)
 	if err != nil {
 		p.logger.LogError(ctx, "error", err, map[string]interface{}{"provider": route.Provider})
-		status, provider := upstreamFailureStatus(err), upstreamFailureProvider(err)
-		if provider == "" {
-			provider = route.Provider
-		}
-		p.recordClient(req, provider, store.Event{
+		on, origin := failedOn(route, served, err)
+		p.recordClient(req, on.Provider, store.Event{
 			TraceID:              traceID,
 			SessionKey:           sessionKey,
 			ThreadKey:            req.ThreadKey,
 			Format:               req.OriginalFormat,
-			Provider:             provider,
-			Model:                route.Model,
+			Provider:             on.Provider,
+			Model:                on.Model,
 			AliasUsed:            p.aliasName(req.Model),
-			RoutingRationale:     route.Rationale,
-			RouteSource:          route.Source,
-			PinOriginJSON:        encodeOrigin(route.PinOrigin),
+			RoutingRationale:     on.Rationale,
+			RouteSource:          on.Source,
+			PinOriginJSON:        encodeOrigin(on.PinOrigin),
 			Domain:               sig.Domain,
 			RequestKind:          sig.RequestKind,
 			Difficulty:           sig.Difficulty,
@@ -302,9 +299,9 @@ func (p *Pipeline) executeStream(ctx context.Context, traceID string, route type
 			ClientEffort:         sig.ClientEffort,
 			ArrivalTs:            start,
 			LatencyMs:            time.Since(start).Milliseconds(),
-			StatusCode:           status,
+			StatusCode:           upstreamFailureStatus(err),
 			Error:                err.Error(),
-			ErrorOrigin:          refusalOrigin(err),
+			ErrorOrigin:          origin,
 			Stream:               true,
 			Content:              contentOrNil(content),
 			Headers:              headers,

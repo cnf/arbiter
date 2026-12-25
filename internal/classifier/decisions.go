@@ -289,7 +289,11 @@ func (c *DecisionsClassifier) tryDecide(ctx context.Context, req *types.Normaliz
 	defer cancel()
 
 	var last *types.ClassifierCallInfo
+	var earlier []*types.ClassifierCallInfo
 	for _, route := range candidates {
+		if last != nil {
+			earlier = append(earlier, failedAttempt(last))
+		}
 		start := time.Now()
 		resp, err := c.client.Decide(cctx, route, decisionReq)
 		latency := time.Since(start).Milliseconds()
@@ -339,7 +343,11 @@ func (c *DecisionsClassifier) tryDecide(ctx context.Context, req *types.Normaliz
 			// whether the rubric or the endpoint is at fault.
 			info.Error = strings.Join(dropped, "; ")
 		}
+		info.Earlier = earlier
 		return answered, info, true
+	}
+	if last != nil {
+		last.Earlier = earlier
 	}
 	return nil, last, false
 }

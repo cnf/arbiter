@@ -25,6 +25,10 @@ type LatencyMedian struct {
 // stopped answering.
 const modelFailedSQL = "(" + errorStatusSQL + " AND NOT (COALESCE(error_origin, '') = 'arbiter' AND status_code <> 504))"
 
+// callFailedSQL is errorStatusSQL plus a classifier reply with nothing usable in
+// it (#144), whose status is 200.
+const callFailedSQL = "(" + errorStatusSQL + " OR unusable IS NOT NULL)"
+
 // repeatArgs binds the same arguments for each of n query parts.
 func repeatArgs(args []interface{}, n int) []interface{} {
 	out := make([]interface{}, 0, len(args)*n)
@@ -61,7 +65,8 @@ WHERE `+where+` AND stream AND NOT too_long`, repeatArgs(args, 3))
 // That is upstream_ms for a client request, whose latency_ms also counts
 // classification and failed attempts, and latency_ms for a classifier call,
 // which is timed per attempt. Failed calls are left out of the median, since a
-// fast refusal is not a fast model.
+// fast refusal is not a fast model; so is a classifier reply with nothing
+// usable in it, which counts as a failure (#144).
 func (r *Reader) WholeReplyMedians(ctx context.Context, w Window) ([]LatencyMedian, error) {
 	where, args := w.tsClause("ts")
 	const (
@@ -71,11 +76,11 @@ func (r *Reader) WholeReplyMedians(ctx context.Context, w Window) ([]LatencyMedi
 	return r.medians(ctx, "whole reply medians", `
 SELECT provider, model, `+value+`, 0
 FROM requests
-WHERE `+where+` AND `+calls+` AND `+value+` > 0 AND NOT `+errorStatusSQL+`
+WHERE `+where+` AND `+calls+` AND `+value+` > 0 AND NOT `+callFailedSQL+`
 UNION ALL
 SELECT provider, model, 0, 1
 FROM requests
-WHERE `+where+` AND `+calls+` AND `+modelFailedSQL+`
+WHERE `+where+` AND `+calls+` AND (`+modelFailedSQL+` OR unusable IS NOT NULL)
 UNION ALL
 SELECT provider, model, 0, 1
 FROM failed_attempts

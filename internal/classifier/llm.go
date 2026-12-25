@@ -267,6 +267,7 @@ func (c *LLMClassifier) tryClassify(ctx context.Context, req *types.NormalizedRe
 		}
 		if !isLabel {
 			lastCall.Error = fmt.Sprintf("reply %q did not match any configured label", reply)
+			lastCall.Unusable = true
 			continue
 		}
 		lastCall.Earlier = earlier

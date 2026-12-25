@@ -77,7 +77,8 @@ CREATE TABLE IF NOT EXISTS requests (
     pin_origin_json       TEXT,                -- on a pin hit, the turn that recorded the pin and why it routed there (#112): {"trace_id","source","rationale"}. NULL = not a pin hit, or the pin predates origins
     user_turn             INTEGER,             -- which user turn of its conversation this request serves (#123): the count of user messages carrying no tool_result, as the client sent them. NULL = no user message, or recorded before #123
     item_count            INTEGER,             -- one-shot calls (#127): inputs embedded / documents reranked, as the client sent them. NULL = chat, or the body's shape did not say
-    upstream_ms           INTEGER              -- non-streamed client calls (#146): from sending the request to the provider that answered until its whole reply. Unlike latency_ms it leaves out classification and failed attempts. NULL = streamed, failed, or recorded before #146
+    upstream_ms           INTEGER,             -- non-streamed client calls (#146): from sending the request to the provider that answered until its whole reply. Unlike latency_ms it leaves out classification and failed attempts. NULL = streamed, failed, or recorded before #146
+    unusable              INTEGER              -- 1 when a classifier call was answered (status 200) with nothing usable in it (#144): a failure of the model. NULL otherwise, also for a decisions call that answered only some questions
 );
 
 CREATE INDEX IF NOT EXISTS idx_requests_trace ON requests(trace_id);

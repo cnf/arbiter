@@ -150,3 +150,47 @@ func TestWholeReplyMediansPoolsBothKinds(t *testing.T) {
 		t.Errorf("got %+v, want 200 ms over 3", got)
 	}
 }
+
+// A classifier reply with nothing usable in it is a failure, not a fast
+// success (#144). A decisions call that answered only some of its questions
+// has an error on its row too, and stays a success.
+func TestUnusableClassifierReplyIsAFailure(t *testing.T) {
+	r, db := newTestReader(t)
+	now := time.Now().UTC()
+	add := func(model string, ms int64, errText string, unusable bool) {
+		insertRow(t, db, Event{Ts: now, Provider: "p", Model: model, Kind: "classifier", LatencyMs: ms, StatusCode: 200, Error: errText, Unusable: unusable})
+	}
+	for i := 0; i < 3; i++ {
+		add("nonsense", 5, `reply "" did not match any configured label`, true)
+	}
+	add("partial", 300, "question workload: no answer", false)
+	add("good", 200, "", false)
+
+	rows, err := r.WholeReplyMedians(context.Background(), WindowFrom(24*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]LatencyMedian{}
+	for _, m := range rows {
+		got[m.Model] = m
+	}
+	if m := got["nonsense"]; m.Samples != 0 || m.Failures != 3 {
+		t.Errorf("nonsense = %+v, want 0 samples, 3 failures", m)
+	}
+	if m := got["partial"]; m.Samples != 1 || m.MedianMs != 300 || m.Failures != 0 {
+		t.Errorf("partial = %+v, want 300 ms over 1, no failure", m)
+	}
+	if m := got["good"]; m.Samples != 1 || m.Failures != 0 {
+		t.Errorf("good = %+v, want 1 sample, no failure", m)
+	}
+
+	usage, err := r.ClassifierUsage(context.Background(), WindowFrom(24*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, u := range usage {
+		if want := map[string]int64{"nonsense": 3}[u.Model]; u.Errors != want {
+			t.Errorf("%s: %d failed calls on the Models page, want %d", u.Model, u.Errors, want)
+		}
+	}
+}

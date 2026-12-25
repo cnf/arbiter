@@ -298,8 +298,9 @@ the same way. A member with no successful request and at least 3 failed ones
 in the last 24 hours is *failing*: it ranks after the measured members instead of
 being tried first on every request, until its failures age out. A failure
 counts once per request, retries included, and also when another provider then
-answered. Being skipped (a cooldown, a cap) and refusing a request as too long
-do not count. It needs no catalog row. Without a store (`storage.path`
+answered. A classifier reply with nothing usable in it, such as an empty one,
+is a failure too, although its status is 200. Being skipped (a cooldown, a cap)
+and refusing a request as too long do not count. It needs no catalog row. Without a store (`storage.path`
 unset) nothing is measured and the first-listed member wins. A conversation
 pinned to a member stays on it regardless.
 

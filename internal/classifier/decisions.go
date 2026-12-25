@@ -322,6 +322,7 @@ func (c *DecisionsClassifier) tryDecide(ctx context.Context, req *types.Normaliz
 			if info.Error == "" {
 				info.Error = "decision response answered none of the configured questions"
 			}
+			info.Unusable = true
 			last = info
 			continue
 		}

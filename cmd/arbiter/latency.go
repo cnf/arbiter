@@ -51,9 +51,8 @@ func refreshLatency(ctx context.Context, reader *store.Reader, measured *router.
 		read func(context.Context, store.Window) ([]store.LatencyMedian, error)
 		set  func(map[[2]string]router.LatencySample)
 	}{
-		{"streamed client requests", reader.TTFTMedians, measured.Set},
-		{"non-streamed client requests", reader.NonStreamedMedians, measured.SetNonStreamed},
-		{"classifier calls", reader.ClassifierLatencyMedians, measured.SetClassifier},
+		{"streamed requests", reader.TTFTMedians, measured.SetTTFT},
+		{"calls that are not streamed", reader.WholeReplyMedians, measured.SetWholeReply},
 	} {
 		recent, err := t.read(ctx, store.WindowFrom(router.LatencyWindow))
 		var long []store.LatencyMedian

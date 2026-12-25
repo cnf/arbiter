@@ -300,20 +300,20 @@ being tried first on every request, until its failures age out. It needs no cata
 unset) nothing is measured and the first-listed member wins. A conversation
 pinned to a member stays on it regardless.
 
-Client requests that are not streamed have no time to first token, so they
-have a ranking of their own: the median time from sending the request to the
-provider until its whole reply. The two are never mixed, so a group can pick
-one member for streamed requests and another for the rest. Total time also
-grows with the length of the answer, so this ranking says most about a group
-that serves one kind of request, such as titles.
+Calls that are not streamed have no time to first token, so they have a
+ranking of their own: the median time from sending the call to the provider
+until its whole reply. It covers client requests sent without streaming and
+every classifier call, with the same window, sample minimum and refresh. The
+two rankings are never mixed, so a group can pick one member for streamed
+requests and another for the rest. The time to a whole reply also grows with
+the length of the answer, so that ranking says most about a group that serves
+one kind of call, such as titles. A model used both for classifying and for
+longer requests gets a blend of the two.
 
-A classifier's own call through a `fastest` group ranks on classifier calls
-instead: they are not streamed, so the median is their total latency
-(successful calls only), with the same window, sample minimum and refresh.
-
-The Models page lists every `fastest` group with a ranking for each kind of
-call it gets, each member's median and sample count, and marks the member
-that kind of call would get now.
+The Models page lists every `fastest` group with one row per member: its time
+to first token (TTFT), its latency to the whole reply, the sample count behind
+each, and the member each ranking would pick now. A column a group has no use
+for is blank; for a group a decisions classifier uses, that is always TTFT.
 
 The cost strategies read the `model_catalog` block — static figures, keyed by
 provider+model, in USD per million tokens. Members

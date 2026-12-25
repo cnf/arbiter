@@ -44,30 +44,19 @@ type modelsView struct {
 	Fastest []fastestGroupView
 }
 
-// fastestGroupView is one `select: fastest` group on the Models page. A
-// group ranks once per kind of caller that reaches it, so it has one
-// ranking for client traffic, one for classifier calls, or both.
+// fastestGroupView is one `select: fastest` group on the Models page.
 type fastestGroupView struct {
-	Name     string
-	Rankings []fastestRanking
-}
-
-// fastestRanking is how a group ranks for one kind of caller: For names it
-// ("client", "client, not streamed" or "classifier"), and each member carries
-// the one median that caller ranks on.
-type fastestRanking struct {
-	For     string
-	Gets    string // who gets the pick, for the tag's title
-	Metric  string // what the median measures, for the cell's title
+	Name    string
 	Members []fastestMemberView
 }
 
-// fastestMemberView is one member: what it resolves to, its median, and
-// whether this ranking's caller would get it now.
+// fastestMemberView is one member's row: what it resolves to and its two
+// medians. A cell is nil, shown as a dash, when the group has no use for that
+// ranking (see fastestViews).
 type fastestMemberView struct {
-	Target string // provider/model, with "via <alias>" when it names one
-	Median latencyCell
-	Pick   bool
+	Target  string // provider/model, with "via <alias>" when it names one
+	TTFT    *latencyCell
+	Latency *latencyCell
 }
 
 // latencyCell is one median as shown: the median, the sample count, and
@@ -82,6 +71,7 @@ type latencyCell struct {
 	// after the measured ones (#138).
 	Failing bool
 	Long    bool // over 7 days, for too few samples in 24h (#146)
+	Pick    bool // this ranking's calls get this member now
 }
 
 // Text renders the cell: "820ms · 37" when it counts ("820ms · 37 in 7d" when
@@ -106,44 +96,44 @@ func newLatencyCell(s router.LatencySample) latencyCell {
 		Counts: s.State() == router.Measured, Failing: s.State() == router.Failing}
 }
 
-// fastestViews turns the router's report into the page's rows, one ranking
-// per kind of caller the config lets reach each group (see fastestUses).
+// fastestViews turns the router's report into the page's rows: one per
+// member, with its time to first token and its latency to the whole reply. A
+// column the group has no use for is left blank, so it does not sit at
+// "measuring 0/5" for calls that never come:
+//   - TTFT where nothing streams: a group a decisions classifier uses, whose
+//     answer is one unit (even if a member is also a chat model), and one only
+//     classifiers reach;
+//   - otherwise the column without data, when the other has some.
 func fastestViews(groups []router.FastestGroup, cfg *config.Config) []fastestGroupView {
-	clients, classifiers := fastestUses(cfg)
+	uses := fastestUses(cfg)
+	ttft := func(m router.FastestMember) router.LatencySample { return m.TTFT }
+	whole := func(m router.FastestMember) router.LatencySample { return m.WholeReply }
 	out := make([]fastestGroupView, 0, len(groups))
 	for _, g := range groups {
+		hasTTFT, hasWhole := anyMeasured(g.Members, ttft), anyMeasured(g.Members, whole)
+		showTTFT := hasTTFT || !hasWhole
+		if uses.decisions[g.Name] || (uses.classifiers[g.Name] && !uses.clients[g.Name]) {
+			showTTFT = false
+		}
+		showWhole := hasWhole || !hasTTFT || uses.classifiers[g.Name]
+
 		gv := fastestGroupView{Name: g.Name}
-		ranking := func(forWhat, gets, metric string, pick int, sample func(router.FastestMember) router.LatencySample) {
-			rk := fastestRanking{For: forWhat, Gets: gets, Metric: metric}
-			for i, m := range g.Members {
-				target := m.Provider + "/" + m.Model
-				if m.Alias != "" {
-					target += " via " + m.Alias
-				}
-				rk.Members = append(rk.Members, fastestMemberView{Target: target, Median: newLatencyCell(sample(m)), Pick: i == pick})
+		for i, m := range g.Members {
+			row := fastestMemberView{Target: m.Provider + "/" + m.Model}
+			if m.Alias != "" {
+				row.Target += " via " + m.Alias
 			}
-			gv.Rankings = append(gv.Rankings, rk)
-		}
-		streamed := func(m router.FastestMember) router.LatencySample { return m.Client }
-		nonStreamed := func(m router.FastestMember) router.LatencySample { return m.NonStreamed }
-		// A group nothing seems to reach still shows its client ranking:
-		// a client can name any non-internal alias, and an empty card would
-		// hide what it would pick.
-		if clients[g.Name] || !classifiers[g.Name] {
-			// Streamed and non-streamed requests rank apart (#146). Only the
-			// kinds the members have seen are shown, so a group that never
-			// streams does not sit at "measuring 0/5"; streamed when neither.
-			hasNonStreamed := anyMeasured(g.Members, nonStreamed)
-			if !hasNonStreamed || anyMeasured(g.Members, streamed) {
-				ranking("client", "a streamed client request to", "median time to first token of streamed client requests · samples", g.Pick, streamed)
+			if showTTFT {
+				c := newLatencyCell(m.TTFT)
+				c.Pick = i == g.TTFTPick
+				row.TTFT = &c
 			}
-			if hasNonStreamed {
-				ranking("client, not streamed", "a non-streamed client request to", "median time at the provider of non-streamed client requests, from sending to the whole reply · samples", g.NonStreamedPick, nonStreamed)
+			if showWhole {
+				c := newLatencyCell(m.WholeReply)
+				c.Pick = i == g.WholeReplyPick
+				row.Latency = &c
 			}
-		}
-		if classifiers[g.Name] {
-			ranking("classifier", "a classifier calling through", "median total latency of successful classifier calls · samples", g.ClassifierPick,
-				func(m router.FastestMember) router.LatencySample { return m.Classifier })
+			gv.Members = append(gv.Members, row)
 		}
 		out = append(out, gv)
 	}
@@ -160,16 +150,20 @@ func anyMeasured(members []router.FastestMember, sample func(router.FastestMembe
 	return false
 }
 
+// aliasUses is which aliases each kind of caller can reach, by name.
+type aliasUses struct{ clients, classifiers, decisions map[string]bool }
+
 // fastestUses reports which aliases client traffic and classifier calls can
-// reach, by name. Clients reach every non-internal alias and every alias a
-// routing rule targets; classifiers reach the aliases their `alias:` names.
-// Either reaches the aliases those name as group members or pinned
-// providers, which is how a nested group is ranked for the same caller.
-func fastestUses(cfg *config.Config) (clients, classifiers map[string]bool) {
+// reach. Clients reach every non-internal alias and every alias a routing rule
+// targets; classifiers reach the aliases their `alias:` names, and decisions
+// is the part of those a decisions classifier names. Each reaches the aliases
+// those name as group members or pinned providers, too.
+func fastestUses(cfg *config.Config) aliasUses {
+	clients, classifiers, decisions := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	uses := aliasUses{clients, classifiers, decisions}
 	if cfg == nil {
-		return nil, nil
+		return uses
 	}
-	clients, classifiers = map[string]bool{}, map[string]bool{}
 	var walk func(name string, into map[string]bool)
 	walk = func(name string, into map[string]bool) {
 		a, ok := cfg.Aliases[name]
@@ -201,9 +195,12 @@ func fastestUses(cfg *config.Config) (clients, classifiers map[string]bool) {
 	for _, cc := range cfg.Classifiers {
 		if a, _ := cc.Config["alias"].(string); a != "" {
 			walk(a, classifiers)
+			if cc.Type == "decisions" {
+				walk(a, decisions)
+			}
 		}
 	}
-	return clients, classifiers
+	return uses
 }
 
 // modelsProvider is one provider's card.

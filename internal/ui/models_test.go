@@ -303,133 +303,88 @@ func TestModelsPageCoolsOnlyLiveProviders(t *testing.T) {
 	}
 }
 
-// The fastest-groups card (#137) shows one median per row, for the caller a
-// ranking is for: a group only clients reach ranks once on client TTFT, one
-// only classifiers reach (internal, named by a classifier's alias) once on
-// classifier latency, and one both reach gets both rankings, each with its
-// own pick. Reported as "two columns look like every member needs both".
-func TestModelsFastestRanksOncePerCaller(t *testing.T) {
+// The fastest-groups card has one row per member, with a TTFT and a latency
+// column, each with its own pick. A column the group has no use for is blank:
+// reported live as rows stuck at "measuring 0/5" for calls that never come.
+func TestModelsFastestColumns(t *testing.T) {
 	cfg := modelsTestConfig()
 	cfg.Aliases = map[string]config.AliasConfig{
-		"chat":  {Type: "group", Select: "fastest"},
-		"judge": {Type: "group", Select: "fastest", Internal: true},
-		"both":  {Type: "group", Select: "fastest"},
+		"chat":      {Type: "group", Select: "fastest"},
+		"decisions": {Type: "group", Select: "fastest"},
+		"judge":     {Type: "group", Select: "fastest", Internal: true},
+		"both":      {Type: "group", Select: "fastest"},
 	}
 	cfg.Classifiers = []config.ClassifierConfig{
+		{Name: "d", Type: "decisions", Config: map[string]interface{}{"alias": "decisions"}},
 		{Name: "j", Type: "llm", Config: map[string]interface{}{"alias": "judge"}},
 		{Name: "b", Type: "llm", Config: map[string]interface{}{"alias": "both"}},
 	}
-	members := []router.FastestMember{
-		{Provider: "claude", Model: "claude-sonnet-5",
-			Client:     router.LatencySample{MedianMs: 820, Samples: 37},
-			Classifier: router.LatencySample{MedianMs: 400, Samples: 2}},
-		{Alias: "fast-alias", Provider: "openrouter", Model: "vendor/model",
-			Client:     router.LatencySample{MedianMs: 300, Samples: 12},
-			Classifier: router.LatencySample{MedianMs: 1900, Samples: 9}},
+	some := router.LatencySample{MedianMs: 700, Samples: 9}
+	failed := router.LatencySample{Failures: 1}
+	const blank, empty, full = "-", "measuring 0/5", "700ms · 9"
+	for _, c := range []struct {
+		name, group  string
+		ttft, whole  router.LatencySample
+		wantT, wantL string
+	}{
+		{"no data", "chat", router.LatencySample{}, router.LatencySample{}, empty, empty},
+		{"streamed only", "chat", some, router.LatencySample{}, full, blank},
+		{"never streams", "chat", router.LatencySample{}, some, blank, full},
+		{"both kinds", "chat", some, some, full, full},
+		{"failures are data", "chat", router.LatencySample{}, failed, blank, empty},
+		// gpt-6-luna is both a chat and a decision model.
+		{"decisions, member also streams", "decisions", some, some, blank, full},
+		{"decisions, no data", "decisions", router.LatencySample{}, router.LatencySample{}, blank, empty},
+		{"only a classifier, member also streams", "judge", some, router.LatencySample{}, blank, empty},
+		{"llm classifier and clients", "both", some, router.LatencySample{}, full, empty},
+	} {
+		m := router.FastestMember{Provider: "claude", Model: "claude-sonnet-5", TTFT: c.ttft, WholeReply: c.whole}
+		row := fastestViews([]router.FastestGroup{{Name: c.group, Members: []router.FastestMember{m}}}, cfg)[0].Members[0]
+		text := func(cell *latencyCell) string {
+			if cell == nil {
+				return blank
+			}
+			return cell.Text()
+		}
+		if text(row.TTFT) != c.wantT || text(row.Latency) != c.wantL {
+			t.Errorf("%s: TTFT %q, latency %q; want %q, %q", c.name, text(row.TTFT), text(row.Latency), c.wantT, c.wantL)
+		}
 	}
+
 	h := newTestHandler()
 	h.SetConfig(cfg)
 	h.SetFastest(func(*config.Config) []router.FastestGroup {
+		members := []router.FastestMember{
+			{Provider: "claude", Model: "claude-sonnet-5",
+				TTFT:       router.LatencySample{MedianMs: 820, Samples: 37},
+				WholeReply: router.LatencySample{MedianMs: 1200, Samples: 6}},
+			{Alias: "fast-alias", Provider: "openrouter", Model: "vendor/model",
+				TTFT:       router.LatencySample{MedianMs: 300, Samples: 12},
+				WholeReply: router.LatencySample{MedianMs: 1900, Samples: 9}},
+		}
 		return []router.FastestGroup{
-			{Name: "both", Members: members, Pick: 1, ClassifierPick: 0},
-			{Name: "chat", Members: members, Pick: 1, ClassifierPick: 0},
-			{Name: "judge", Members: members, Pick: 1, ClassifierPick: 0},
+			{Name: "chat", Members: members, TTFTPick: 1, WholeReplyPick: 0},
+			{Name: "decisions", Members: members[:1]},
 		}
 	})
 	body := serve(t, h, "GET", "/admin/ui/models", false).Body.String()
 	card := body[strings.Index(body, "models-fastest"):]
 	card = card[:strings.Index(card, "</table>")]
-	rows := regexp.MustCompile(`(?s)<tr>\s*<td class="mono">([^<]*)</td>\s*<td>([^<]*)</td>\s*<td class="mono">([^<]*)</td>\s*<td[^>]*>(.*?)</td>`).FindAllStringSubmatch(card, -1)
-
-	type row struct{ group, forWhat, target, cell string }
-	var got []row
-	group, forWhat := "", ""
-	for _, m := range rows {
-		if m[1] != "" {
-			group = m[1]
+	var got []string
+	for _, tr := range regexp.MustCompile(`(?s)<tr>(.*?)</tr>`).FindAllStringSubmatch(card, -1)[1:] {
+		var cells []string
+		for _, td := range regexp.MustCompile(`(?s)<td[^>]*>(.*?)</td>`).FindAllStringSubmatch(tr[1], -1) {
+			cells = append(cells, strings.TrimSpace(regexp.MustCompile(`<[^>]*>`).ReplaceAllString(td[1], "")))
 		}
-		if m[2] != "" {
-			forWhat = m[2]
-		}
-		got = append(got, row{group, forWhat, m[3], m[4]})
+		got = append(got, strings.Join(cells, " | "))
 	}
-	count := func(g, f string) int {
-		n := 0
-		for _, r := range got {
-			if r.group == g && r.forWhat == f {
-				n++
-			}
-		}
-		return n
+	want := []string{
+		"chat | claude/claude-sonnet-5 | 820ms · 37 | 1.2s · 6 pick",
+		" | openrouter/vendor/model via fast-alias | 300ms · 12 pick | 1.9s · 9",
+		"decisions | claude/claude-sonnet-5 | — | 1.2s · 6 pick",
 	}
-	for _, c := range []struct {
-		group              string
-		client, classifier int
-	}{{"chat", 2, 0}, {"judge", 0, 2}, {"both", 2, 2}} {
-		if count(c.group, "client") != c.client || count(c.group, "classifier") != c.classifier {
-			t.Errorf("group %s: %d client / %d classifier rows, want %d / %d", c.group,
-				count(c.group, "client"), count(c.group, "classifier"), c.client, c.classifier)
-		}
-	}
-	for _, r := range got {
-		pick := strings.Contains(r.cell, `class="models-pick"`)
-		switch {
-		case r.forWhat == "client" && strings.HasPrefix(r.target, "claude/"):
-			if !strings.Contains(r.cell, "820ms · 37") || pick {
-				t.Errorf("%s client sonnet cell = %q, want 820ms · 37, no pick", r.group, r.cell)
-			}
-		case r.forWhat == "client":
-			if !strings.Contains(r.cell, "300ms · 12") || !pick {
-				t.Errorf("%s client openrouter cell = %q, want 300ms · 12 with pick", r.group, r.cell)
-			}
-		case strings.HasPrefix(r.target, "claude/"):
-			if !strings.Contains(r.cell, "measuring 2/5") || !pick {
-				t.Errorf("%s classifier sonnet cell = %q, want measuring 2/5 with pick", r.group, r.cell)
-			}
-		default:
-			if !strings.Contains(r.cell, "1.9s · 9") || pick {
-				t.Errorf("%s classifier openrouter cell = %q, want 1.9s · 9, no pick", r.group, r.cell)
-			}
-		}
-	}
-	if !strings.Contains(card, "openrouter/vendor/model via fast-alias") {
-		t.Error("alias member not shown as its target via the alias")
-	}
-}
-
-// A group shows a ranking per kind of client request its members have seen
-// (#146). Reported live as a title group stuck at "measuring 0/5" although it
-// was getting calls: none of them were streamed.
-func TestModelsFastestNonStreamedRanking(t *testing.T) {
-	some := router.LatencySample{MedianMs: 700, Samples: 9}
-	for name, c := range map[string]struct {
-		m    router.FastestMember
-		want []string
-	}{
-		"none yet":      {router.FastestMember{}, []string{"client"}},
-		"streamed only": {router.FastestMember{Client: some}, []string{"client"}},
-		"never streams": {router.FastestMember{NonStreamed: some}, []string{"client, not streamed"}},
-		"both":          {router.FastestMember{Client: some, NonStreamed: some}, []string{"client", "client, not streamed"}},
-		"only failures": {router.FastestMember{NonStreamed: router.LatencySample{Failures: 1}}, []string{"client, not streamed"}},
-	} {
-		c.m.Provider, c.m.Model = "claude", "claude-sonnet-5"
-		v := fastestViews([]router.FastestGroup{{Name: "g", Members: []router.FastestMember{c.m}}}, modelsTestConfig())
-		var got []string
-		for _, rk := range v[0].Rankings {
-			got = append(got, rk.For)
-		}
-		if strings.Join(got, "|") != strings.Join(c.want, "|") {
-			t.Errorf("%s: rankings = %q, want %q", name, got, c.want)
-		}
-	}
-	h := newTestHandler()
-	h.SetConfig(modelsTestConfig())
-	h.SetFastest(func(*config.Config) []router.FastestGroup {
-		return []router.FastestGroup{{Name: "g", Members: []router.FastestMember{{Provider: "claude", Model: "claude-sonnet-5", NonStreamed: some}}}}
-	})
-	body := serve(t, h, "GET", "/admin/ui/models", false).Body.String()
-	if !strings.Contains(body, "700ms · 9") || !strings.Contains(body, "a non-streamed client request to this group gets this member now") {
-		t.Error("page lacks the non-streamed median or its pick")
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("rows:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
 
@@ -476,9 +431,9 @@ func TestModelsFastestFailingCell(t *testing.T) {
 	h.SetConfig(cfg)
 	h.SetFastest(func(*config.Config) []router.FastestGroup {
 		return []router.FastestGroup{{Name: "chat", Members: []router.FastestMember{
-			{Provider: "claude", Model: "claude-sonnet-5", Client: router.LatencySample{Failures: 4}},
-			{Provider: "openrouter", Model: "vendor/model", Client: router.LatencySample{Failures: 2}},
-		}, Pick: 1}}
+			{Provider: "claude", Model: "claude-sonnet-5", TTFT: router.LatencySample{Failures: 4}},
+			{Provider: "openrouter", Model: "vendor/model", TTFT: router.LatencySample{Failures: 2}},
+		}, TTFTPick: 1}}
 	})
 	body := serve(t, h, "GET", "/admin/ui/models", false).Body.String()
 	if !regexp.MustCompile(`class="num models-failing"[^>]*>failing · 4 errors<`).MatchString(body) {

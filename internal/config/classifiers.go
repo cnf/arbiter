@@ -38,6 +38,9 @@ func (c *Config) validateLLMClassifiers() error {
 			return arbitererrors.NewConfigError(fmt.Sprintf("classifier %q: type \"llm\" requires exactly one of \"alias\" or \"model\"", cc.Name), nil)
 		}
 		if model != "" {
+			if err := c.modelNotAlias(cc.Name, model); err != nil {
+				return err
+			}
 			// The model must be declared by some configured provider, or the
 			// classifier's call can only fail at request time.
 			if !c.modelDeclared(model) {
@@ -150,6 +153,9 @@ func (c *Config) validateDecisionsClassifiers() error {
 			return arbitererrors.NewConfigError(fmt.Sprintf("classifier %q: type \"decisions\" requires exactly one of \"alias\" or \"model\"", cc.Name), nil)
 		}
 		if model != "" {
+			if err := c.modelNotAlias(cc.Name, model); err != nil {
+				return err
+			}
 			// A decisions classifier's call goes to the decisions endpoint,
 			// not /chat/completions, so its model must be listed under some
 			// provider's decisions:.
@@ -390,6 +396,16 @@ func validateScoreQuestion(classifierName, qname string, q map[string]interface{
 		}
 	}
 	return nil
+}
+
+// modelNotAlias refuses a classifier whose model: names an alias, pointing at
+// the key that takes one. No model can share an alias's name (validateAliases),
+// so this never refuses a real model.
+func (c *Config) modelNotAlias(classifier, model string) error {
+	if _, ok := c.Aliases[model]; !ok {
+		return nil
+	}
+	return arbitererrors.NewConfigError(fmt.Sprintf("classifier %q: \"model\" takes a provider's model name, but %q is an alias; write alias: %q instead", classifier, model, model), nil)
 }
 
 // modelDeclared reports whether model is a declared model of some configured

@@ -104,3 +104,51 @@ func TestGroupMixingThroughAliasRejected(t *testing.T) {
 		t.Errorf("err = %v, want the mixed group refused", err)
 	}
 }
+
+// A classifier's model: takes a real model name. Naming an alias there says to
+// use alias:, and the error is located on the model: line.
+func TestClassifierModelNamingAliasHintsAtAliasKey(t *testing.T) {
+	const keywords = `
+classifiers:
+  - name: "kw"
+    type: "heuristic"
+    axis: "domain"
+    config: { keywords: { code: ["write"] } }
+`
+	for _, tc := range []struct{ name, classifier string }{
+		{"llm", `  - name: "ask"
+    type: "llm"
+    axis: "domain"
+    config:
+      model: "opus"
+      labels: ["code", "chat"]
+      fallback: "kw"
+`},
+		{"decisions", `  - name: "ask"
+    type: "decisions"
+    config:
+      model: "opus"
+      questions: { q: { type: "boolean" } }
+      fallback: "kw"
+`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := latestConfig(`"claude-opus-5-6"`, opusAlias+keywords+tc.classifier)
+			err := loadConfig(t, raw)
+			if err == nil || !strings.Contains(err.Error(), `"opus" is an alias; write alias: "opus" instead`) {
+				t.Fatalf("err = %v, want the alias: hint", err)
+			}
+			line := LocateError([]byte(raw), err.Error())
+			if got := strings.Split(raw, "\n")[max(line-1, 0)]; !strings.Contains(got, `model: "opus"`) {
+				t.Errorf("located at line %d (%q), want the model: line", line, got)
+			}
+		})
+	}
+
+	// The same classifier with alias: loads.
+	loadConfigOK(t, latestConfig(`"claude-opus-5-6"`, opusAlias+keywords+`  - name: "ask"
+    type: "llm"
+    axis: "domain"
+    config: { alias: "opus", labels: ["code", "chat"], fallback: "kw" }
+`))
+}

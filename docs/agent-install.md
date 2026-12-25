@@ -53,7 +53,7 @@ One provider, one pinned alias, one catch-all policy rule, optional `storage.pat
 version: "1.0"
 providers:
   local:
-    type: "openai"
+    type: "openai-chat"
     endpoint: "http://localhost:11434/v1"
     models: ["llama3.2"]
 aliases:

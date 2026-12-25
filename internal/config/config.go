@@ -319,8 +319,10 @@ type RoutingConfig struct {
 
 // ProviderConfig defines an upstream provider.
 type ProviderConfig struct {
-	// The upstream's API: anthropic, openai (any OpenAI-compatible server)
-	// or ollama.
+	// The upstream's API: anthropic, openai-responses (OpenAI itself, whose
+	// newer models need it for tool calls), openai-chat (Chat Completions,
+	// any OpenAI-compatible server) or ollama. The old name openai means
+	// openai-chat.
 	Type string `yaml:"type"`
 	// Base URL of the upstream API, for example https://api.anthropic.com
 	// or http://localhost:4000/v1. A trailing slash is removed.
@@ -332,7 +334,7 @@ type ProviderConfig struct {
 	// can be routed to.
 	Models []string `yaml:"models"`
 	// The embedding models this provider serves, by their upstream names
-	// (openai and ollama types only). Kept apart from models so a chat
+	// (not on the anthropic type). Kept apart from models so a chat
 	// request can never be routed to one; a model that does both is listed
 	// in both.
 	//
@@ -340,14 +342,14 @@ type ProviderConfig struct {
 	// default", fallbacks, /models) reads Models alone, so a separate list is
 	// what keeps them chat-only without each one learning about modes.
 	Embeddings []string `yaml:"embeddings,omitempty"`
-	// The rerank models this provider serves (openai and ollama types
-	// only), for /v1/rerank in the Cohere/Jina shape. Kept apart from models
+	// The rerank models this provider serves (not on the anthropic
+	// type), for /v1/rerank in the Cohere/Jina shape. Kept apart from models
 	// like embeddings; a model may be listed in several lists.
 	//
 	// #127. Every chat path reads models alone.
 	Rerank []string `yaml:"rerank,omitempty"`
 	// The decision models this provider serves (TypeSafe's System One, Jev),
-	// for decisions classifiers (openai type only). Kept apart from models
+	// for decisions classifiers (openai-chat and openai-responses types only). Kept apart from models
 	// like embeddings: a decision call is not a chat completion.
 	//
 	// #127. Replaces the removed `type: decisions` provider.
@@ -773,17 +775,17 @@ func (c *Config) Validate() error {
 	}
 	for name, p := range c.Providers {
 		if p.Type == "decisions" {
-			return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: type \"decisions\" was removed; use type \"openai\", list the models under decisions:, and set decisions_url: to this endpoint (the complete decisions URL)", name), nil)
+			return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: type \"decisions\" was removed; use type \"openai-chat\", list the models under decisions:, and set decisions_url: to this endpoint (the complete decisions URL)", name), nil)
 		}
-		if p.Type != "anthropic" && p.Type != "openai" && p.Type != "ollama" {
-			return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: unknown type %q (want \"anthropic\", \"openai\" or \"ollama\")", name, p.Type), nil)
+		if p.Type != "anthropic" && !p.speaksOpenAI() && p.Type != "ollama" {
+			return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: unknown type %q (want \"anthropic\", \"openai-responses\", \"openai-chat\" or \"ollama\")", name, p.Type), nil)
 		}
 		if p.Endpoint == "" {
 			return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: missing endpoint", name), nil)
 		}
 		for list, models := range map[string][]string{"embeddings": p.Embeddings, "rerank": p.Rerank} {
-			if len(models) > 0 && p.Type != "openai" && p.Type != "ollama" {
-				return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: %s need type \"openai\" or \"ollama\" (type %q has no %s endpoint)", name, list, p.Type, list), nil)
+			if len(models) > 0 && !p.speaksOpenAI() && p.Type != "ollama" {
+				return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: %s need type \"openai-chat\", \"openai-responses\" or \"ollama\" (type %q has no %s endpoint)", name, list, p.Type, list), nil)
 			}
 			for _, m := range models {
 				if m == "" {
@@ -791,8 +793,8 @@ func (c *Config) Validate() error {
 				}
 			}
 		}
-		if len(p.Decisions) > 0 && p.Type != "openai" {
-			return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: decisions need type \"openai\" (bearer auth; type %q is not supported for decision calls)", name, p.Type), nil)
+		if len(p.Decisions) > 0 && !p.speaksOpenAI() {
+			return arbitererrors.NewConfigError(fmt.Sprintf("provider %q: decisions need type \"openai-chat\" or \"openai-responses\" (bearer auth; type %q is not supported for decision calls)", name, p.Type), nil)
 		}
 		for _, m := range p.Decisions {
 			if m == "" {
@@ -1170,6 +1172,7 @@ func Load(path string) (*Config, error) {
 	}
 
 	cfg.normalizeEndpoints()
+	cfg.normalizeProviderTypes()
 
 	// Merge the external catalog before validation so its rows get the same
 	// provider/model checks as inline ones.
@@ -1337,6 +1340,25 @@ func (c *Config) Redacted() *Config {
 		redacted.Providers[name] = p
 	}
 	return &redacted
+}
+
+// speaksOpenAI reports whether the provider is of either OpenAI type; they
+// differ only in the API chat goes to.
+func (p ProviderConfig) speaksOpenAI() bool {
+	return p.Type == "openai" || p.Type == "openai-responses"
+}
+
+// normalizeProviderTypes maps the config name openai-chat to "openai", the
+// value the rest of the code uses for the Chat Completions format (#141). The
+// old spelling stays accepted, and switching between the two is not a config
+// change: the epoch is the same.
+func (c *Config) normalizeProviderTypes() {
+	for name, p := range c.Providers {
+		if p.Type == "openai-chat" {
+			p.Type = "openai"
+			c.Providers[name] = p
+		}
+	}
 }
 
 // normalizeEndpoints strips a trailing slash from each provider endpoint.

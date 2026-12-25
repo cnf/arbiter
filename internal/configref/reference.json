@@ -1124,7 +1124,7 @@
       "fields": [
         {
           "name": "type",
-          "doc": "The upstream's API: anthropic, openai (any OpenAI-compatible server) or ollama.",
+          "doc": "The upstream's API: anthropic, openai-responses (OpenAI itself, whose newer models need it for tool calls), openai-chat (Chat Completions, any OpenAI-compatible server) or ollama. The old name openai means openai-chat.",
           "value": {
             "kind": "string"
           }
@@ -1155,7 +1155,7 @@
         },
         {
           "name": "embeddings",
-          "doc": "The embedding models this provider serves, by their upstream names (openai and ollama types only). Kept apart from models so a chat request can never be routed to one; a model that does both is listed in both.",
+          "doc": "The embedding models this provider serves, by their upstream names (not on the anthropic type). Kept apart from models so a chat request can never be routed to one; a model that does both is listed in both.",
           "value": {
             "kind": "list",
             "elem": {
@@ -1165,7 +1165,7 @@
         },
         {
           "name": "rerank",
-          "doc": "The rerank models this provider serves (openai and ollama types only), for /v1/rerank in the Cohere/Jina shape. Kept apart from models like embeddings; a model may be listed in several lists.",
+          "doc": "The rerank models this provider serves (not on the anthropic type), for /v1/rerank in the Cohere/Jina shape. Kept apart from models like embeddings; a model may be listed in several lists.",
           "value": {
             "kind": "list",
             "elem": {
@@ -1175,7 +1175,7 @@
         },
         {
           "name": "decisions",
-          "doc": "The decision models this provider serves (TypeSafe's System One, Jev), for decisions classifiers (openai type only). Kept apart from models like embeddings: a decision call is not a chat completion.",
+          "doc": "The decision models this provider serves (TypeSafe's System One, Jev), for decisions classifiers (openai-chat and openai-responses types only). Kept apart from models like embeddings: a decision call is not a chat completion.",
           "value": {
             "kind": "list",
             "elem": {

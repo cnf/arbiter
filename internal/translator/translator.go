@@ -23,6 +23,8 @@ type Translator interface {
 	NormalizedToOpenAIRequest(req *types.NormalizedRequest) (*types.OpenAIRequest, error)
 	AnthropicResponseToNormalized(resp *types.AnthropicResponse) (*types.NormalizedResponse, error)
 	OpenAIResponseToNormalized(resp *types.OpenAIResponse) (*types.NormalizedResponse, error)
+	NormalizedToResponsesUpstream(req *types.NormalizedRequest) (*types.ResponsesRequest, error)
+	ResponsesReplyToNormalized(reply *types.ResponsesReply) (*types.NormalizedResponse, error)
 }
 
 // Normalizer detects the wire format of an inbound request and converts it
@@ -136,6 +138,17 @@ func (dt *DefaultTranslator) NormalizedToAnthropicRequest(req *types.NormalizedR
 // format, for calling an OpenAI-speaking upstream.
 func (dt *DefaultTranslator) NormalizedToOpenAIRequest(req *types.NormalizedRequest) (*types.OpenAIRequest, error) {
 	return normalizedToOpenAIRequest(req), nil
+}
+
+// NormalizedToResponsesUpstream converts a NormalizedRequest to the Responses
+// API, for calling an upstream that speaks it.
+func (dt *DefaultTranslator) NormalizedToResponsesUpstream(req *types.NormalizedRequest) (*types.ResponsesRequest, error) {
+	return normalizedToResponsesUpstream(req)
+}
+
+// ResponsesReplyToNormalized converts an upstream's Responses reply.
+func (dt *DefaultTranslator) ResponsesReplyToNormalized(reply *types.ResponsesReply) (*types.NormalizedResponse, error) {
+	return responsesReplyToNormalized(reply)
 }
 
 // AnthropicResponseToNormalized converts a raw Anthropic response to Normalized.

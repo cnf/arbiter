@@ -42,7 +42,7 @@ providers:
     endpoint: "http://localhost:11434/v1"
     models: ["llama2"]
   openrouter:
-    type: "openai"
+    type: "openai-chat"
     endpoint: "https://openrouter.ai/api/v1"
     key: "${OPENROUTER_API_KEY}"
     models: ["meta-llama/llama-3.3-70b-instruct"]   # the base model only

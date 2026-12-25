@@ -123,7 +123,7 @@ type OpenAIUsage struct {
 // ProviderConfig holds connection info for an upstream provider.
 type ProviderConfig struct {
 	Name     string // config key, e.g. "claude"
-	Type     string // "anthropic" or "openai" (wire format the upstream speaks)
+	Type     string // "anthropic", "openai", "ollama" or "openai-responses" (wire format the upstream speaks)
 	Endpoint string
 	APIKey   string
 	Models   []string

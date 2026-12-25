@@ -8,12 +8,10 @@ import (
 	"github.com/cnf/arbiter/pkg/types"
 )
 
-// wireResponses is the OpenAI Responses API (/v1/responses, #20). It is an
-// ingress format only: no upstream speaks it, so a request is normalized and
-// routed like any other, and the reply is rendered back into Responses items
-// and events by the HTTP layer (which knows the request's tool kinds). The
-// request encoder (NormalizedToResponsesRequest, #127) rebuilds a client's
-// request; nothing sends it upstream.
+// wireResponses is the OpenAI Responses API (/v1/responses, #20) as a client
+// format: a request is normalized and routed like any other, and the reply is
+// rendered back into Responses items and events by the HTTP layer (which knows
+// the request's tool kinds). The upstream side is in responses_upstream.go.
 const wireResponses = "responses"
 
 // ResponsesTools remembers how each tool of a Responses request was declared,

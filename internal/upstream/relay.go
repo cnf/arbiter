@@ -37,7 +37,7 @@ func (c *HTTPClient) Relay(ctx context.Context, e *types.Endpoint, route types.R
 	}
 
 	wf, ok := wireFor(route.Config.Type)
-	if !ok || wf.path != openaiWire.path {
+	if !ok || (wf.path != openaiWire.path && wf.path != responsesWire.path) {
 		return nil, nil, arbitererrors.NewUpstreamError(route.Provider, 0, fmt.Sprintf("provider type %q has no %s endpoint", route.Config.Type, e.Format), nil)
 	}
 

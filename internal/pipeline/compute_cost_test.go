@@ -80,3 +80,23 @@ func TestComputeCostLeavesProviderReportedCostAlone(t *testing.T) {
 		t.Errorf("computeCost = %v, want 0.0042 (provider-reported cost must win)", got)
 	}
 }
+
+// The Responses wire counts cached tokens inside input_tokens (#141): they are
+// priced once, at the cache rate when there is one and at the input rate when
+// there is not.
+func TestComputeCostResponsesCachedTokensOnce(t *testing.T) {
+	usage := types.Usage{InputTokens: 1000, OutputTokens: 100, CacheRead: 600, CacheWrite: 100}
+	for name, tc := range map[string]struct{ read, write, want float64 }{
+		"cache rates":    {0.1, 2.5, (300*2 + 100*10 + 600*0.1 + 100*2.5) / 1e6},
+		"no cache rates": {0, 0, (1000*2 + 100*10) / 1e6},
+	} {
+		p := &Pipeline{
+			providers: map[string]types.ProviderConfig{"openai": {Type: "openai-responses"}},
+			costCatalog: router.NewStaticCatalog([]types.ModelCost{{Provider: "openai", Model: "m",
+				InputCostPerMTok: 2, OutputCostPerMTok: 10, CacheReadCostPerMTok: tc.read, CacheWriteCostPerMTok: tc.write}}),
+		}
+		if got := p.computeCost("openai", "m", usage); got-tc.want > 1e-12 || tc.want-got > 1e-12 {
+			t.Errorf("%s: computeCost = %v, want %v", name, got, tc.want)
+		}
+	}
+}

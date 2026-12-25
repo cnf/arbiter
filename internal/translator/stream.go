@@ -492,8 +492,10 @@ func NormalizedToAnthropicStreamEvent(evt *types.NormalizedStreamEvent) *Anthrop
 		// Anthropic has no usage-only event; its usage rides on message_delta.
 		// Emitting the normalized type verbatim would put an event name on the
 		// wire that an Anthropic client does not know.
+		// A stop reason that came with the usage (a Responses upstream, #141)
+		// goes along, since message_stop cannot carry it.
 		anthropic.Type = "message_delta"
-		anthropic.Delta = &AnthropicStreamDelta{Type: "message_delta"}
+		anthropic.Delta = &AnthropicStreamDelta{Type: "message_delta", StopReason: evt.MessageStopReason}
 		anthropic.Usage = &types.AnthropicUsage{
 			InputTokens:              evt.InputTokens,
 			OutputTokens:             evt.OutputTokens,

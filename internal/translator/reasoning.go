@@ -16,12 +16,13 @@ const (
 
 // WireOf maps a provider type (config `type:`) to the wire format its body is
 // built in, or "" for an unknown type. Mirrors upstream.wireFor; "ollama"
-// speaks the OpenAI shape.
+// speaks the OpenAI shape, and "openai-responses" counts as OpenAI here: it
+// has the same effort dial and the same meaning of input tokens.
 func WireOf(providerType string) string {
 	switch providerType {
 	case "anthropic":
 		return wireAnthropic
-	case "openai", "ollama":
+	case "openai", "ollama", "openai-responses":
 		return wireOpenAI
 	default:
 		return ""

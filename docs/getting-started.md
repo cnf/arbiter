@@ -38,7 +38,7 @@ router.
 ```yaml
 providers:
   local:
-    type: "openai"                     # openai | anthropic | ollama
+    type: "openai-chat"                # openai-chat | openai-responses | anthropic | ollama
     endpoint: "http://localhost:11434/v1"
     models: ["llama3.2"]
 
@@ -235,7 +235,7 @@ Point a provider at it and send the same request as Step 4:
 ```yaml
 providers:
   fake:
-    type: "openai"
+    type: "openai-chat"
     endpoint: "http://127.0.0.1:5699/v1"
     models: ["fake-model"]
 ```

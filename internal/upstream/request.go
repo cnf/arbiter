@@ -40,7 +40,7 @@ type wireFormat struct {
 // `session_id` is the equivalent; the header needs no wire-format change).
 const sessionIDHeader = "X-Session-Id"
 
-// anthropicWire and openaiWire are the two supported shapes. "ollama" is
+// anthropicWire, openaiWire and responsesWire are the supported shapes. "ollama" is
 // OpenAI-compatible and shares its entry.
 var (
 	anthropicWire = wireFormat{
@@ -79,6 +79,29 @@ var (
 			return t.OpenAIResponseToNormalized(&wire)
 		},
 	}
+
+	// responsesWire is OpenAI's Responses API (#141). Only the chat path and
+	// bodies differ from openaiWire: the other endpoints are the same.
+	responsesWire = wireFormat{
+		path:    "/responses",
+		setAuth: openaiWire.setAuth,
+		toWire: func(t Translator, req *types.NormalizedRequest) (any, error) {
+			return t.NormalizedToResponsesUpstream(req)
+		},
+		fromWire: func(t Translator, body []byte) (*types.NormalizedResponse, error) {
+			var wire types.ResponsesReply
+			if err := json.Unmarshal(body, &wire); err != nil {
+				return nil, arbitererrors.NewTranslationError("post_routing", "unmarshal responses reply", err)
+			}
+			resp, err := t.ResponsesReplyToNormalized(&wire)
+			if err != nil {
+				// A failure reported under HTTP 200. Send fills in the
+				// provider.
+				return nil, arbitererrors.NewUpstreamError("", http.StatusBadGateway, err.Error(), nil)
+			}
+			return resp, nil
+		},
+	}
 )
 
 // wire format for a route's provider type, or false when the type is unknown.
@@ -88,6 +111,8 @@ func wireFor(providerType string) (wireFormat, bool) {
 		return anthropicWire, true
 	case "openai", "ollama":
 		return openaiWire, true
+	case "openai-responses":
+		return responsesWire, true
 	default:
 		return wireFormat{}, false
 	}

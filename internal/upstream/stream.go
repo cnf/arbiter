@@ -13,17 +13,25 @@ import (
 	"github.com/cnf/arbiter/pkg/types"
 )
 
+// maxSSELine bounds one line of a stream. The scanner's own 64 KB limit is too
+// small: a Responses event repeats the request's instructions and tools (#141),
+// and other upstreams have sent longer lines too.
+const maxSSELine = 32 << 20
+
 // readSSEStream reads SSE events from a response body and sends them to eventChan.
-// It handles both Anthropic and OpenAI SSE formats, translating to normalized events.
+// It handles the Anthropic, OpenAI and Responses SSE formats, translating to normalized events.
 // The caller must close eventChan when done. Every line read — including SSE
 // comments and keepalives — resets the watchdog's idle countdown, so only a
 // genuinely silent upstream trips it.
-func (c *HTTPClient) readSSEStream(ctx context.Context, body io.ReadCloser, providerType string, eventChan chan<- *types.NormalizedStreamEvent, watchdog *streamWatchdog) error {
+func (c *HTTPClient) readSSEStream(ctx context.Context, body io.ReadCloser, provider, providerType string, eventChan chan<- *types.NormalizedStreamEvent, watchdog *streamWatchdog) error {
 	defer func() {
 		_ = body.Close()
 	}()
 
 	scanner := bufio.NewScanner(body)
+	scanner.Buffer(nil, maxSSELine)
+	responses := translator.NewResponsesReplyStream()
+	var output []types.ResponsesReplyItem // finished items, for reasoningMemory
 	// finished records that a terminal event has been emitted. It is threaded
 	// into the OpenAI parser so the trailing usage/role chunk cannot be
 	// mistaken for a second message_start after the stop.
@@ -55,6 +63,7 @@ func (c *HTTPClient) readSSEStream(ctx context.Context, body io.ReadCloser, prov
 		}
 
 		// Parse and translate the event
+		var events []*types.NormalizedStreamEvent
 		var normalized *types.NormalizedStreamEvent
 		var err error
 
@@ -63,6 +72,21 @@ func (c *HTTPClient) readSSEStream(ctx context.Context, body io.ReadCloser, prov
 			normalized, err = c.parseAnthropicSSEEvent(data)
 		case "openai", "ollama":
 			normalized, err = c.parseOpenAISSEEvent(data, finished)
+		case "openai-responses":
+			var evt types.ResponsesReplyEvent
+			if err = json.Unmarshal([]byte(data), &evt); err == nil {
+				events = responses.Next(&evt)
+				switch evt.Type {
+				case "response.output_item.done":
+					if evt.Item != nil {
+						output = append(output, *evt.Item)
+					}
+				case "response.completed":
+					// Before the client learns the turn is over: its next
+					// request may follow at once.
+					c.reasoning.record(provider, output)
+				}
+			}
 		default:
 			return fmt.Errorf("unknown provider type %q", providerType)
 		}
@@ -73,11 +97,14 @@ func (c *HTTPClient) readSSEStream(ctx context.Context, body io.ReadCloser, prov
 		}
 
 		if normalized != nil {
-			if normalized.Type == "message_stop" {
+			events = append(events, normalized)
+		}
+		for _, evt := range events {
+			if evt.Type == "message_stop" {
 				finished = true
 			}
 			select {
-			case eventChan <- normalized:
+			case eventChan <- evt:
 			case <-ctx.Done():
 				return context.Cause(ctx)
 			}
@@ -94,6 +121,9 @@ func (c *HTTPClient) readSSEStream(ctx context.Context, body io.ReadCloser, prov
 		return fmt.Errorf("read SSE stream: %w", err)
 	}
 
+	if providerType == "openai-responses" {
+		return responses.Err()
+	}
 	return nil
 }
 
@@ -160,7 +190,7 @@ func (c *HTTPClient) streamFrom(ctx context.Context, route types.Route, req *typ
 	go func() {
 		defer watchdog.stop()
 		defer close(eventChan)
-		errChan <- c.readSSEStream(ctx, httpResp.Body, route.Config.Type, eventChan, watchdog)
+		errChan <- c.readSSEStream(ctx, httpResp.Body, route.Provider, route.Config.Type, eventChan, watchdog)
 	}()
 
 	return nil

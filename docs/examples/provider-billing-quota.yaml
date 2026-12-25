@@ -46,7 +46,7 @@ providers:
         management_key: "${CPA_MANAGEMENT_KEY}"
         poll_every: 60s
   openrouter:
-    type: "openai"
+    type: "openai-chat"
     endpoint: "https://openrouter.ai/api/v1"
     key: "${OPENROUTER_API_KEY}"
     models: ["anthropic/claude-sonnet-4"]
@@ -54,7 +54,7 @@ providers:
       openrouter:
         poll_every: 5m
   openai:
-    type: "openai"
+    type: "openai-chat"
     endpoint: "https://api.openai.com/v1"
     key: "${OPENAI_API_KEY}"
     models: ["gpt-4o"]
@@ -63,7 +63,7 @@ providers:
         admin_key: "${OPENAI_ADMIN_KEY}"
         poll_every: 5m
   opencode-go:
-    type: "openai"
+    type: "openai-chat"
     endpoint: "https://opencode.ai/inference/go/v1"
     key: "${OPENCODE_API_KEY}"
     models: ["kimi-k3"]
@@ -72,7 +72,7 @@ providers:
       opencode_go:
         poll_every: 60s
   opencode-zen:
-    type: "openai"
+    type: "openai-chat"
     endpoint: "https://opencode.ai/zen/v1"
     key: "${OPENCODE_API_KEY}"
     models: ["big-pickle"]

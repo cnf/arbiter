@@ -14,7 +14,7 @@ type NormalizedRequest struct {
 	Messages     []Message
 	Model        string
 	MaxTokens    int
-	Temperature  float64
+	Temperature  *float64 // nil = not set; 0 is a real value (#143)
 	SystemPrompt string
 	Tools        []Tool
 	Stream       bool // if true, caller expects SSE response
@@ -247,7 +247,7 @@ func FirstUserText(req *NormalizedRequest) string {
 type AnthropicRequest struct {
 	Model       string             `json:"model"`
 	MaxTokens   int                `json:"max_tokens"`
-	Temperature float64            `json:"temperature,omitempty"`
+	Temperature *float64           `json:"temperature,omitempty"`
 	System      AnthropicSystem    `json:"system,omitempty"`
 	Messages    []AnthropicMessage `json:"messages"`
 	Tools       []AnthropicTool    `json:"tools,omitempty"`
@@ -669,7 +669,7 @@ type OpenAIRequest struct {
 	Model       string          `json:"model"`
 	Messages    []OpenAIMessage `json:"messages"`
 	MaxTokens   int             `json:"max_tokens,omitempty"`
-	Temperature float64         `json:"temperature,omitempty"`
+	Temperature *float64        `json:"temperature,omitempty"`
 	Tools       []OpenAITool    `json:"tools,omitempty"`
 	Stream      bool            `json:"stream,omitempty"`
 

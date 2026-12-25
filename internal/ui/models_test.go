@@ -397,6 +397,28 @@ func TestModelsFastestRanksOncePerCaller(t *testing.T) {
 	}
 }
 
+// A member that only failed reads "failing · n errors" (#138), not
+// "measuring 0/5", so it is clear why it is not picked.
+func TestModelsFastestFailingCell(t *testing.T) {
+	cfg := modelsTestConfig()
+	cfg.Aliases = map[string]config.AliasConfig{"chat": {Type: "group", Select: "fastest"}}
+	h := newTestHandler()
+	h.SetConfig(cfg)
+	h.SetFastest(func(*config.Config) []router.FastestGroup {
+		return []router.FastestGroup{{Name: "chat", Members: []router.FastestMember{
+			{Provider: "claude", Model: "claude-sonnet-5", Client: router.LatencySample{Failures: 4}},
+			{Provider: "openrouter", Model: "vendor/model", Client: router.LatencySample{Failures: 2}},
+		}, Pick: 1}}
+	})
+	body := serve(t, h, "GET", "/admin/ui/models", false).Body.String()
+	if !regexp.MustCompile(`class="num models-failing"[^>]*>failing · 4 errors<`).MatchString(body) {
+		t.Error("failing member does not read \"failing · 4 errors\" with the failing class")
+	}
+	if !strings.Contains(body, "measuring 0/5") {
+		t.Error("a member with too few failures must still read measuring")
+	}
+}
+
 // Every .models-table row is tinted under the pointer, as on the session
 // overview's list cards, and the error colour survives the hover.
 func TestModelsTableRowHover(t *testing.T) {

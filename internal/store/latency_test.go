@@ -60,3 +60,39 @@ func TestClassifierLatencyMedians(t *testing.T) {
 		t.Fatalf("got %+v, want or/small 200 ms over 3", got)
 	}
 }
+
+// Failed calls count as failures (#138), per kind; a pair that only failed is
+// reported with no samples, so it can be told apart from one never tried.
+func TestLatencyMediansCountFailures(t *testing.T) {
+	r, db := newTestReader(t)
+	now := time.Now().UTC()
+	for i := 0; i < 3; i++ {
+		insertRow(t, db, Event{Ts: now, Provider: "oc", Model: "jev-1.16", Kind: "classifier", LatencyMs: 40, StatusCode: 404})
+	}
+	insertRow(t, db, Event{Ts: now, Provider: "or", Model: "jev-latest", Kind: "classifier", LatencyMs: 250})
+	insertRow(t, db, Event{Ts: now, Provider: "or", Model: "jev-latest", Kind: "classifier", LatencyMs: 30, StatusCode: 503})
+	insertRow(t, db, Event{Ts: now, Provider: "oc", Model: "jev-1.16", LatencyMs: 10, StatusCode: 500}) // client, other table
+
+	got, err := r.ClassifierLatencyMedians(context.Background(), WindowFrom(24*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	by := map[string]LatencyMedian{}
+	for _, m := range got {
+		by[m.Model] = m
+	}
+	if f := by["jev-1.16"]; f.Samples != 0 || f.Failures != 3 {
+		t.Errorf("jev-1.16 = %+v, want 0 samples, 3 failures (the client failure is not counted here)", f)
+	}
+	if l := by["jev-latest"]; l.Samples != 1 || l.Failures != 1 || l.MedianMs != 250 {
+		t.Errorf("jev-latest = %+v, want 250 ms over 1, 1 failure", l)
+	}
+
+	client, err := r.TTFTMedians(context.Background(), WindowFrom(24*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(client) != 1 || client[0].Model != "jev-1.16" || client[0].Failures != 1 || client[0].Samples != 0 {
+		t.Errorf("client medians = %+v, want only jev-1.16 with 1 failure", client)
+	}
+}

@@ -13,6 +13,9 @@ type LatencyMedian struct {
 	Model    string
 	MedianMs int64
 	Samples  int64
+	// Failures counts the pair's failed calls in the window (#138), so a
+	// member that never succeeds can be told apart from one never tried.
+	Failures int64
 }
 
 // TTFTMedians returns the median time to first token per provider and model
@@ -23,9 +26,13 @@ type LatencyMedian struct {
 func (r *Reader) TTFTMedians(ctx context.Context, w Window) ([]LatencyMedian, error) {
 	where, args := w.tsClause("ts")
 	return r.medians(ctx, "ttft medians", `
-SELECT provider, model, ttft_ms
+SELECT provider, model, ttft_ms, 0
 FROM requests
-WHERE `+where+` AND kind = 'client' AND ttft_ms IS NOT NULL AND ttft_ms > 0`, args)
+WHERE `+where+` AND kind = 'client' AND ttft_ms IS NOT NULL AND ttft_ms > 0
+UNION ALL
+SELECT provider, model, 0, 1
+FROM requests
+WHERE `+where+` AND kind = 'client' AND `+errorStatusSQL, append(args, args...))
 }
 
 // ClassifierLatencyMedians is TTFTMedians for classifier calls, which are not
@@ -36,12 +43,18 @@ WHERE `+where+` AND kind = 'client' AND ttft_ms IS NOT NULL AND ttft_ms > 0`, ar
 func (r *Reader) ClassifierLatencyMedians(ctx context.Context, w Window) ([]LatencyMedian, error) {
 	where, args := w.tsClause("ts")
 	return r.medians(ctx, "classifier latency medians", `
-SELECT provider, model, latency_ms
+SELECT provider, model, latency_ms, 0
 FROM requests
-WHERE `+where+` AND kind = 'classifier' AND latency_ms > 0 AND NOT `+errorStatusSQL, args)
+WHERE `+where+` AND kind = 'classifier' AND latency_ms > 0 AND NOT `+errorStatusSQL+`
+UNION ALL
+SELECT provider, model, 0, 1
+FROM requests
+WHERE `+where+` AND kind = 'classifier' AND `+errorStatusSQL, append(args, args...))
 }
 
-// medians groups (provider, model, value) rows and takes each group's median.
+// medians groups (provider, model, value, failed) rows: a failed row counts
+// as a failure, the rest are samples whose median is taken. A pair with only
+// failures is reported with Samples 0.
 func (r *Reader) medians(ctx context.Context, what, q string, args []interface{}) ([]LatencyMedian, error) {
 	rows, err := r.db.QueryContext(ctx, q, args...)
 	if err != nil {
@@ -51,17 +64,25 @@ func (r *Reader) medians(ctx context.Context, what, q string, args []interface{}
 
 	type key struct{ provider, model string }
 	samples := map[key][]int64{}
+	failures := map[key]int64{}
+	seen := map[key]bool{}
 	var order []key
 	for rows.Next() {
 		var (
-			k key
-			v int64
+			k      key
+			v      int64
+			failed int64
 		)
-		if err := rows.Scan(&k.provider, &k.model, &v); err != nil {
+		if err := rows.Scan(&k.provider, &k.model, &v, &failed); err != nil {
 			return nil, fmt.Errorf("scan %s: %w", what, err)
 		}
-		if _, seen := samples[k]; !seen {
+		if !seen[k] {
+			seen[k] = true
 			order = append(order, k)
+		}
+		if failed != 0 {
+			failures[k]++
+			continue
 		}
 		samples[k] = append(samples[k], v)
 	}
@@ -72,7 +93,7 @@ func (r *Reader) medians(ctx context.Context, what, q string, args []interface{}
 	out := make([]LatencyMedian, 0, len(order))
 	for _, k := range order {
 		v := samples[k]
-		out = append(out, LatencyMedian{Provider: k.provider, Model: k.model, MedianMs: median(v), Samples: int64(len(v))})
+		out = append(out, LatencyMedian{Provider: k.provider, Model: k.model, MedianMs: median(v), Samples: int64(len(v)), Failures: failures[k]})
 	}
 	return out, nil
 }

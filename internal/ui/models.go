@@ -75,20 +75,28 @@ type fastestMemberView struct {
 type latencyCell struct {
 	MedianMs int64
 	Samples  int64
+	Failures int64
 	Counts   bool
+	// Failing: no successful call and enough failures that the member ranks
+	// after the measured ones (#138).
+	Failing bool
 }
 
 // Text renders the cell: "820ms · 37" when it counts, "measuring 2/5" when
-// it doesn't yet, "measuring 0/5" with no samples at all.
+// it doesn't yet, "failing · 4 errors" when it only ever failed.
 func (c latencyCell) Text() string {
-	if c.Counts {
+	switch {
+	case c.Counts:
 		return fmtDur(c.MedianMs) + " · " + strconv.FormatInt(c.Samples, 10)
+	case c.Failing:
+		return fmt.Sprintf("failing · %d errors", c.Failures)
 	}
 	return fmt.Sprintf("measuring %d/%d", c.Samples, router.MinLatencySamples)
 }
 
 func newLatencyCell(s router.LatencySample) latencyCell {
-	return latencyCell{MedianMs: s.MedianMs, Samples: s.Samples, Counts: s.Samples >= router.MinLatencySamples}
+	return latencyCell{MedianMs: s.MedianMs, Samples: s.Samples, Failures: s.Failures,
+		Counts: s.State() == router.Measured, Failing: s.State() == router.Failing}
 }
 
 // fastestViews turns the router's report into the page's rows, one ranking

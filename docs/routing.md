@@ -291,7 +291,9 @@ re-read every 5 minutes (so the pick only changes then). A member needs 5
 measured requests before its median counts; until then it is picked *ahead*
 of the measured members, first-listed first, so real traffic measures it. No
 probe requests are sent, and a member whose samples age out is re-measured
-the same way. It needs no catalog row. Without a store (`storage.path`
+the same way. A member with no successful request and at least 3 failed ones
+in the window is *failing*: it ranks after the measured members instead of
+being tried first on every request, until its failures age out. It needs no catalog row. Without a store (`storage.path`
 unset) nothing is measured and the first-listed member wins. A conversation
 pinned to a member stays on it regardless.
 

@@ -62,7 +62,7 @@ func refreshLatency(ctx context.Context, reader *store.Reader, measured *router.
 func latencySamples(rows []store.LatencyMedian) map[[2]string]router.LatencySample {
 	samples := make(map[[2]string]router.LatencySample, len(rows))
 	for _, r := range rows {
-		samples[[2]string{r.Provider, r.Model}] = router.LatencySample{MedianMs: r.MedianMs, Samples: r.Samples}
+		samples[[2]string{r.Provider, r.Model}] = router.LatencySample{MedianMs: r.MedianMs, Samples: r.Samples, Failures: r.Failures}
 	}
 	return samples
 }

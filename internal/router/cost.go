@@ -93,7 +93,7 @@ func selectMember(members []AliasMember, selectName string, lookup CostLatencyLo
 	case "cheapest_output":
 		return bestBy(members, lookup, func(mc types.ModelCost) float64 { return mc.OutputCostPerMTok })
 	case "fastest":
-		return bestBy(members, lookup, func(mc types.ModelCost) float64 { return float64(mc.LatencyMsP50) })
+		return fastestMember(members, lookup)
 	default:
 		return members[0]
 	}

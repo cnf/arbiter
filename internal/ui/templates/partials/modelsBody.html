@@ -24,6 +24,34 @@ the field unset): unknown, never zero. */}}
   {{else}}
   {{with .StatsErr}}<p class="banner banner-err">{{.}}</p>{{end}}
   {{if not .Providers}}<p class="empty">no providers configured</p>{{end}}
+  {{if .Fastest}}
+  <div class="config-card models-card models-fastest">
+    <div class="flow-head">
+      <h2>fastest groups</h2>
+      <span class="hint">median over the last 24h, re-read every 5 min · a member with fewer than 5 samples is tried first, so it gets measured · conversations stay pinned to their pick</span>
+    </div>
+    <table class="models-table">
+      <thead>
+        <tr>
+          <th class="grp-l">group</th>
+          <th class="grp-l">member</th>
+          <th class="grp-use num" title="median time to first token of streamed client requests · samples">client ttft</th>
+          <th class="grp-use num" title="median total latency of successful classifier calls · samples">classifier latency</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{range $g := .Fastest}}{{range $i, $m := $g.Members}}
+        <tr>
+          <td class="mono">{{if not $i}}{{$g.Name}}{{end}}</td>
+          <td class="mono">{{$m.Target}}</td>
+          <td class="num{{if not $m.Client.Counts}} models-measuring{{end}}">{{$m.Client.Text}}{{if $m.Pick}} <span class="models-pick" title="a client naming this group gets this member now">pick</span>{{end}}</td>
+          <td class="num{{if not $m.Classifier.Counts}} models-measuring{{end}}">{{$m.Classifier.Text}}{{if $m.ClassPick}} <span class="models-pick" title="a classifier calling through this group gets this member now">pick</span>{{end}}</td>
+        </tr>
+        {{end}}{{end}}
+      </tbody>
+    </table>
+  </div>
+  {{end}}
   {{if .Total}}<p class="models-meters total">all providers together: {{range $i, $m := .Total}}{{if $i}} · {{end}}<span{{if $m.Near}} class="near"{{end}} title="{{$m.Title}}">{{$m.Text}}</span>{{end}}</p>{{end}}
   {{range .Providers}}
   <div class="config-card models-card">
@@ -55,7 +83,7 @@ the field unset): unknown, never zero. */}}
       <tbody>
         {{range .Models}}
         <tr{{if not .Usage}} class="idle"{{end}}>
-          <td class="mono">{{.Model}}{{if .Embedding}} <span class="models-nocat" title="listed under the provider's embeddings: served by /v1/embeddings">embedding</span>{{end}}{{if .Rerank}} <span class="models-nocat" title="listed under the provider's rerank: served by /v1/rerank">rerank</span>{{end}}{{if .Decision}} <span class="models-nocat" title="listed under the provider's decisions: asked by decisions classifiers only">decisions</span>{{end}}{{if not .Catalog}} <span class="models-nocat" title="no model_catalog row: cost is unknown and the model ranks last in cheapest/fastest groups">no catalog</span>{{end}}{{if .Unpriced}} <span class="models-nocat models-unpriced" title="requests in this window have no known cost, so a budget counts them as $0; add a model_catalog row with its price">not counted in budget</span>{{end}}</td>
+          <td class="mono">{{.Model}}{{if .Embedding}} <span class="models-nocat" title="listed under the provider's embeddings: served by /v1/embeddings">embedding</span>{{end}}{{if .Rerank}} <span class="models-nocat" title="listed under the provider's rerank: served by /v1/rerank">rerank</span>{{end}}{{if .Decision}} <span class="models-nocat" title="listed under the provider's decisions: asked by decisions classifiers only">decisions</span>{{end}}{{if not .Catalog}} <span class="models-nocat" title="no model_catalog row: cost is unknown and the model ranks last in cheapest groups">no catalog</span>{{end}}{{if .Unpriced}} <span class="models-nocat models-unpriced" title="requests in this window have no known cost, so a budget counts them as $0; add a model_catalog row with its price">not counted in budget</span>{{end}}</td>
           {{with .Catalog}}
           <td class="num">{{tokenLimit .MaxInputTokens}}</td>
           <td class="num">{{tokenLimit .MaxOutputTokens}}</td>

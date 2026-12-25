@@ -272,17 +272,33 @@ A `group` alias's `select:` decides which member becomes the primary:
 | `random` (default) | a random member |
 | `cheapest_input` | lowest `input_cost_per_mtok` |
 | `cheapest_output` | lowest `output_cost_per_mtok` |
-| `fastest` | lowest latency (no latency data is collected yet: with none, the first member that has a catalog row wins) |
+| `fastest` | lowest measured median time to first token (see below) |
 | `ordered` | always the first-listed member |
 
 A complete, loadable config (three members, `model_catalog` with cost and
 capability fields) is in
 **[docs/examples/router-group-select.yaml](examples/router-group-select.yaml)**.
 
+`fastest` ranks on what Arbiter measured itself: the median time to first
+token of each member's streamed client requests over the last 24 hours,
+re-read every 5 minutes (so the pick only changes then). A member needs 5
+measured requests before its median counts; until then it is picked *ahead*
+of the measured members, first-listed first, so real traffic measures it. No
+probe requests are sent, and a member whose samples age out is re-measured
+the same way. It needs no catalog row. Without a store (`storage.path`
+unset) nothing is measured and the first-listed member wins. A conversation
+pinned to a member stays on it regardless.
+
+A classifier's own call through a `fastest` group ranks on classifier calls
+instead: they are not streamed, so the median is their total latency
+(successful calls only), with the same window, sample minimum and refresh.
+
+The Models page lists every `fastest` group with each member's two medians
+and sample counts, and marks the member a client and a classifier would get
+now.
+
 The cost strategies read the `model_catalog` block — static figures, keyed by
-provider+model, in USD per million tokens. (The catalog carries no latency:
-`latency_ms_p50` was dropped as it was hand-entered and almost never present, so
-`fastest` has nothing to rank on until measured latencies feed it.) Members
+provider+model, in USD per million tokens. Members
 with no catalog entry are treated as *unknown cost* and rank last rather than
 erroring; if no member has an entry (or no catalog is configured), selection
 falls back to the first-listed member, deterministically, so a missing row is

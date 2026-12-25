@@ -7,7 +7,8 @@
 #   random            (default) a random member
 #   cheapest_input    lowest input_cost_per_mtok
 #   cheapest_output   lowest output_cost_per_mtok
-#   fastest           lowest latency (no latency data collected yet)
+#   fastest           lowest measured median time to first token (24h;
+#                     members with <5 samples are tried first)
 #   ordered           always the first-listed member
 #
 # The cost strategies read `model_catalog` — static figures, keyed by

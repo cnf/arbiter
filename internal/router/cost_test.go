@@ -32,13 +32,6 @@ func TestSelectCheapestOutput(t *testing.T) {
 	}
 }
 
-func TestSelectFastest(t *testing.T) {
-	got := selectMember(costMembers, "fastest", testCatalog())
-	if got.Provider != "pricey" {
-		t.Errorf("fastest picked %q, want pricey (lower latency)", got.Provider)
-	}
-}
-
 func TestSelectUnknownCostRanksLast(t *testing.T) {
 	// "mystery" has no catalog row; it must not win a cheapest strategy even
 	// though it is listed first.

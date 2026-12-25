@@ -56,7 +56,8 @@ type HTTPClient struct {
 	// SetRequestCounter).
 	countRequest func(provider, model string)
 
-	reasoning *reasoningMemory
+	reasoning   *reasoningMemory
+	temperature *temperatureRefusals
 }
 
 // SetRequestCounter installs count, called once for every HTTP request sent
@@ -77,9 +78,10 @@ func (c *HTTPClient) sending(route types.Route) {
 // than a single client-wide value, applied via context in Send.
 func NewHTTPClient(translator Translator) *HTTPClient {
 	return &HTTPClient{
-		translator: translator,
-		http:       &http.Client{},
-		reasoning:  sharedReasoning,
+		translator:  translator,
+		http:        &http.Client{},
+		reasoning:   sharedReasoning,
+		temperature: sharedTemperatureRefusals,
 	}
 }
 
@@ -106,10 +108,10 @@ func (c *HTTPClient) Send(ctx context.Context, route types.Route, req *types.Nor
 
 	var replayed []string
 	wf = c.withReasoning(route.Provider, wf, &replayed)
+	c.applyTemperatureRefusal(route, &reqCopy)
 	resp, err := c.sendOnce(ctx, route, &reqCopy, wf)
-	if err != nil && len(replayed) > 0 && reasoningRefused(err) {
-		c.reasoning.forget(replayed)
-		return c.sendOnce(ctx, route, &reqCopy, wf)
+	for err != nil && c.dropRefused(route, &reqCopy, replayed, err) {
+		resp, err = c.sendOnce(ctx, route, &reqCopy, wf)
 	}
 	return resp, err
 }
@@ -172,9 +174,9 @@ func (c *HTTPClient) SendStream(ctx context.Context, route types.Route, req *typ
 
 	var replayed []string
 	wf = c.withReasoning(route.Provider, wf, &replayed)
+	c.applyTemperatureRefusal(route, &reqCopy)
 	err := c.streamFrom(ctx, route, &reqCopy, wf, eventChan, errChan, watchdog)
-	if err != nil && len(replayed) > 0 && reasoningRefused(err) {
-		c.reasoning.forget(replayed)
+	for err != nil && c.dropRefused(route, &reqCopy, replayed, err) {
 		watchdog.keepalive()
 		err = c.streamFrom(ctx, route, &reqCopy, wf, eventChan, errChan, watchdog)
 	}

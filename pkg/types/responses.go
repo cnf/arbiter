@@ -18,7 +18,7 @@ type ResponsesRequest struct {
 	Stream       bool            `json:"stream,omitempty"`
 
 	MaxOutputTokens int                 `json:"max_output_tokens,omitempty"`
-	Temperature     float64             `json:"temperature,omitempty"`
+	Temperature     *float64            `json:"temperature,omitempty"`
 	Reasoning       *ResponsesReasoning `json:"reasoning,omitempty"`
 
 	// PreviousResponseID asks the server to continue a conversation it

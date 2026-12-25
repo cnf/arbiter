@@ -767,6 +767,10 @@ Provider notes:
   with the tool calls it belongs to, so the model does not start over after
   each one. A restart loses it, which costs quality, not correctness.
 - `endpoint` is normalized (trailing `/` stripped) at load time.
+- A client's `temperature` is passed on, 0 included. If the model refuses to
+  take one, the request is sent again without it, and it is left out for that
+  model and reasoning setting for 24 hours (logged as "model refuses
+  temperature").
 - Per-provider `timeout` defaults to 60s if unset. On non-streaming requests
   it is a total deadline. On streams it is an *idle* timeout instead: it
   bounds how long the upstream may go silent, and each event received resets

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/cnf/arbiter/internal/store"
+	"github.com/cnf/arbiter/pkg/types"
 )
 
 // The user's own examples of "same" and "different" (#112): dropping leading
@@ -172,5 +173,38 @@ func TestTranscriptPinOrigin(t *testing.T) {
 	alone := serve(t, h, "GET", "/admin/ui/session?key=pin-origin&limit=1&offset=1", false).Body.String()
 	if !link.MatchString(alone) {
 		t.Error("an origin turn on another page was not resolved to #1")
+	}
+}
+
+// The routing card lists the providers that failed before the one that served
+// (#145), and does not claim one served when none did.
+func TestTranscriptShowsFailedAttempts(t *testing.T) {
+	now := time.Now().UTC()
+	ev := func(trace string, status int, failed ...types.FailedAttempt) store.Event {
+		return store.Event{TraceID: trace, SessionKey: "s1", Ts: now, Format: "openai", Provider: "openrouter", Model: "openrouter/free",
+			RoutingRationale: "r", StatusCode: status, LatencyMs: 100, FailedAttempts: failed}
+	}
+	kilo := types.FailedAttempt{Provider: "kilo", Model: "kilo-auto/free", StatusCode: 503, LatencyMs: 1200, Error: `upstream said "down"`}
+	long := types.FailedAttempt{Provider: "small", Model: "m", StatusCode: 400, LatencyMs: 80, TooLong: true}
+	card := func(e store.Event) string {
+		t.Helper()
+		h, _ := newSeededHandler(t, e)
+		body := serve(t, h, "GET", "/admin/ui/session?key=s1", false).Body.String()
+		i := strings.Index(body, "route-section")
+		if i < 0 {
+			t.Fatal("no routing card")
+		}
+		body = body[i:]
+		return strings.Join(strings.Fields(regexp.MustCompile(`<[^>]*>`).ReplaceAllString(body[:strings.Index(body, "f-section")], " ")), " ")
+	}
+	got := card(ev("a", 200, kilo, long))
+	if want := "tried kilo/kilo-auto/free failed (503) after 1.2s tried small/m refused it as too long after 80ms served openrouter/openrouter/free"; !strings.Contains(got, want) {
+		t.Errorf("card = %q, want it to contain %q", got, want)
+	}
+	if got := card(ev("b", 429, kilo)); !strings.Contains(got, "tried last openrouter/openrouter/free") || strings.Contains(got, "served") {
+		t.Errorf("nothing served this one: %q", got)
+	}
+	if got := card(ev("c", 200)); strings.Contains(got, "tried") {
+		t.Errorf("no failed attempts, but the card says tried: %q", got)
 	}
 }

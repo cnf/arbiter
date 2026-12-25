@@ -71,3 +71,28 @@ func TestOwnRefusalsAreNoModelFailure(t *testing.T) {
 		t.Errorf("got %+v (%v), want 3 failures", got, err)
 	}
 }
+
+func TestFailedAttemptsRead(t *testing.T) {
+	r, db := newTestReader(t)
+	ctx, now := context.Background(), time.Now().UTC()
+	want := []types.FailedAttempt{
+		{Provider: "z", Model: "first", StatusCode: 503, LatencyMs: 1200, Error: "down"},
+		{Provider: "a", Model: "second", StatusCode: 400, TooLong: true},
+	}
+	for _, failed := range [][]types.FailedAttempt{want, nil, want[:1]} {
+		if err := writeEvent(ctx, db, Event{TraceID: "t", Ts: now, ArrivalTs: now, Format: "openai", Provider: "p", Model: "m",
+			RoutingRationale: "r", StatusCode: 200, FailedAttempts: failed}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := r.FailedAttempts(ctx, []int64{1, 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || len(got[1]) != 2 || got[1][0] != want[0] || got[1][1] != want[1] {
+		t.Errorf("got %+v, want request 1 only, with both in the order tried", got)
+	}
+	if got, err := r.FailedAttempts(ctx, nil); err != nil || len(got) != 0 {
+		t.Errorf("no ids: %v, %v", got, err)
+	}
+}

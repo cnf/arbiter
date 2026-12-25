@@ -106,7 +106,11 @@ trip (transcript.js moves the full text into the content modal). */}}
       {{else}}
       <div class="hop"><span class="why none">(no routing reason recorded)</span></div>
       {{end}}
-      <span class="k">served</span>
+      {{range .Tried}}
+      <span class="k">tried</span>
+      <span class="v tried" title="{{.Error}}">{{.Target}}<span class="sub">{{.What}} after {{dur .Took}}</span></span>
+      {{end}}
+      <span class="k">{{if and .Tried (ge $.StatusCode 400)}}tried last{{else}}served{{end}}</span>
       <span class="v">{{.Served}}{{if .Actual}}<span class="sub">upstream reported <span class="changed">{{.Actual}}</span></span>{{end}}</span>
       {{/* Reasoning is a request fact (#79), never a classifier axis. When
       Arbiter changed what went upstream (#88) the row shows client → sent,

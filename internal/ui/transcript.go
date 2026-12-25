@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/cnf/arbiter/internal/store"
+	"github.com/cnf/arbiter/pkg/types"
 )
 
 // transcriptPageSize is how many turns one page of the transcript list loads
@@ -674,6 +675,12 @@ func (h *Handler) buildTurns(r *http.Request, rows []store.RequestRow, offset in
 	} else {
 		page.usage = usage
 	}
+	if attempts, err := h.reader.FailedAttempts(ctx, ids); err != nil {
+		h.logger.LogError(ctx, "warn", err,
+			map[string]interface{}{"phase": "admin_ui_transcript_failed_attempts"})
+	} else {
+		page.attempts = attempts
+	}
 
 	// The parent's turn number is needed by each child's "back to parent"
 	// link, so numbering happens before the children are built.
@@ -747,6 +754,7 @@ type transcriptPageContent struct {
 	hasGuardrailed map[int64]bool
 	extras         map[int64]store.RequestExtra
 	usage          map[int64][]store.ContextPart
+	attempts       map[int64][]types.FailedAttempt
 	contentLoaded  bool
 }
 
@@ -871,6 +879,7 @@ func (h *Handler) buildTurn(r *http.Request, row store.RequestRow, seq int, page
 	turn.Inspector.Signals = signalStateFor(row, extra.Confidence)
 	turn.Inspector.ShowSignals = turn.Inspector.IsClassifier || turn.Inspector.Signals != signalNone
 	turn.Inspector.Route = buildRouteView(row)
+	turn.Inspector.Route.Tried = triedViews(page.attempts[row.ID])
 	h.summarizeTurn(&turn)
 	turn.Dot = turnDot(row.StatusCode, row.RequestKind, len(turn.Inspector.UserMessages) > 0)
 	return turn

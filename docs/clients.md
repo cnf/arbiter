@@ -499,6 +499,8 @@ routers:
         - when: { difficulty: easy }
           target: cheap
           no_pin: true
+        - when: { tags: [one_shot] }   # a classifier's label; no target:
+          no_pin: true                 # opts out, matching continues
 ```
 
 ## What survives a config reload

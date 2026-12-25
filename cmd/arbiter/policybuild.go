@@ -81,13 +81,11 @@ func policyRules(cfg map[string]interface{}) ([]router.PolicyRule, error) {
 			if target != "" && provider != "" {
 				return nil, fmt.Errorf("rule %d: sets both target and provider; use exactly one", i)
 			}
-			// A rule with only `set:` shapes without routing (#88); anything
+			// A rule with only `set:` shapes without routing (#88), one with
+			// only `no_pin: true` opts out without routing (#132); anything
 			// else needs a route.
-			if target == "" && provider == "" && set == nil {
-				return nil, fmt.Errorf("rule %d: missing target, provider or set", i)
-			}
-			if noPin && target == "" && provider == "" {
-				return nil, fmt.Errorf("rule %d: no_pin needs a target or provider; it opts that rule's route out of pinning", i)
+			if target == "" && provider == "" && set == nil && !noPin {
+				return nil, fmt.Errorf("rule %d: missing target, provider, set or no_pin", i)
 			}
 		}
 

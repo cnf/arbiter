@@ -142,3 +142,21 @@ func TestConfigPageShowsFlow(t *testing.T) {
 		t.Error("the flow should come before the annotated config")
 	}
 }
+
+// #132: a rule's no_pin shows with its set, and a no_pin-only rule keeps
+// matching, so a `when: {}` one is not a catch-all.
+func TestBuildFlowShowsNoPin(t *testing.T) {
+	yaml := strings.Replace(flowYAML, `        - set: { effort: low }
+`, `        - set: { effort: low }
+        - when: {}
+          no_pin: true
+`, 1)
+	v := buildFlow(loadFlowConfig(t, yaml))
+	r := v.Routers[0].Rules[2]
+	if r.Target != "(shapes only, keeps matching)" || r.Set != "no_pin" || r.Shadowed {
+		t.Errorf("no_pin-only rule: %+v", r)
+	}
+	if len(v.Warnings) != 1 || !strings.Contains(v.Warnings[0], "rule 4 matches every request") {
+		t.Errorf("warnings = %v, want only the provider catch-all (rule 4)", v.Warnings)
+	}
+}

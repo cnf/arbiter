@@ -70,7 +70,7 @@ type flowRouter struct {
 type flowRule struct {
 	Index    int
 	When     string // human-readable condition ("always" for a catch-all)
-	Set      string // shaping, if any
+	Set      string // shaping and no_pin, if any
 	Target   string // where it goes
 	Stop     bool   // refuses the request
 	Anchor   string
@@ -298,6 +298,14 @@ func routerFlow(rc config.RouterConfig) (flowRouter, []string) {
 					parts = append(parts, fmt.Sprintf("%s=%v", k, s[k]))
 				}
 				setText = strings.Join(parts, ", ")
+			}
+			// no_pin (#132) is shown with the rule's set: like a set-only
+			// rule, a no_pin-only rule annotates and keeps matching.
+			if np, _ := m["no_pin"].(bool); np {
+				if setText != "" {
+					setText += ", "
+				}
+				setText += "no_pin"
 			}
 			r.Set = setText
 			switch t := m["target"].(type) {

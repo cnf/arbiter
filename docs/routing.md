@@ -108,6 +108,12 @@ rules:
   set the same knob, the earlier wins. If a policy router only shaped and then
   falls through to the next router in the chain, the shaping goes with it.
 - `set:` is not allowed on a `stop` rule.
+- `no_pin: true` on a rule opts the request out of session pinning (see
+  docs/clients.md). With a target it applies to that rule's route; on its own
+  (or with only `set:`) it opts out and matching **continues**, like a
+  `set:`-only rule, and it carries across a fall-through to the next router.
+  That is how a classifier's label opts a request out: the classifier labels,
+  a rule decides.
 - Shaping is applied before the wire-format mapping above, so `thinking:
   disabled` on an OpenAI-format upstream is sent as `reasoning_effort: none`.
 - Only requests that reach the rules are shaped: a concrete model name or a

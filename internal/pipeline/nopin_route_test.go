@@ -145,3 +145,38 @@ func TestPinnedAliasNoPinSkipsExistingPin(t *testing.T) {
 		}
 	}
 }
+
+// #132 phase 2, end to end: the request's label (here a force alias's
+// request_kind; a classifier's label reaches the rules the same way) matches
+// a no_pin-only rule, a later rule routes, and the session is never pinned.
+// Another kind through the same rules still pins.
+func TestNoPinOnlyRuleKeepsLabelledTrafficUnpinned(t *testing.T) {
+	resolver := router.NewAliasResolver(map[string]router.Alias{
+		"auto":     {Name: "auto", Force: map[string][]string{}},
+		"subagent": {Name: "subagent", Force: map[string][]string{}, RequestKind: "subagent"},
+	}, testProviders(), nil, nil)
+	rules := []router.PolicyRule{
+		{When: router.PolicyCondition{RequestKind: "subagent"}, NoPin: true},
+		{Provider: "primary", Model: "m-primary"},
+	}
+	for model, wantPinned := range map[string]bool{"subagent": false, "auto": true} {
+		t.Run(model, func(t *testing.T) {
+			pr := router.NewPolicyRouter("p", rules, testProviders(), resolver, nil, nil)
+			fu := &sessionIDUpstream{fakeUpstream: &fakeUpstream{resp: &types.NormalizedResponse{}}}
+			p := NewPipeline(nil, fakeNormalizer{model: model}, fakeDenormalizer{}, nil, pr, fu,
+				testProviders(), nil, nil, nil, fakeLogger{}, time.Minute, resolver, nil, nil, nil, nil)
+			twoTurns(t, p)
+			_, pinned := p.affinity.pinned(context.Background(), "chat-1", PromptHash(""))
+			if pinned != wantPinned {
+				t.Fatalf("pinned = %v, want %v", pinned, wantPinned)
+			}
+			if !wantPinned {
+				for i, id := range fu.sessionIDs {
+					if id != "" {
+						t.Errorf("call %d sent upstream session id %q, want none", i, id)
+					}
+				}
+			}
+		})
+	}
+}

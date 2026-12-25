@@ -945,7 +945,7 @@
         },
         {
           "name": "no_pin",
-          "doc": "Never pin a session to this rule's route, and send no session id upstream for it. A session already pinned keeps its pin. Needs a target or provider.",
+          "doc": "Never pin a session to this request's route, and send no session id upstream for it. A session already pinned keeps its pin. A rule with only no_pin (and set) opts the request out and lets matching continue, like a set-only rule.",
           "value": {
             "kind": "bool"
           }

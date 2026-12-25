@@ -168,9 +168,10 @@ type PolicyRuleOptions struct {
 	// Change the request's reasoning settings. A rule with only set shapes
 	// the request and lets matching continue to the next rule.
 	Set *PolicySetOptions `yaml:"set,omitempty"`
-	// Never pin a session to this rule's route, and send no session id
-	// upstream for it. A session already pinned keeps its pin. Needs a
-	// target or provider.
+	// Never pin a session to this request's route, and send no session id
+	// upstream for it. A session already pinned keeps its pin. A rule with
+	// only no_pin (and set) opts the request out and lets matching continue,
+	// like a set-only rule.
 	//
 	// #132. Either this or session_affinity.no_pin is enough to opt out.
 	NoPin bool `yaml:"no_pin,omitempty"`

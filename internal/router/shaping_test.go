@@ -108,3 +108,50 @@ func TestRuleNoPinRidesOnRoute(t *testing.T) {
 		}
 	}
 }
+
+// #132 phase 2: a no_pin-only rule opts the request out and matching
+// continues; the flag reaches the route a later rule or a later router in a
+// chain picks, and leaks onto nothing it did not match.
+func TestNoPinOnlyRuleOptsOutAndMatchingContinues(t *testing.T) {
+	optOut := PolicyRule{When: PolicyCondition{Tags: []string{"free"}}, NoPin: true}
+
+	pr := NewPolicyRouter("p", []PolicyRule{optOut, {Provider: "gpt4"}}, testProviders(), nil, nil, nil)
+	route, err := pr.Route(context.Background(), &types.NormalizedRequest{}, types.Signals{Tags: []string{"free"}})
+	if err != nil {
+		t.Fatalf("Route: %v", err)
+	}
+	if route.Provider != "gpt4" || !route.NoPin {
+		t.Fatalf("route = %s NoPin=%v, want gpt4 with NoPin (the opt-out rule must not stop matching)", route.Provider, route.NoPin)
+	}
+	if route.Shaping != nil {
+		t.Errorf("shaping = %+v, want nil: no_pin alone shapes nothing", route.Shaping)
+	}
+
+	route, err = pr.Route(context.Background(), &types.NormalizedRequest{}, types.Signals{})
+	if err != nil {
+		t.Fatalf("Route: %v", err)
+	}
+	if route.NoPin {
+		t.Error("unmatched request opted out")
+	}
+
+	// Fall-through: the policy router only opted out; the simple router routes.
+	chain := NewChainedRouter("chain", []Router{
+		NewPolicyRouter("policy", []PolicyRule{optOut}, testProviders(), nil, nil, nil),
+		NewSimpleRouter("simple", "claude", "", testProviders()),
+	})
+	route, err = chain.Route(context.Background(), &types.NormalizedRequest{}, types.Signals{Tags: []string{"free"}})
+	if err != nil {
+		t.Fatalf("chain Route: %v", err)
+	}
+	if route.Provider != "claude" || !route.NoPin {
+		t.Fatalf("chain route = %s NoPin=%v, want claude with NoPin carried from the policy router", route.Provider, route.NoPin)
+	}
+	route, err = chain.Route(context.Background(), &types.NormalizedRequest{}, types.Signals{})
+	if err != nil {
+		t.Fatalf("chain Route: %v", err)
+	}
+	if route.NoPin {
+		t.Error("chain: unmatched request opted out")
+	}
+}

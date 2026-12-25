@@ -243,3 +243,29 @@ func TestFastestNonStreamedUsesItsOwnTable(t *testing.T) {
 		t.Errorf("report = %+v, want streamed pick 0, non-streamed pick 1", g)
 	}
 }
+
+// A member with too few samples in 24h ranks on its last 7 days (#146);
+// failing is still judged on the 24h alone.
+func TestWithLongWindow(t *testing.T) {
+	k := [2]string{"a", "x"}
+	for name, c := range map[string]struct {
+		recent, long, want LatencySample
+		state              LatencyState
+	}{
+		"enough recent samples": {LatencySample{MedianMs: 100, Samples: 5}, LatencySample{MedianMs: 900, Samples: 40}, LatencySample{MedianMs: 100, Samples: 5}, Measured},
+		"quiet":                 {LatencySample{MedianMs: 100, Samples: 4, Failures: 1}, LatencySample{MedianMs: 900, Samples: 40, Failures: 7}, LatencySample{MedianMs: 900, Samples: 40, Failures: 1, Long: true}, Measured},
+		"nothing recent":        {LatencySample{}, LatencySample{MedianMs: 900, Samples: 6, Failures: 9}, LatencySample{MedianMs: 900, Samples: 6, Long: true}, Measured},
+		"too few in 7 days":     {LatencySample{MedianMs: 100, Samples: 1}, LatencySample{MedianMs: 200, Samples: 3}, LatencySample{MedianMs: 200, Samples: 3, Long: true}, Unmeasured},
+		"failing today":         {LatencySample{Failures: 3}, LatencySample{MedianMs: 100, Samples: 40, Failures: 3}, LatencySample{Failures: 3}, Failing},
+		"failed last week only": {LatencySample{}, LatencySample{Failures: 9}, LatencySample{}, Unmeasured},
+	} {
+		recent := map[[2]string]LatencySample{}
+		if c.recent != (LatencySample{}) {
+			recent[k] = c.recent
+		}
+		got := WithLongWindow(recent, map[[2]string]LatencySample{k: c.long})[k]
+		if got != c.want || got.State() != c.state {
+			t.Errorf("%s: got %+v (state %v), want %+v (state %v)", name, got, got.State(), c.want, c.state)
+		}
+	}
+}

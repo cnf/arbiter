@@ -12,8 +12,8 @@ import (
 )
 
 // Measured latency for `select: fastest` (#137): the median per
-// provider/model over router.LatencyWindow, re-read every
-// router.LatencyRefresh. The pick only changes at a refresh, which keeps it
+// provider/model over router.LatencyWindow, or router.LatencyLongWindow for
+// one with too few samples in it, re-read every router.LatencyRefresh. The pick only changes at a refresh, which keeps it
 // from flapping between requests.
 
 // measuredLatency is the process-wide table every alias resolver reads, so a
@@ -55,12 +55,16 @@ func refreshLatency(ctx context.Context, reader *store.Reader, measured *router.
 		{"non-streamed client requests", reader.NonStreamedMedians, measured.SetNonStreamed},
 		{"classifier calls", reader.ClassifierLatencyMedians, measured.SetClassifier},
 	} {
-		rows, err := t.read(ctx, store.WindowFrom(router.LatencyWindow))
+		recent, err := t.read(ctx, store.WindowFrom(router.LatencyWindow))
+		var long []store.LatencyMedian
+		if err == nil {
+			long, err = t.read(ctx, store.WindowFrom(router.LatencyLongWindow))
+		}
 		if err != nil {
 			slog.Warn("reading measured latency failed; select: fastest keeps its previous data", "for", t.what, "error", err)
 			continue
 		}
-		t.set(latencySamples(rows))
+		t.set(router.WithLongWindow(latencySamples(recent), latencySamples(long)))
 	}
 }
 

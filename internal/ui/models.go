@@ -81,14 +81,20 @@ type latencyCell struct {
 	// Failing: no successful call and enough failures that the member ranks
 	// after the measured ones (#138).
 	Failing bool
+	Long    bool // over 7 days, for too few samples in 24h (#146)
 }
 
-// Text renders the cell: "820ms · 37" when it counts, "measuring 2/5" when
+// Text renders the cell: "820ms · 37" when it counts ("820ms · 37 in 7d" when
+// it needed the longer window), "measuring 2/5" when
 // it doesn't yet, "failing · 4 errors" when it only ever failed.
 func (c latencyCell) Text() string {
 	switch {
 	case c.Counts:
-		return fmtDur(c.MedianMs) + " · " + strconv.FormatInt(c.Samples, 10)
+		text := fmtDur(c.MedianMs) + " · " + strconv.FormatInt(c.Samples, 10)
+		if c.Long {
+			text += " in 7d"
+		}
+		return text
 	case c.Failing:
 		return fmt.Sprintf("failing · %d errors", c.Failures)
 	}
@@ -96,7 +102,7 @@ func (c latencyCell) Text() string {
 }
 
 func newLatencyCell(s router.LatencySample) latencyCell {
-	return latencyCell{MedianMs: s.MedianMs, Samples: s.Samples, Failures: s.Failures,
+	return latencyCell{MedianMs: s.MedianMs, Samples: s.Samples, Failures: s.Failures, Long: s.Long,
 		Counts: s.State() == router.Measured, Failing: s.State() == router.Failing}
 }
 

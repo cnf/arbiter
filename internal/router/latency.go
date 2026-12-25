@@ -23,9 +23,12 @@ const MinLatencyFailures = 3
 
 // LatencyWindow is how far back the medians reach, and LatencyRefresh how
 // often they are re-read from the store; the pick only changes at a refresh.
+// LatencyLongWindow is used for a member with too few samples in
+// LatencyWindow (#146), see WithLongWindow.
 const (
-	LatencyWindow  = 24 * time.Hour
-	LatencyRefresh = 5 * time.Minute
+	LatencyWindow     = 24 * time.Hour
+	LatencyLongWindow = 7 * 24 * time.Hour
+	LatencyRefresh    = 5 * time.Minute
 )
 
 // LatencySample is one provider/model's measured median and the sample count
@@ -34,6 +37,29 @@ type LatencySample struct {
 	MedianMs int64
 	Samples  int64
 	Failures int64
+	// Long: the median and samples reach back LatencyLongWindow. Failures
+	// always cover LatencyWindow only.
+	Long bool
+}
+
+// WithLongWindow fills in the members of recent (LatencyWindow) that have too
+// few samples with their samples from long (LatencyLongWindow), per member.
+// Without it a group with a handful of requests a day never ranks: one
+// member's samples expire while the next is being measured (#146).
+//
+// Failing is judged on the recent window alone, so a member that worked last
+// week but only fails today still ranks last, and is tried again within a day.
+func WithLongWindow(recent, long map[[2]string]LatencySample) map[[2]string]LatencySample {
+	out := make(map[[2]string]LatencySample, len(recent)+len(long))
+	for k, s := range recent {
+		out[k] = s
+	}
+	for k, l := range long {
+		if s := out[k]; s.State() == Unmeasured && l.Samples > s.Samples {
+			out[k] = LatencySample{MedianMs: l.MedianMs, Samples: l.Samples, Failures: s.Failures, Long: true}
+		}
+	}
+	return out
 }
 
 // LatencyState is where a member stands for `select: fastest`.

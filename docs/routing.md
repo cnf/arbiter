@@ -287,12 +287,15 @@ capability fields) is in
 
 `fastest` ranks on what Arbiter measured itself: the median time to first
 token of each member's streamed client requests over the last 24 hours,
-re-read every 5 minutes (so the pick only changes then). A member needs 5
+re-read every 5 minutes (so the pick only changes then). A member with fewer
+than 5 samples in those 24 hours uses its last 7 days instead, so a group with
+a few requests a day can still rank; the price is that such a group is slower
+to notice a member speeding up or slowing down. A member needs 5
 measured requests before its median counts; until then it is picked *ahead*
 of the measured members, first-listed first, so real traffic measures it. No
 probe requests are sent, and a member whose samples age out is re-measured
 the same way. A member with no successful request and at least 3 failed ones
-in the window is *failing*: it ranks after the measured members instead of
+in the last 24 hours is *failing*: it ranks after the measured members instead of
 being tried first on every request, until its failures age out. It needs no catalog row. Without a store (`storage.path`
 unset) nothing is measured and the first-listed member wins. A conversation
 pinned to a member stays on it regardless.

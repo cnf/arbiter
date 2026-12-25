@@ -520,3 +520,10 @@ func TestModelsFastestGroupsHiddenWhenNone(t *testing.T) {
 		t.Error("section shown with no fastest groups")
 	}
 }
+
+// A median that needed the 7-day window says so (#146).
+func TestLatencyCellLongWindow(t *testing.T) {
+	if got := newLatencyCell(router.LatencySample{MedianMs: 700, Samples: 9, Long: true}).Text(); got != "700ms · 9 in 7d" {
+		t.Errorf("got %q", got)
+	}
+}

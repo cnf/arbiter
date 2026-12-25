@@ -7,7 +7,7 @@
 #   random            (default) a random member
 #   cheapest_input    lowest input_cost_per_mtok
 #   cheapest_output   lowest output_cost_per_mtok
-#   fastest           lowest measured median latency (24h;
+#   fastest           lowest measured median latency (24h, or 7 days if quiet;
 #                     members with <5 samples are tried first)
 #   ordered           always the first-listed member
 #

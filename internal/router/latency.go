@@ -303,7 +303,7 @@ func (r *AliasResolver) FastestGroups() []FastestGroup {
 		}
 		g := FastestGroup{Name: name}
 		for _, m := range a.Members {
-			fm := FastestMember{Provider: m.Provider, Model: m.Model}
+			fm := FastestMember{Alias: m.Via, Provider: m.Provider, Model: m.Model}
 			if _, isAlias := r.aliases[m.Provider]; isAlias {
 				fm.Alias = m.Provider
 				if p, inner, _, err := r.resolve(m.Provider, 1, r.catalog); err == nil {

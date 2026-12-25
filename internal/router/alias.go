@@ -3,6 +3,7 @@ package router
 import (
 	"fmt"
 	"math/rand"
+	"slices"
 
 	"github.com/cnf/arbiter/pkg/types"
 )
@@ -71,10 +72,15 @@ type Alias struct {
 }
 
 // AliasMember is one candidate within a group alias. Provider may itself be
-// another alias name, which is resolved recursively.
+// another alias name: one naming a pinned alias is replaced by its target when
+// the resolver is built (see expandMembers), a nested group is resolved
+// recursively per request.
 type AliasMember struct {
 	Provider string
 	Model    string
+	// Via is the pinned alias this member was written as, "" when it named
+	// its provider directly. For display only.
+	Via string
 }
 
 // AliasResolver resolves alias names against the configured alias set and
@@ -100,7 +106,36 @@ func NewAliasResolver(aliases map[string]Alias, providers map[string]types.Provi
 	if pick == nil {
 		pick = selectMember
 	}
-	return &AliasResolver{aliases: aliases, providers: providers, pick: pick, catalog: catalog}
+	return &AliasResolver{aliases: expandMembers(aliases, providers), providers: providers, pick: pick, catalog: catalog}
+}
+
+// expandMembers returns aliases with every group member that names a pinned
+// alias replaced by that alias's provider and model, so prices and fallbacks
+// treat it like a member written out. A model on the member itself still wins.
+// Left as written: a nested group, whose target is only known per request, and
+// a target with no model or an unconfigured provider. The input is not changed.
+func expandMembers(aliases map[string]Alias, providers map[string]types.ProviderConfig) map[string]Alias {
+	out := make(map[string]Alias, len(aliases))
+	for name, a := range aliases {
+		members := slices.Clone(a.Members)
+		for i, m := range members {
+			inner, ok := aliases[m.Provider]
+			if !ok || inner.Type != "pinned" {
+				continue
+			}
+			model := m.Model
+			if model == "" {
+				model = inner.Model
+			}
+			if _, ok := providers[inner.Provider]; !ok || model == "" {
+				continue
+			}
+			members[i] = AliasMember{Provider: inner.Provider, Model: model, Via: m.Provider}
+		}
+		a.Members = members
+		out[name] = a
+	}
+	return out
 }
 
 // Has reports whether name is a configured alias.
@@ -247,12 +282,12 @@ func (r *AliasResolver) GroupFallbacks(name string, selected AliasMember) []type
 	}
 	routes := make([]types.Route, 0, len(a.Members))
 	for _, m := range a.Members {
-		if m == selected {
+		if m.Provider == selected.Provider && m.Model == selected.Model {
 			continue
 		}
 		cfg, ok := r.providers[m.Provider]
 		if !ok {
-			continue // nested alias or unconfigured; resolved elsewhere
+			continue // nested group or unconfigured; resolved elsewhere
 		}
 		// Tried only after the selected member failed, so it is a fallback.
 		// Without a rationale, a row served here recorded an empty reason.

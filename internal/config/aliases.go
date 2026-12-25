@@ -298,9 +298,17 @@ func (c *Config) validateEmbeddingGroup(aliasName string, members []AliasMemberC
 	var kind, modelKey, first string
 	chat := false
 	for _, m := range members {
+		// A member naming a pinned alias counts as its target, which is how
+		// the router treats it (router.expandMembers).
+		if inner, ok := c.Aliases[m.Provider]; ok && inner.Type == "pinned" {
+			if m.Model == "" {
+				m.Model = inner.Model
+			}
+			m.Provider = inner.Provider
+		}
 		pc, ok := c.Providers[m.Provider]
 		if !ok || m.Model == "" {
-			continue // nested alias, or the provider's default model: chat
+			continue // nested group, or the provider's default model: chat
 		}
 		if modelDeclaredIn(pc.Models, m.Model) {
 			chat = true

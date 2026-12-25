@@ -196,6 +196,24 @@ rejected at load. Only `models` is searched, not `embeddings`, `rerank` or
 `decisions`. A conversation already pinned to the old model stays on it until
 its [session pin](clients.md#session-affinity) ends.
 
+A group can include it by naming the alias as the member's `provider`, with no
+`model`:
+
+```yaml
+aliases:
+  best:
+    type: "group"
+    select: "ordered"
+    members:
+      - { provider: "opus" }
+      - { provider: "openrouter", model: "anthropic/claude-opus-5.5" }
+```
+
+A member naming a `latest` or `pinned` alias counts as the model behind it, for
+prices, measured latency and fallbacks alike. A member naming another *group*
+can be picked, but is not used as a fallback and has no price of its own, so
+the `cheapest_*` strategies rank it last.
+
 ### Internal aliases (`internal: true`)
 
 A pinned or group alias that only the config should use, such as a rule target

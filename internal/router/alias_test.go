@@ -298,3 +298,66 @@ func TestAliasResolverGroupOrderedDegradesInDeclaredOrder(t *testing.T) {
 		}
 	}
 }
+
+// A group member naming a pinned alias behaves as if its target were written
+// out: it is a fallback when another member is picked, and is not its own
+// fallback when it is picked itself.
+func TestAliasMemberNamingPinnedAliasIsAFallback(t *testing.T) {
+	aliases := map[string]Alias{
+		"opus": {Name: "opus", Type: "pinned", Provider: "claude", Model: "claude-3-opus-20250219"},
+		"best": {Name: "best", Type: "group", Select: "ordered", Members: []AliasMember{
+			{Provider: "gpt4", Model: "gpt-4o"}, {Provider: "opus"},
+		}},
+		"opus-first": {Name: "opus-first", Type: "group", Select: "ordered", Members: []AliasMember{
+			{Provider: "opus"}, {Provider: "gpt4", Model: "gpt-4o"},
+		}},
+	}
+	r := NewAliasResolver(aliases, aliasProviders(), nil, nil)
+
+	for _, tc := range []struct{ group, primary, fallback string }{
+		{"best", "gpt4/gpt-4o", "claude/claude-3-opus-20250219"},
+		{"opus-first", "claude/claude-3-opus-20250219", "gpt4/gpt-4o"},
+	} {
+		p, m, _, err := r.Resolve(tc.group, true)
+		if err != nil || p+"/"+m != tc.primary {
+			t.Errorf("%s: primary = %s/%s (%v), want %s", tc.group, p, m, err, tc.primary)
+		}
+		fbs := r.GroupFallbacks(tc.group, AliasMember{Provider: p, Model: m})
+		if len(fbs) != 1 || fbs[0].Provider+"/"+fbs[0].Model != tc.fallback {
+			t.Errorf("%s: fallbacks = %+v, want only %s", tc.group, fbs, tc.fallback)
+		}
+	}
+	if got := aliases["best"].Members[1]; got != (AliasMember{Provider: "opus"}) {
+		t.Errorf("the caller's aliases were changed: %+v", got)
+	}
+}
+
+// The cost strategies price a member naming a pinned alias by its target, and
+// a model on the member overrides the alias's.
+func TestAliasMemberNamingPinnedAliasIsPriced(t *testing.T) {
+	catalog := NewStaticCatalog([]types.ModelCost{
+		{Provider: "gpt4", Model: "gpt-4o", InputCostPerMTok: 5},
+		{Provider: "claude", Model: "claude-3-opus-20250219", InputCostPerMTok: 15},
+		{Provider: "claude", Model: "claude-3-haiku-20250307", InputCostPerMTok: 1},
+	})
+	for _, tc := range []struct {
+		name   string
+		member AliasMember
+		want   string
+	}{
+		{"cheaper target wins", AliasMember{Provider: "haiku"}, "claude-3-haiku-20250307"},
+		{"own model overrides", AliasMember{Provider: "haiku", Model: "claude-3-opus-20250219"}, "gpt-4o"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := NewAliasResolver(map[string]Alias{
+				"haiku": {Name: "haiku", Type: "pinned", Provider: "claude", Model: "claude-3-haiku-20250307"},
+				"cheap": {Name: "cheap", Type: "group", Select: "cheapest_input", Members: []AliasMember{
+					{Provider: "gpt4", Model: "gpt-4o"}, tc.member,
+				}},
+			}, aliasProviders(), nil, catalog)
+			if _, m, _, err := r.Resolve("cheap", true); err != nil || m != tc.want {
+				t.Errorf("picked %q (%v), want %q", m, err, tc.want)
+			}
+		})
+	}
+}

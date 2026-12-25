@@ -90,3 +90,17 @@ func TestLatestAliasRejected(t *testing.T) {
 		})
 	}
 }
+
+// A group may not mix chat and embedding models, also when a member reaches
+// one through an alias: it would be a fallback for chat requests.
+func TestGroupMixingThroughAliasRejected(t *testing.T) {
+	err := loadConfig(t, latestConfig(`"claude-opus-5-6"`, opusAlias+`
+  embedder: { type: "pinned", provider: "claude", model: "claude-embed-1" }
+  mixed:
+    type: "group"
+    members: [{ provider: "opus" }, { provider: "embedder" }]
+`))
+	if err == nil || !strings.Contains(err.Error(), "with chat members") {
+		t.Errorf("err = %v, want the mixed group refused", err)
+	}
+}

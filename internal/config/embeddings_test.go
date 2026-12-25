@@ -57,12 +57,21 @@ func TestOpenAIChatIsTheOpenAIType(t *testing.T) {
 	}
 }
 
+// A Responses provider is a full OpenAI one: chat, embeddings and decisions.
+func TestOpenAIResponsesTypeLoads(t *testing.T) {
+	cfg := loadConfigOK(t, strings.Replace(embeddingsConfig, `type: "openai"`, `type: "openai-responses"
+    decisions: ["gpt-6-luna"]`, 1))
+	if got := cfg.Providers["gpt4"].Type; got != "openai-responses" {
+		t.Errorf("type = %q", got)
+	}
+}
+
 func TestEmbeddingsRejectedOnAnthropicProvider(t *testing.T) {
 	err := loadConfig(t, strings.Replace(embeddingsConfig,
 		`models: ["claude-3-haiku"]`,
 		`models: ["claude-3-haiku"]
     embeddings: ["voyage-3"]`, 1))
-	if err == nil || !strings.Contains(err.Error(), `embeddings need type "openai-chat" or "ollama"`) {
+	if err == nil || !strings.Contains(err.Error(), `embeddings need type "openai-chat", "openai-responses" or "ollama"`) {
 		t.Fatalf("Load: want embeddings-on-anthropic error, got %v", err)
 	}
 }
@@ -273,7 +282,7 @@ model_catalog:
 	}
 
 	if err := loadConfig(t, strings.Replace(embeddingsConfig, `models: ["claude-3-haiku"]`, `models: ["claude-3-haiku"]
-    rerank: ["r"]`, 1)); err == nil || !strings.Contains(err.Error(), `rerank need type "openai-chat" or "ollama"`) {
+    rerank: ["r"]`, 1)); err == nil || !strings.Contains(err.Error(), `rerank need type "openai-chat", "openai-responses" or "ollama"`) {
 		t.Errorf("rerank on anthropic: err = %v", err)
 	}
 

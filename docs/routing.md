@@ -1079,7 +1079,7 @@ guard is in
 **[docs/examples/classifier-decisions.yaml](examples/classifier-decisions.yaml)**.
 
 **Decision models are listed under a provider's `decisions:`**, beside its
-chat `models:` (an `openai-chat`-type provider). A model may be in both: OpenAI's
+chat `models:` (an `openai-chat` or `openai-responses` provider). A model may be in both: OpenAI's
 `gpt-6-luna` is a chat model and the Decisions API's model. A decision call is
 not a chat completion, and two protocols exist, chosen by `decisions_type`:
 
@@ -1110,7 +1110,7 @@ OpenAI needs only the type:
 ```yaml
 providers:
   openai:
-    type: "openai-chat"
+    type: "openai-responses"
     endpoint: "https://api.openai.com/v1"
     models: ["gpt-6-luna"]
     decisions: ["gpt-6-luna"]

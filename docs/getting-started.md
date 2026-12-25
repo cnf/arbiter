@@ -38,7 +38,7 @@ router.
 ```yaml
 providers:
   local:
-    type: "openai-chat"                # openai-chat | anthropic | ollama
+    type: "openai-chat"                # openai-chat | openai-responses | anthropic | ollama
     endpoint: "http://localhost:11434/v1"
     models: ["llama3.2"]
 

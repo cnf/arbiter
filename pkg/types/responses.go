@@ -133,6 +133,19 @@ type ResponsesReply struct {
 	Error             *ResponsesError             `json:"error"`
 }
 
+// ResponsesReplyEvent is one SSE event read from an upstream's stream (#141).
+type ResponsesReplyEvent struct {
+	Type        string              `json:"type"`
+	Response    *ResponsesReply     `json:"response"`
+	OutputIndex int                 `json:"output_index"`
+	Item        *ResponsesReplyItem `json:"item"`
+	Delta       string              `json:"delta"`
+
+	// The `error` event carries its error at the top level.
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
 // ResponsesReplyItem is one output item of an upstream's reply.
 type ResponsesReplyItem struct {
 	Type      string                 `json:"type"` // message, function_call, reasoning, ...

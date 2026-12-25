@@ -126,8 +126,8 @@ for example from a memory store — and returns the upstream's reply unchanged.
 Only `model` is replaced with the routed model; every other field
 (`dimensions`, `encoding_format`, provider extras) is passed through.
 
-Embedding models are declared apart from chat models, on `openai-chat` and
-`ollama` providers only:
+Embedding models are declared apart from chat models, on `openai-chat`,
+`openai-responses` and `ollama` providers only:
 
 ```yaml
 providers:
@@ -195,8 +195,8 @@ vLLM, llama.cpp and the LiteLLM proxy all speak this shape; Voyage's
 (`top_k`, `data`) is not translated. As with embeddings, only `model` is
 replaced and every other field is passed through.
 
-Rerank models are listed under a provider's `rerank:` (`openai-chat` and
-`ollama` types), and everything in the Embeddings section applies the same way: the
+Rerank models are listed under a provider's `rerank:` (`openai-chat`,
+`openai-responses` and `ollama` types), and everything in the Embeddings section applies the same way: the
 request kind is `"rerank"` (`when: { request_kind: "rerank" }`), a rule whose
 target is not a rerank model is skipped, and **the model never changes on a
 fallback** — scores from two rerankers are on different scales, so a

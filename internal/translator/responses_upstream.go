@@ -2,6 +2,7 @@ package translator
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/cnf/arbiter/pkg/types"
@@ -100,4 +101,130 @@ func responsesUsageToNormalized(u *types.ResponsesUsage) types.Usage {
 		CacheRead:    u.InputTokensDetails.CachedTokens,
 		CacheWrite:   u.InputTokensDetails.CacheWriteTokens,
 	}
+}
+
+// ResponsesReplyStream turns an upstream's Responses events into normalized
+// ones (#141). It keeps state because the API numbers output items, some of
+// which (reasoning) are not passed on, and says how the reply ended only in
+// its last event. The normalized blocks are numbered from 0 without gaps, and
+// a tool call's index is its block's, as on the Anthropic wire.
+type ResponsesReplyStream struct {
+	blocks map[int]*replyBlock // by output_index
+	next   int
+	calls  bool
+	ended  bool
+	err    error
+}
+
+type replyBlock struct {
+	index int
+	tool  bool
+	args  bool // argument fragments were sent
+}
+
+// NewResponsesReplyStream starts reading one stream.
+func NewResponsesReplyStream() *ResponsesReplyStream {
+	return &ResponsesReplyStream{blocks: map[int]*replyBlock{}}
+}
+
+func (s *ResponsesReplyStream) open(outputIndex int, tool bool) *replyBlock {
+	b := &replyBlock{index: s.next, tool: tool}
+	s.next++
+	s.blocks[outputIndex] = b
+	return b
+}
+
+// Next converts one event into zero or more normalized events.
+func (s *ResponsesReplyStream) Next(evt *types.ResponsesReplyEvent) []*types.NormalizedStreamEvent {
+	switch evt.Type {
+	case "response.created":
+		start := &types.NormalizedStreamEvent{Type: "message_start"}
+		if evt.Response != nil {
+			start.MessageID, start.MessageModel = evt.Response.ID, evt.Response.Model
+		}
+		return []*types.NormalizedStreamEvent{start}
+
+	case "response.output_item.added":
+		if evt.Item == nil || evt.Item.Type != "function_call" {
+			return nil // a message opens with its first text
+		}
+		s.calls = true
+		b := s.open(evt.OutputIndex, true)
+		return []*types.NormalizedStreamEvent{{
+			Type: "content_block_start", BlockType: "tool_use", BlockIndex: b.index,
+			ToolCallIndex: b.index, ToolCallID: evt.Item.CallID, ToolCallName: evt.Item.Name,
+		}}
+
+	case "response.output_text.delta", "response.refusal.delta":
+		if evt.Delta == "" {
+			return nil
+		}
+		var out []*types.NormalizedStreamEvent
+		b := s.blocks[evt.OutputIndex]
+		if b == nil {
+			b = s.open(evt.OutputIndex, false)
+			out = append(out, &types.NormalizedStreamEvent{Type: "content_block_start", BlockType: "text", BlockIndex: b.index})
+		}
+		return append(out, &types.NormalizedStreamEvent{
+			Type: "content_block_delta", DeltaType: "text_delta", BlockIndex: b.index, TextDelta: evt.Delta,
+		})
+
+	case "response.function_call_arguments.delta":
+		b := s.blocks[evt.OutputIndex]
+		if b == nil || !b.tool || evt.Delta == "" {
+			return nil
+		}
+		b.args = true
+		return []*types.NormalizedStreamEvent{toolArgsEvent(b, evt.Delta)}
+
+	case "response.output_item.done":
+		b := s.blocks[evt.OutputIndex]
+		if b == nil {
+			return nil
+		}
+		delete(s.blocks, evt.OutputIndex)
+		var out []*types.NormalizedStreamEvent
+		if b.tool && !b.args && evt.Item != nil && evt.Item.Arguments != "" {
+			out = append(out, toolArgsEvent(b, evt.Item.Arguments))
+		}
+		return append(out, &types.NormalizedStreamEvent{Type: "content_block_stop", BlockIndex: b.index})
+
+	case "response.completed", "response.incomplete":
+		if evt.Response == nil {
+			return nil
+		}
+		s.ended = true
+		stop := responsesStopReason(evt.Response, s.calls)
+		u := responsesUsageToNormalized(evt.Response.Usage)
+		return []*types.NormalizedStreamEvent{
+			{Type: "usage", MessageStopReason: stop, InputTokens: u.InputTokens, OutputTokens: u.OutputTokens,
+				CacheReadTokens: u.CacheRead, CacheWriteTokens: u.CacheWrite},
+			{Type: "message_stop", MessageStopReason: stop},
+		}
+
+	case "response.failed":
+		s.err = errors.New("upstream response failed without saying why")
+		if evt.Response != nil && evt.Response.Error != nil {
+			s.err = responsesFailure(evt.Response)
+		}
+
+	case "error":
+		s.err = fmt.Errorf("upstream stream error: %s (%s)", evt.Message, evt.Code)
+	}
+	return nil
+}
+
+func toolArgsEvent(b *replyBlock, args string) *types.NormalizedStreamEvent {
+	return &types.NormalizedStreamEvent{
+		Type: "content_block_delta", DeltaType: "tool_use_delta", BlockIndex: b.index, ToolCallIndex: b.index, ToolCallArgs: args,
+	}
+}
+
+// Err reports how the stream ended, once it is read to its end: the failure
+// the upstream sent, or a stream cut off before its last event.
+func (s *ResponsesReplyStream) Err() error {
+	if s.err == nil && !s.ended {
+		return errors.New("upstream stream ended before the response was finished")
+	}
+	return s.err
 }

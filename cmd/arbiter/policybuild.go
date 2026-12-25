@@ -58,6 +58,14 @@ func policyRules(cfg map[string]interface{}) ([]router.PolicyRule, error) {
 		if err != nil {
 			return nil, err
 		}
+		var noPin bool
+		if raw, present := m["no_pin"]; present {
+			b, ok := raw.(bool)
+			if !ok {
+				return nil, fmt.Errorf("rule %d: no_pin must be true or false", i)
+			}
+			noPin = b
+		}
 
 		if stop != nil {
 			if target != "" || provider != "" {
@@ -65,6 +73,9 @@ func policyRules(cfg map[string]interface{}) ([]router.PolicyRule, error) {
 			}
 			if set != nil {
 				return nil, fmt.Errorf("rule %d: sets stop together with set; a refused request is never sent, so there is nothing to shape", i)
+			}
+			if noPin {
+				return nil, fmt.Errorf("rule %d: sets stop together with no_pin; a refused request is never sent, so there is nothing to pin", i)
 			}
 		} else {
 			if target != "" && provider != "" {
@@ -74,6 +85,9 @@ func policyRules(cfg map[string]interface{}) ([]router.PolicyRule, error) {
 			// else needs a route.
 			if target == "" && provider == "" && set == nil {
 				return nil, fmt.Errorf("rule %d: missing target, provider or set", i)
+			}
+			if noPin && target == "" && provider == "" {
+				return nil, fmt.Errorf("rule %d: no_pin needs a target or provider; it opts that rule's route out of pinning", i)
 			}
 		}
 
@@ -156,7 +170,7 @@ func policyRules(cfg map[string]interface{}) ([]router.PolicyRule, error) {
 			}
 		}
 
-		rules = append(rules, router.PolicyRule{When: when, Target: target, Provider: provider, Model: model, Stop: stop, Set: set})
+		rules = append(rules, router.PolicyRule{When: when, Target: target, Provider: provider, Model: model, Stop: stop, Set: set, NoPin: noPin})
 	}
 	return rules, nil
 }

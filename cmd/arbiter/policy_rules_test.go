@@ -717,3 +717,28 @@ func TestPolicyRulesQuotaGuardIsAPredicate(t *testing.T) {
 		t.Fatal("a misspelled quota condition should be rejected as an unknown key")
 	}
 }
+
+// #132: `no_pin: true` parses onto the rule; it needs a route to opt out of,
+// and is rejected on a stop rule or in a non-bool shape.
+func TestPolicyRulesParsesNoPin(t *testing.T) {
+	rules, err := policyRules(map[string]interface{}{"rules": []interface{}{
+		map[string]interface{}{"target": "free", "no_pin": true},
+		map[string]interface{}{"target": "coding"},
+	}})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !rules[0].NoPin || rules[1].NoPin {
+		t.Fatalf("NoPin = %v, %v; want true, false", rules[0].NoPin, rules[1].NoPin)
+	}
+	bad := map[string]map[string]interface{}{
+		"not a bool": {"target": "free", "no_pin": "yes"},
+		"stop":       {"target": map[string]interface{}{"stop": map[string]interface{}{"error": 406, "message": "no"}}, "no_pin": true},
+		"no route":   {"set": map[string]interface{}{"effort": "low"}, "no_pin": true},
+	}
+	for name, rule := range bad {
+		if _, err := policyRules(map[string]interface{}{"rules": []interface{}{rule}}); err == nil || !strings.Contains(err.Error(), "no_pin") {
+			t.Errorf("%s: err = %v, want a no_pin error", name, err)
+		}
+	}
+}

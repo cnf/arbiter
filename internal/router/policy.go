@@ -210,6 +210,11 @@ type PolicyRule struct {
 	// routing rule applies its own Set with its route. Where two matched
 	// rules set the same knob the earlier wins, like first-match routing.
 	Set *types.ReasoningShaping
+
+	// NoPin opts the rule's route out of session pinning (#132), carried on
+	// types.Route.NoPin. A rule targeting an alias that declares no_pin gets
+	// it as well.
+	NoPin bool
 }
 
 // ShapesOnly reports whether the rule shapes without choosing a route.
@@ -346,6 +351,7 @@ func (pr *PolicyRouter) Route(ctx context.Context, req *types.NormalizedRequest,
 		}
 
 		route.Shaping = types.MergeShaping(shaping, rule.Set.WithRule(pr.ruleName(i)))
+		route.NoPin = rule.NoPin || (rule.Target != "" && pr.resolver.NoPin(rule.Target))
 		return route, nil
 	}
 

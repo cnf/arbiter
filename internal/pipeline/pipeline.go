@@ -297,18 +297,26 @@ func (p *Pipeline) pins(requestKind string) bool {
 	return requestKind == "" || !p.noPin[requestKind]
 }
 
+// pinsRoute reports whether a served request may write an affinity pin: its
+// kind is not in session_affinity.no_pin, and the rule or alias that routed
+// it did not opt out (#132). Either one is enough to opt out.
+func (p *Pipeline) pinsRoute(requestKind string, route types.Route) bool {
+	return p.pins(requestKind) && !route.NoPin
+}
+
 // stampThread sets the request's thread key and the session id a
-// send_session_id provider receives, once the request kind is known.
+// send_session_id provider receives, once the request kind and route are
+// known.
 //
 // A child thread (title, subagent) sends its own thread key, so each subagent
 // gets its own sticky slot upstream instead of sharing — and churning — the
-// main thread's. A kind in no_pin sends nothing: no_pin already says "this
-// kind is one-shot, stickiness never pays", and an upstream sticky slot is
-// the same bet as a pin.
-func (p *Pipeline) stampThread(req *types.NormalizedRequest, requestKind string) {
+// main thread's. A request that may not pin (a no_pin kind, or a no_pin rule
+// or alias, #132) sends nothing: no_pin says "stickiness never pays here",
+// and an upstream sticky slot is the same bet as a pin.
+func (p *Pipeline) stampThread(req *types.NormalizedRequest, requestKind string, route types.Route) {
 	req.ThreadKey = ThreadKey(req.SessionKey, requestKind, req.PromptHash)
 	switch {
-	case !p.pins(requestKind):
+	case !p.pinsRoute(requestKind, route):
 		req.UpstreamSessionID = ""
 	case req.ThreadKey != "":
 		req.UpstreamSessionID = req.ThreadKey

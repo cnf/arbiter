@@ -697,6 +697,15 @@ type AliasConfig struct {
 	// it did not exist. Rules, classifiers and other aliases can still use it.
 	// Pinned and group aliases only.
 	Internal bool `yaml:"internal,omitempty"`
+
+	// Never pin a session to where this alias sends it, and send no session
+	// id upstream for it. A request naming the alias also skips an existing
+	// pin. Any alias shape; a rule targeting the alias gets it too.
+	//
+	// #132. Either this or session_affinity.no_pin is enough to opt out. A
+	// nested alias (a member naming another alias) is not followed: only the
+	// alias the client or the rule names counts.
+	NoPin bool `yaml:"no_pin,omitempty"`
 }
 
 // AliasMemberConfig is one candidate of a group alias. Provider may name

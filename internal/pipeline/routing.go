@@ -21,8 +21,10 @@ func (p *Pipeline) resolveRoute(ctx context.Context, req *types.NormalizedReques
 	}
 
 	// An alias made internal by a reload may still have pins from when clients
-	// could name it; they must not keep serving it.
-	if hasKey && !p.internalAlias(req.Model) {
+	// could name it; they must not keep serving it. Nor may a no_pin alias's
+	// (#132): its opt-out is known before routing, so a pin left from before
+	// the config said so is skipped rather than served.
+	if hasKey && !p.internalAlias(req.Model) && !p.aliasResolver.NoPin(req.Model) {
 		if pin, ok := p.affinity.getPin(ctx, req.SessionKey, promptHash, req.Model); ok {
 			provider, model := pin.Provider, pin.Model
 			if p.usable(provider, model) {
@@ -70,6 +72,7 @@ func (p *Pipeline) resolveRoute(ctx context.Context, req *types.NormalizedReques
 			return types.Route{}, types.Signals{}, arbitererrors.NewUnknownModelError(
 				fmt.Sprintf("model %q: alias resolves to %s; use it with /v1/embeddings", req.Model, why))
 		}
+		route.NoPin = p.aliasResolver.NoPin(req.Model)
 		var sig types.Signals
 		if kind, stamped := p.stampAliasKind(req.Model); stamped {
 			sig.RequestKind = kind
@@ -123,6 +126,10 @@ func (p *Pipeline) resolveRoute(ctx context.Context, req *types.NormalizedReques
 			return types.Route{}, sig, err
 		}
 		return types.Route{}, sig, arbitererrors.NewRoutingError("route request", err)
+	}
+	// A force alias's no_pin (#132) covers whatever rule its traffic matches.
+	if p.aliasResolver.NoPin(req.Model) {
+		route.NoPin = true
 	}
 	p.logger.LogRouting(ctx, route, sig, time.Since(routeStart))
 	return route, sig, nil

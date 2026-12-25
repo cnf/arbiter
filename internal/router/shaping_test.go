@@ -80,3 +80,31 @@ func TestShapingSurvivesFallThroughToNextRouter(t *testing.T) {
 		t.Errorf("unmatched request shaped: %+v", route.Shaping)
 	}
 }
+
+// #132: a rule's no_pin rides on its route, and a rule targeting a no_pin
+// alias gets it too; an ordinary rule carries none.
+func TestRuleNoPinRidesOnRoute(t *testing.T) {
+	resolver := NewAliasResolver(map[string]Alias{
+		"free":  {Name: "free", Type: "pinned", Provider: "gpt4", Model: "gpt-4o", NoPin: true},
+		"plain": {Name: "plain", Type: "pinned", Provider: "gpt4", Model: "gpt-4o"},
+	}, testProviders(), nil, nil)
+	cases := []struct {
+		rule PolicyRule
+		want bool
+	}{
+		{PolicyRule{Provider: "gpt4", NoPin: true}, true},
+		{PolicyRule{Target: "free"}, true},
+		{PolicyRule{Target: "plain"}, false},
+		{PolicyRule{Provider: "gpt4"}, false},
+	}
+	for i, c := range cases {
+		pr := NewPolicyRouter("p", []PolicyRule{c.rule}, testProviders(), resolver, nil, nil)
+		route, err := pr.Route(context.Background(), &types.NormalizedRequest{}, types.Signals{})
+		if err != nil {
+			t.Fatalf("case %d: Route: %v", i, err)
+		}
+		if route.NoPin != c.want {
+			t.Errorf("case %d (%+v): NoPin = %v, want %v", i, c.rule, route.NoPin, c.want)
+		}
+	}
+}

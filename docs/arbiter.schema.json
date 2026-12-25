@@ -55,6 +55,10 @@
           "description": "pinned: the model on provider.",
           "type": "string"
         },
+        "no_pin": {
+          "description": "Never pin a session to where this alias sends it, and send no session id upstream for it. A request naming the alias also skips an existing pin. Any alias shape; a rule targeting the alias gets it too.",
+          "type": "boolean"
+        },
         "provider": {
           "description": "pinned: the provider (or another alias) to send to.",
           "type": "string"
@@ -756,6 +760,10 @@
         "model": {
           "description": "The model on provider.",
           "type": "string"
+        },
+        "no_pin": {
+          "description": "Never pin a session to this rule's route, and send no session id upstream for it. A session already pinned keeps its pin. Needs a target or provider.",
+          "type": "boolean"
         },
         "provider": {
           "description": "Send a matching request to this provider (with model). Use target or provider, not both.",

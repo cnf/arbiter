@@ -308,6 +308,14 @@ stays NULL until per-client API keys land (attribution, not authentication).
 a build with no epoch set) group under the empty string rather than
 disappearing.
 
+A provider that was called for a request and failed before another one answered
+is stored in `failed_attempts`, one row per provider/model and request. The
+request row names only the provider called last, so `requests` stays one row per
+client request and its counts and costs are not affected. Candidates that were
+skipped (a cooldown, a cap, a window too small) were never called and have no
+row. The `fastest` ranking counts these failures; see
+[routing.md](routing.md#group-selection-strategies).
+
 The content tables sit in the same file and the same write transaction as the
 request row, so a request can never be half-stored: its row and its bodies
 commit together or not at all. `content_refs.owner_kind` distinguishes

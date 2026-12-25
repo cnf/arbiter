@@ -66,6 +66,7 @@ func (p *Pipeline) ExecuteOneShot(ctx context.Context, e *types.Endpoint, payloa
 			AliasUsed:        p.aliasName(req.Model),
 			RoutingRationale: route.Rationale,
 			RouteSource:      route.Source,
+			FailedAttempts:   route.Failed,
 			RequestKind:      sig.RequestKind,
 			ItemCount:        req.ItemCount,
 			Billing:          p.billingOf(route.Provider),
@@ -119,6 +120,7 @@ func (p *Pipeline) ExecuteOneShot(ctx context.Context, e *types.Endpoint, payloa
 		AliasUsed:        p.aliasName(req.Model),
 		RoutingRationale: served.Rationale,
 		RouteSource:      served.Source,
+		FailedAttempts:   served.Failed,
 		RequestKind:      sig.RequestKind,
 		ItemCount:        req.ItemCount,
 		Billing:          p.billingOf(served.Provider),
@@ -288,10 +290,10 @@ candidates:
 			if err == nil {
 				p.logger.LogUpstream(ctx, cand.Provider, http.StatusOK, time.Since(sent), types.Usage{InputTokens: resp.InputTokens()})
 				cand.SentAt = sent
-				return resp, raw, cand, nil
+				return resp, raw, trail.served(cand), nil
 			}
 			lastErr = err
-			trail.fail(cand)
+			trail.fail(cand, err, time.Since(sent))
 			// Judged as a routed (non-explicit) candidate: the alternative is
 			// the same model, so moving on is not a substitution.
 			probe := cand

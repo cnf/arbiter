@@ -271,4 +271,22 @@ type Route struct {
 	// classification and any failed fallback attempts are not charged to the
 	// model that answered.
 	SentAt time.Time
+
+	// Failed are the other candidates called for the same request that
+	// failed, in order (#145), set by the pipeline on the route it returns.
+	Failed []FailedAttempt
+}
+
+// FailedAttempt is one provider/model that was called for a request and did
+// not answer it (#145). There is one per pair and request, however often the
+// pair was retried, and none for a candidate that was skipped.
+type FailedAttempt struct {
+	Provider   string
+	Model      string
+	StatusCode int    // of its last try
+	LatencyMs  int64  // spent on it, all tries together
+	Error      string // of its last try
+	// TooLong: it refused the request as longer than its context window. That
+	// says nothing against the model, so it does not count as failing.
+	TooLong bool
 }

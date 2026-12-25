@@ -242,10 +242,10 @@ candidates:
 				eventChan, errChan, err := p.upstream.SendStream(ctx, cand, req)
 				if err == nil {
 					cand.SentAt = start
-					return nil, eventChan, errChan, cand, nil
+					return nil, eventChan, errChan, trail.served(cand), nil
 				}
 				lastErr = err
-				trail.fail(cand)
+				trail.fail(cand, err, time.Since(start))
 				switch p.classifyUpstreamError(ctx, cand, err, time.Since(start)) {
 				case actionRetrySame:
 					continue
@@ -282,10 +282,10 @@ candidates:
 			if err == nil {
 				p.logger.LogUpstream(ctx, cand.Provider, http.StatusOK, time.Since(start), resp.Usage)
 				cand.SentAt = start
-				return resp, nil, nil, cand, nil
+				return resp, nil, nil, trail.served(cand), nil
 			}
 			lastErr = err
-			trail.fail(cand)
+			trail.fail(cand, err, time.Since(start))
 			switch p.classifyUpstreamError(ctx, cand, err, time.Since(start)) {
 			case actionRetrySame:
 				continue

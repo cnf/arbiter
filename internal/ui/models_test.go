@@ -303,53 +303,116 @@ func TestModelsPageCoolsOnlyLiveProviders(t *testing.T) {
 	}
 }
 
-// The fastest-groups section (#137) lists each member with its client and
-// classifier medians, says "measuring n/5" below the sample minimum, and marks
-// the member each kind of caller would get now.
-func TestModelsFastestGroups(t *testing.T) {
+// The fastest-groups card (#137) shows one median per row, for the caller a
+// ranking is for: a group only clients reach ranks once on client TTFT, one
+// only classifiers reach (internal, named by a classifier's alias) once on
+// classifier latency, and one both reach gets both rankings, each with its
+// own pick. Reported as "two columns look like every member needs both".
+func TestModelsFastestRanksOncePerCaller(t *testing.T) {
+	cfg := modelsTestConfig()
+	cfg.Aliases = map[string]config.AliasConfig{
+		"chat":  {Type: "group", Select: "fastest"},
+		"judge": {Type: "group", Select: "fastest", Internal: true},
+		"both":  {Type: "group", Select: "fastest"},
+	}
+	cfg.Classifiers = []config.ClassifierConfig{
+		{Name: "j", Type: "llm", Config: map[string]interface{}{"alias": "judge"}},
+		{Name: "b", Type: "llm", Config: map[string]interface{}{"alias": "both"}},
+	}
+	members := []router.FastestMember{
+		{Provider: "claude", Model: "claude-sonnet-5",
+			Client:     router.LatencySample{MedianMs: 820, Samples: 37},
+			Classifier: router.LatencySample{MedianMs: 400, Samples: 2}},
+		{Alias: "fast-alias", Provider: "openrouter", Model: "vendor/model",
+			Client:     router.LatencySample{MedianMs: 300, Samples: 12},
+			Classifier: router.LatencySample{MedianMs: 1900, Samples: 9}},
+	}
 	h := newTestHandler()
-	h.SetConfig(modelsTestConfig())
+	h.SetConfig(cfg)
 	h.SetFastest(func(*config.Config) []router.FastestGroup {
-		return []router.FastestGroup{{
-			Name: "quick",
-			Members: []router.FastestMember{
-				{Provider: "claude", Model: "claude-sonnet-5",
-					Client:     router.LatencySample{MedianMs: 820, Samples: 37},
-					Classifier: router.LatencySample{MedianMs: 400, Samples: 2}},
-				{Alias: "fast-alias", Provider: "openrouter", Model: "vendor/model",
-					Client:     router.LatencySample{MedianMs: 300, Samples: 12},
-					Classifier: router.LatencySample{MedianMs: 900, Samples: 9}},
-			},
-			Pick: 1, ClassifierPick: 0,
-		}}
+		return []router.FastestGroup{
+			{Name: "both", Members: members, Pick: 1, ClassifierPick: 0},
+			{Name: "chat", Members: members, Pick: 1, ClassifierPick: 0},
+			{Name: "judge", Members: members, Pick: 1, ClassifierPick: 0},
+		}
 	})
 	body := serve(t, h, "GET", "/admin/ui/models", false).Body.String()
+	card := body[strings.Index(body, "models-fastest"):]
+	card = card[:strings.Index(card, "</table>")]
+	rows := regexp.MustCompile(`(?s)<tr>\s*<td class="mono">([^<]*)</td>\s*<td>([^<]*)</td>\s*<td class="mono">([^<]*)</td>\s*<td[^>]*>(.*?)</td>`).FindAllStringSubmatch(card, -1)
 
-	row := func(target string) string {
-		t.Helper()
-		re := regexp.MustCompile(`(?s)<tr>\s*<td class="mono">[^<]*</td>\s*<td class="mono">` + regexp.QuoteMeta(target) + `</td>.*?</tr>`)
-		m := re.FindString(body)
-		if m == "" {
-			t.Fatalf("no fastest row for %q in:\n%s", target, body)
+	type row struct{ group, forWhat, target, cell string }
+	var got []row
+	group, forWhat := "", ""
+	for _, m := range rows {
+		if m[1] != "" {
+			group = m[1]
 		}
-		return m
+		if m[2] != "" {
+			forWhat = m[2]
+		}
+		got = append(got, row{group, forWhat, m[3], m[4]})
 	}
-	sonnet := row("claude/claude-sonnet-5")
-	if !strings.Contains(sonnet, ">quick<") {
-		t.Error("first member's row does not name the group")
+	count := func(g, f string) int {
+		n := 0
+		for _, r := range got {
+			if r.group == g && r.forWhat == f {
+				n++
+			}
+		}
+		return n
 	}
-	if !strings.Contains(sonnet, "820ms · 37") || !strings.Contains(sonnet, "measuring 2/5") {
-		t.Errorf("sonnet row lacks its medians:\n%s", sonnet)
+	for _, c := range []struct {
+		group              string
+		client, classifier int
+	}{{"chat", 2, 0}, {"judge", 0, 2}, {"both", 2, 2}} {
+		if count(c.group, "client") != c.client || count(c.group, "classifier") != c.classifier {
+			t.Errorf("group %s: %d client / %d classifier rows, want %d / %d", c.group,
+				count(c.group, "client"), count(c.group, "classifier"), c.client, c.classifier)
+		}
 	}
-	if strings.Count(sonnet, `class="models-pick"`) != 1 || !strings.Contains(sonnet, "a classifier calling through") {
-		t.Errorf("sonnet must carry the classifier pick only:\n%s", sonnet)
+	for _, r := range got {
+		pick := strings.Contains(r.cell, `class="models-pick"`)
+		switch {
+		case r.forWhat == "client" && strings.HasPrefix(r.target, "claude/"):
+			if !strings.Contains(r.cell, "820ms · 37") || pick {
+				t.Errorf("%s client sonnet cell = %q, want 820ms · 37, no pick", r.group, r.cell)
+			}
+		case r.forWhat == "client":
+			if !strings.Contains(r.cell, "300ms · 12") || !pick {
+				t.Errorf("%s client openrouter cell = %q, want 300ms · 12 with pick", r.group, r.cell)
+			}
+		case strings.HasPrefix(r.target, "claude/"):
+			if !strings.Contains(r.cell, "measuring 2/5") || !pick {
+				t.Errorf("%s classifier sonnet cell = %q, want measuring 2/5 with pick", r.group, r.cell)
+			}
+		default:
+			if !strings.Contains(r.cell, "1.9s · 9") || pick {
+				t.Errorf("%s classifier openrouter cell = %q, want 1.9s · 9, no pick", r.group, r.cell)
+			}
+		}
 	}
-	or := row("openrouter/vendor/model via fast-alias")
-	if strings.Contains(or, ">quick<") {
-		t.Error("group name repeated on the second member's row")
+	if !strings.Contains(card, "openrouter/vendor/model via fast-alias") {
+		t.Error("alias member not shown as its target via the alias")
 	}
-	if strings.Count(or, `class="models-pick"`) != 1 || !strings.Contains(or, "a client naming this group") {
-		t.Errorf("openrouter row must carry the client pick only:\n%s", or)
+}
+
+// Every .models-table row is tinted under the pointer, as on the session
+// overview's list cards, and the error colour survives the hover.
+func TestModelsTableRowHover(t *testing.T) {
+	css, err := assets.ReadFile("static/app.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(css)
+	hover := strings.Index(s, ".models-table tbody tr:hover td {")
+	bad := strings.Index(s, ".models-table tbody tr:hover td.bad { color: var(--err); }")
+	base := strings.Index(s, ".models-table td.bad {")
+	if hover < 0 || bad < 0 {
+		t.Fatal("models-table row hover rules missing")
+	}
+	if hover < base || bad < hover {
+		t.Error("hover rules must follow the td colour rules, with the error colour re-asserted last")
 	}
 }
 

@@ -34,20 +34,20 @@ the field unset): unknown, never zero. */}}
       <thead>
         <tr>
           <th class="grp-l">group</th>
+          <th class="grp-l" title="which caller this ranking is for: a client naming the group, or a classifier calling through it">ranks for</th>
           <th class="grp-l">member</th>
-          <th class="grp-use num" title="median time to first token of streamed client requests · samples">client ttft</th>
-          <th class="grp-use num" title="median total latency of successful classifier calls · samples">classifier latency</th>
+          <th class="grp-use num" title="client: median time to first token of streamed requests · classifier: median total latency of successful calls · then the sample count">median · samples</th>
         </tr>
       </thead>
       <tbody>
-        {{range $g := .Fastest}}{{range $i, $m := $g.Members}}
+        {{range $g := .Fastest}}{{range $r, $rk := $g.Rankings}}{{range $i, $m := $rk.Members}}
         <tr>
-          <td class="mono">{{if not $i}}{{$g.Name}}{{end}}</td>
+          <td class="mono">{{if and (not $r) (not $i)}}{{$g.Name}}{{end}}</td>
+          <td>{{if not $i}}{{$rk.For}}{{end}}</td>
           <td class="mono">{{$m.Target}}</td>
-          <td class="num{{if not $m.Client.Counts}} models-measuring{{end}}">{{$m.Client.Text}}{{if $m.Pick}} <span class="models-pick" title="a client naming this group gets this member now">pick</span>{{end}}</td>
-          <td class="num{{if not $m.Classifier.Counts}} models-measuring{{end}}">{{$m.Classifier.Text}}{{if $m.ClassPick}} <span class="models-pick" title="a classifier calling through this group gets this member now">pick</span>{{end}}</td>
+          <td class="num{{if not $m.Median.Counts}} models-measuring{{end}}" title="{{$rk.Metric}}">{{$m.Median.Text}}{{if $m.Pick}} <span class="models-pick" title="a {{$rk.For}} {{if eq $rk.For "client"}}naming{{else}}calling through{{end}} this group gets this member now">pick</span>{{end}}</td>
         </tr>
-        {{end}}{{end}}
+        {{end}}{{end}}{{end}}
       </tbody>
     </table>
   </div>

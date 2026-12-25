@@ -269,6 +269,9 @@ type modelsRow struct {
 	// Usage is nil when the model recorded nothing in the window (or the
 	// store is disabled).
 	Usage *store.ModelUsage
+	// Classifier is the model's classifier calls in the window (#138), nil
+	// when there were none. Shown on its own, never folded into Usage.
+	Classifier *store.ModelUsage
 	// Embedding marks a model listed under the provider's embeddings (#127),
 	// alone or as well as under models.
 	Embedding bool
@@ -279,6 +282,23 @@ type modelsRow struct {
 	// Unpriced marks a model whose recent requests may have cost money that a
 	// budget covering its provider cannot see: no reported cost, no catalog row.
 	Unpriced bool
+}
+
+// ClassifierNote renders the classifier calls tag: "40 classifier calls ·
+// avg 262ms", with the error count when any failed. "" when there were none.
+func (r modelsRow) ClassifierNote() string {
+	c := r.Classifier
+	if c == nil || c.Requests == 0 {
+		return ""
+	}
+	note := fmt.Sprintf("%d classifier call", c.Requests)
+	if c.Requests != 1 {
+		note += "s"
+	}
+	if c.Errors > 0 {
+		note += fmt.Sprintf(" · %d failed", c.Errors)
+	}
+	return note + " · avg " + fmtDur(c.AvgLatencyMs)
 }
 
 // Inputs lists the catalog's input modalities; "—" when unstated, which
@@ -346,9 +366,12 @@ func (h *Handler) ModelsHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var usage []store.ModelUsage
+	var usage, classifierUsage []store.ModelUsage
 	if h.reader != nil {
 		u, err := h.reader.ModelUsage(r.Context(), store.WindowFrom(since))
+		if err == nil {
+			classifierUsage, err = h.reader.ClassifierUsage(r.Context(), store.WindowFrom(since))
+		}
 		if err != nil {
 			h.logger.LogError(r.Context(), "warn", err,
 				map[string]interface{}{"phase": "admin_ui_models_usage"})
@@ -359,6 +382,7 @@ func (h *Handler) ModelsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	cooling := h.coolingProviders()
 	view.Providers, view.Unmatched = buildModelsView(cfg, usage, cooling)
+	attachClassifierUsage(view.Providers, cfg, classifierUsage)
 	h.markStatus(view.Providers, cfg)
 	byProvider := map[string][]pipeline.CapMeter{}
 	for _, m := range h.CapMeters() {
@@ -464,33 +488,7 @@ func buildModelsView(cfg *config.Config, usage []store.ModelUsage, cooling map[s
 	}
 	sort.Strings(names)
 
-	// Usage is recorded under the model as sent, variant suffixes included
-	// ("vendor/model:free"); it is folded into the declared base model it
-	// resolves to, the same resolution routing uses.
-	byModel := map[string]*store.ModelUsage{}
-	unmatched := 0
-	for _, u := range usage {
-		p, ok := cfg.Providers[u.Provider]
-		if !ok {
-			unmatched++
-			continue
-		}
-		base, _, ok := types.ResolveModelVariant(u.Model, func(m string) bool {
-			return containsString(p.Models, m) || containsString(p.Embeddings, m) || containsString(p.Rerank, m) || containsString(p.Decisions, m)
-		})
-		if !ok {
-			unmatched++
-			continue
-		}
-		key := u.Provider + "\x00" + base
-		if acc, seen := byModel[key]; seen {
-			mergeUsage(acc, u)
-			continue
-		}
-		cp := u
-		cp.Model = base
-		byModel[key] = &cp
-	}
+	byModel, unmatched := foldUsage(cfg, usage)
 
 	out := make([]modelsProvider, 0, len(names))
 	for _, n := range names {
@@ -547,6 +545,51 @@ func buildModelsView(cfg *config.Config, usage []store.ModelUsage, cooling map[s
 		out = append(out, mp)
 	}
 	return out, unmatched
+}
+
+// foldUsage keys usage by declared provider/model. Usage is recorded under the
+// model as sent, variant suffixes included ("vendor/model:free"); it is folded
+// into the declared base model it resolves to, the same resolution routing
+// uses. unmatched counts the pairs that match no declared model.
+func foldUsage(cfg *config.Config, usage []store.ModelUsage) (map[string]*store.ModelUsage, int) {
+	byModel := map[string]*store.ModelUsage{}
+	unmatched := 0
+	for _, u := range usage {
+		p, ok := cfg.Providers[u.Provider]
+		if !ok {
+			unmatched++
+			continue
+		}
+		base, _, ok := types.ResolveModelVariant(u.Model, func(m string) bool {
+			return containsString(p.Models, m) || containsString(p.Embeddings, m) || containsString(p.Rerank, m) || containsString(p.Decisions, m)
+		})
+		if !ok {
+			unmatched++
+			continue
+		}
+		key := u.Provider + "\x00" + base
+		if acc, seen := byModel[key]; seen {
+			mergeUsage(acc, u)
+			continue
+		}
+		cp := u
+		cp.Model = base
+		byModel[key] = &cp
+	}
+	return byModel, unmatched
+}
+
+// attachClassifierUsage sets each row's Classifier from the classifier calls
+// (#138). Pairs matching no declared model are not counted in Unmatched,
+// which is about client traffic.
+func attachClassifierUsage(providers []modelsProvider, cfg *config.Config, usage []store.ModelUsage) {
+	byModel, _ := foldUsage(cfg, usage)
+	for i := range providers {
+		for j := range providers[i].Models {
+			row := &providers[i].Models[j]
+			row.Classifier = byModel[providers[i].Name+"\x00"+row.Model]
+		}
+	}
 }
 
 // mergeUsage adds b into a. Averages are weighted by request count; the TTFT

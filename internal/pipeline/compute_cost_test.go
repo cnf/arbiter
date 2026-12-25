@@ -81,22 +81,34 @@ func TestComputeCostLeavesProviderReportedCostAlone(t *testing.T) {
 	}
 }
 
-// The Responses wire counts cached tokens inside input_tokens (#141): they are
-// priced once, at the cache rate when there is one and at the input rate when
-// there is not.
-func TestComputeCostResponsesCachedTokensOnce(t *testing.T) {
-	usage := types.Usage{InputTokens: 1000, OutputTokens: 100, CacheRead: 600, CacheWrite: 100}
-	for name, tc := range map[string]struct{ read, write, want float64 }{
-		"cache rates":    {0.1, 2.5, (300*2 + 100*10 + 600*0.1 + 100*2.5) / 1e6},
-		"no cache rates": {0, 0, (1000*2 + 100*10) / 1e6},
+// The OpenAI wire counts cached tokens inside the input tokens (#142): they
+// are priced once, at the cache rate when there is one and at the input rate
+// when there is not. The Anthropic wire counts them apart, and so does a proxy
+// reporting more cached than input tokens: nothing is taken out there.
+func TestComputeCostCachedTokensOnce(t *testing.T) {
+	inside := types.Usage{InputTokens: 1000, OutputTokens: 100, CacheRead: 600, CacheWrite: 100}
+	apart := types.Usage{InputTokens: 50, OutputTokens: 100, CacheRead: 600, CacheWrite: 100}
+	for _, tc := range []struct {
+		name, wire  string
+		usage       types.Usage
+		read, write float64
+		want        float64 // per million
+	}{
+		{"chat", "openai", inside, 0.1, 2.5, 300*2 + 100*10 + 600*0.1 + 100*2.5},
+		{"ollama", "ollama", inside, 0.1, 2.5, 300*2 + 100*10 + 600*0.1 + 100*2.5},
+		{"responses", "openai-responses", inside, 0.1, 2.5, 300*2 + 100*10 + 600*0.1 + 100*2.5},
+		{"read rate only", "openai", inside, 0.1, 0, 400*2 + 100*10 + 600*0.1},
+		{"no cache rates", "openai", inside, 0, 0, 1000*2 + 100*10},
+		{"chat, reported apart", "openai", apart, 0.1, 2.5, 50*2 + 100*10 + 600*0.1 + 100*2.5},
+		{"anthropic", "anthropic", inside, 0.1, 2.5, 1000*2 + 100*10 + 600*0.1 + 100*2.5},
 	} {
 		p := &Pipeline{
-			providers: map[string]types.ProviderConfig{"openai": {Type: "openai-responses"}},
-			costCatalog: router.NewStaticCatalog([]types.ModelCost{{Provider: "openai", Model: "m",
+			providers: map[string]types.ProviderConfig{"p": {Type: tc.wire}},
+			costCatalog: router.NewStaticCatalog([]types.ModelCost{{Provider: "p", Model: "m",
 				InputCostPerMTok: 2, OutputCostPerMTok: 10, CacheReadCostPerMTok: tc.read, CacheWriteCostPerMTok: tc.write}}),
 		}
-		if got := p.computeCost("openai", "m", usage); got-tc.want > 1e-12 || tc.want-got > 1e-12 {
-			t.Errorf("%s: computeCost = %v, want %v", name, got, tc.want)
+		if got := p.computeCost("p", "m", tc.usage) * 1e6; got-tc.want > 1e-6 || tc.want-got > 1e-6 {
+			t.Errorf("%s: cost = %v per million, want %v", tc.name, got, tc.want)
 		}
 	}
 }

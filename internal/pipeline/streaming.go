@@ -202,7 +202,8 @@ func toolCallNames(blocks []types.ContentBlock) []string {
 // when it states them; a model with no cache pricing data (CacheReadCostPerMTok
 // and CacheWriteCostPerMTok both 0) prices its cache tokens at 0, same as
 // before these fields existed — this is a deliberate "unstated, not free"
-// choice, not an estimate.
+// choice, not an estimate. On the OpenAI wire they are part of the input
+// tokens, so there they stay at the input rate instead.
 func (p *Pipeline) computeCost(provider, model string, usage types.Usage) float64 {
 	if usage.CostUSD > 0 || p.costCatalog == nil {
 		return usage.CostUSD
@@ -212,17 +213,17 @@ func (p *Pipeline) computeCost(provider, model string, usage types.Usage) float6
 		return 0
 	}
 	const perMTok = 1_000_000.0
-	// This wire's input tokens include the cached ones, so those with a rate
-	// of their own below would be paid for twice (#141). Without a stated
-	// rate they stay at the input price.
-	if p.providers[provider].Type == "openai-responses" {
+	// The OpenAI wire's input tokens include the cached ones, so those with a
+	// rate of their own below would be paid for twice (#142). More cached
+	// than input tokens means a proxy reported them separately after all.
+	if translator.WireOf(p.providers[provider].Type) == translator.WireOf("openai") &&
+		usage.CacheRead+usage.CacheWrite <= usage.InputTokens {
 		if mc.CacheReadCostPerMTok > 0 {
 			usage.InputTokens -= usage.CacheRead
 		}
 		if mc.CacheWriteCostPerMTok > 0 {
 			usage.InputTokens -= usage.CacheWrite
 		}
-		usage.InputTokens = max(0, usage.InputTokens)
 	}
 	return (float64(usage.InputTokens)*mc.InputCostPerMTok +
 		float64(usage.OutputTokens)*mc.OutputCostPerMTok +

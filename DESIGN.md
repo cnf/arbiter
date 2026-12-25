@@ -326,6 +326,9 @@ to every page, not just Sessions.
   if not today), or `error` in `err` while the last change is rejected.
   Reload is on the config page. There is no footer; the build version is on
   the Overview.
+- **One-column pages scroll as a document** (Overview, Models, Endpoints,
+  Config) with the bar sticky at the top. Pages with side-by-side panes
+  (Sessions, the transcript, Discovery) fill the window and scroll per pane.
 - **Live status indicator** (`● live · N req today`) sits in the same right
   cluster, confirming this is a running system being watched, not a static
   report.

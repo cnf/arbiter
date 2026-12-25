@@ -196,6 +196,23 @@ pre {
   flex-direction: column;
   height: 100vh;
 }
+/* One-column pages scroll as a document under a sticky bar, so a full-page
+ * screenshot gets all of them. The pages with side-by-side panes (Sessions,
+ * the transcript, Discovery) keep the fixed height above: their panes scroll
+ * on their own. */
+.app:has(> :is(.main.overview, .main.models, .main.endpoints, .main.config)) {
+  height: auto;
+  min-height: 100vh;
+}
+.app:has(> :is(.main.overview, .main.models, .main.endpoints, .main.config)) > header.top {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+}
+/* Jumps to an anchor stop below the sticky bar. */
+html {
+  scroll-padding-top: 70px;
+}
 
 header.top {
   display: flex;
@@ -1462,8 +1479,8 @@ tr.more-row > td { padding: 12px 1rem; text-align: center; }
  * than splitting into a list + persistent side panel: a sankey needs the full
  * page width to be traceable by eye, which is why the mockup puts the drawer
  * *under* the diagram instead of beside it. So .main.overview overrides the
- * shared .main's `overflow: hidden` row layout with a single scrolling block. */
-.main.overview { display: block; overflow-y: auto; min-height: 0; }
+ * shared .main's `overflow: hidden` row layout with a block the page scrolls. */
+.main.overview { display: block; overflow: visible; }
 .overview-body { display: flex; flex-direction: column; min-height: 0; }
 
 /* ---- toolbar: mode switch, window, config-change anchor ---- */
@@ -1669,7 +1686,7 @@ tr.more-row > td { padding: 12px 1rem; text-align: center; }
 }
 
 /* ---- config page (#77 phase 1, #103 annotations below) ---- */
-.main.config { display: block; overflow-y: auto; min-height: 0; }
+.main.config { display: block; overflow: visible; }
 .config-body { padding: 1.2rem 1.6rem; max-width: 110ch; }
 .config-card { background: var(--panel); border: 1px solid var(--border-soft);
   border-radius: var(--radius-lg); padding: 20px 24px; }
@@ -1679,7 +1696,7 @@ tr.more-row > td { padding: 12px 1rem; text-align: center; }
 .config-card .flow-head .hint { font-size: 12.5px; color: var(--text-faint); font-family: var(--sans); }
 .config-yaml {
   white-space: pre-wrap; overflow-wrap: anywhere; margin: 0;
-  color: var(--text-dim); max-height: 75vh; overflow-y: auto;
+  color: var(--text-dim);
 }
 
 /* ---- annotated config (#103) ---- */
@@ -1690,7 +1707,7 @@ tr.more-row > td { padding: 12px 1rem; text-align: center; }
 .cfg-controls .hint { font-size: 12.5px; color: var(--text-faint); }
 .cfg-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 18px; align-items: start; }
 .cfg-tree { font-family: var(--mono); font-size: 14px; line-height: 1.55;
-  max-height: 75vh; overflow: auto; padding: 0 8px 0 2ch; }
+  overflow-x: auto; padding: 0 8px 0 2ch; }
 .cfg-line { white-space: pre; border-radius: var(--radius-sm); padding: 0 4px; }
 /* The row tint used by the other pages' tables. A block's first line is only as
  * wide as its text, so there the whole summary row is tinted. */
@@ -1719,7 +1736,7 @@ tr.more-row > td { padding: 12px 1rem; text-align: center; }
   position: absolute; left: -1.6ch; bottom: 0; }
 .cfg-block:not([open]) > summary::before { content: "▸"; }
 .cfg-foldnote { margin-left: 10px; font-size: 12.5px; color: var(--text-faint); font-family: var(--sans); }
-.cfg-info { position: sticky; top: 0; background: var(--bg); border: 1px solid var(--border-soft);
+.cfg-info { position: sticky; top: 70px; background: var(--bg); border: 1px solid var(--border-soft);
   border-radius: var(--radius-md); padding: 12px 14px; font-size: 14px; min-height: 120px; }
 .cfg-info-path { font-family: var(--mono); color: var(--accent); overflow-wrap: anywhere; }
 .cfg-info-type { font-size: 12.5px; color: var(--text-faint); margin: 4px 0 8px; }
@@ -1810,7 +1827,7 @@ tr.more-row > td { padding: 12px 1rem; text-align: center; }
 .tryit-link:hover { text-decoration: underline; }
 
 /* ---- models page: one card per provider, one row per declared model ---- */
-.main.models { display: block; overflow-y: auto; min-height: 0; }
+.main.models { display: block; overflow: visible; }
 .models-body .config-card { margin: 1rem 1.6rem; overflow-x: auto; }
 .models-type { font-family: var(--mono); font-size: 12.5px; font-weight: 400; color: var(--text-faint); margin-left: 6px; }
 .models-table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -1860,7 +1877,7 @@ tr.more-row > td { padding: 12px 1rem; text-align: center; }
 .models-table td.models-failing, .models-table tbody tr:hover td.models-failing { color: var(--warn); }
 
 /* ---- endpoints page: reuses the models cards and table ---- */
-.main.endpoints { display: block; overflow-y: auto; min-height: 0; }
+.main.endpoints { display: block; overflow: visible; }
 /* No catalog/usage split here: drop the models table's column rule. */
 .endpoints-body .models-table th:nth-child(8), .endpoints-body .models-table td:nth-child(8) { padding-left: 0; border-left: 0; }
 .endpoints-err { max-width: 32ch; overflow: hidden; text-overflow: ellipsis; color: var(--err); }

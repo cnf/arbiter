@@ -114,6 +114,8 @@ type statsView struct {
 	Ranges   []statsLink
 	Cards    []statsCard
 	Metric   string // the shown metric's label
+	Key      string // its key, naming the column to highlight
+	widen    bool   // take a longer range if the asked-for day needs it
 	Rate     bool   // the metric is a share, see statsMetric
 	Hourly   bool   // a bar is an hour, not a day
 	Before   string // the period the cards compare with, "" when it was not recorded
@@ -173,6 +175,7 @@ type statsDay struct {
 	Date, Weekday string
 	Partial       bool   // today, still running
 	Prev, Next    string // URLs, "" at the ends of the range
+	Min, Max      string // the dates the picker offers
 	Idle          bool
 	Facts         []statsFact
 	Models        []statsModel
@@ -223,6 +226,7 @@ func (h *Handler) StatsHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	view.widen = q.Get("widen") == "1"
 	if h.reader != nil {
 		if err := h.loadStats(r.Context(), &view, metric, day, time.Now()); err != nil {
 			h.logger.LogError(r.Context(), "warn", err, map[string]interface{}{"phase": "admin_ui_stats"})
@@ -250,12 +254,27 @@ func statsURL(days int, metric, day string) string {
 	return "/admin/ui/stats?" + v.Encode()
 }
 
+// statsRangeFor is the shortest range, no shorter than days, that reaches back to
+// the given date.
+func statsRangeFor(day string, days int, now time.Time) int {
+	y, m, d := now.Date()
+	for _, n := range statsDayChoices {
+		if n >= days && time.Date(y, m, d-n+1, 0, 0, 0, 0, now.Location()).Format(statsDateLayout) <= day {
+			return n
+		}
+	}
+	return days
+}
+
 // loadStats fills the view. A day outside the range (the range was just made
 // shorter) selects the newest one.
 func (h *Handler) loadStats(ctx context.Context, view *statsView, metric statsMetric, day string, now time.Time) error {
 	first, ok, err := h.reader.FirstRecorded(ctx)
 	if err != nil || !ok {
 		return err
+	}
+	if view.widen && day != "" {
+		view.Range = statsRangeFor(day, view.Range, now)
 	}
 	windows := statsDays(now, view.Range, first)
 	stats, err := h.reader.Daily(ctx, windows)
@@ -282,7 +301,7 @@ func (h *Handler) loadStats(ctx context.Context, view *statsView, metric statsMe
 	}
 
 	view.Zone = now.Format("MST")
-	view.Metric, view.Rate = metric.label, metric.rate
+	view.Metric, view.Key, view.Rate = metric.label, metric.key, metric.rate
 	for _, n := range statsDayChoices {
 		view.Ranges = append(view.Ranges, statsLink{strconv.Itoa(n) + " days", statsURL(n, metric.key, dates[sel]), n == view.Range})
 	}
@@ -315,7 +334,8 @@ func (h *Handler) loadStats(ctx context.Context, view *statsView, metric statsMe
 	}
 
 	view.Day = statsDay{Date: dates[sel], Weekday: windows[sel].Since.Format("Monday"), Partial: sel == len(dates)-1,
-		Idle: statsIdle(stats[sel]), Facts: statsFacts(stats, sel)}
+		Idle: statsIdle(stats[sel]), Facts: statsFacts(stats, sel),
+		Min: statsDays(now, slices.Max(statsDayChoices), first)[0].Since.Format(statsDateLayout), Max: now.Format(statsDateLayout)}
 	if sel > 0 {
 		view.Day.Prev = statsURL(view.Range, metric.key, dates[sel-1])
 	}

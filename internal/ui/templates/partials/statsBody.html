@@ -41,7 +41,13 @@ so the page does not jump. The layout is computed in Go (stats.go). */}}
   <div class="config-card st-day">
     <div class="st-dayhead">
       {{if .Prev}}<a {{template "stats-go" .Prev}} title="the day before" aria-label="the day before">‹</a>{{else}}<span>‹</span>{{end}}
-      <h2 title="days start at midnight {{$.Zone}}">{{.Weekday}} {{.Date}}</h2>
+      {{/* The button shows the date as yyyy-mm-dd; the browser's own field would
+      use its locale. statsDate.js opens the field's calendar. */}}
+      <form class="st-pick" action="{{base}}/admin/ui/stats" hx-get="{{base}}/admin/ui/stats" hx-trigger="change" hx-target="#stats-body" hx-swap="outerHTML" hx-replace-url="true">
+        <input type="hidden" name="days" value="{{$.Range}}"><input type="hidden" name="metric" value="{{$.Key}}"><input type="hidden" name="widen" value="1">
+        <h2><button type="button" title="pick a date; days start at midnight {{$.Zone}}">{{.Weekday}} {{.Date}} <span aria-hidden="true">▾</span></button></h2>
+        <input type="date" name="day" value="{{.Date}}" min="{{.Min}}" max="{{.Max}}" tabindex="-1" aria-hidden="true">
+      </form>
       {{if .Next}}<a {{template "stats-go" .Next}} title="the day after" aria-label="the day after">›</a>{{else}}<span>›</span>{{end}}
       {{if .Partial}}<em>today, so far</em>{{end}}
     </div>
@@ -52,7 +58,7 @@ so the page does not jump. The layout is computed in Go (stats.go). */}}
       {{range .Facts}}<div title="{{.Hint}}"><div class="st-l">{{.Label}}</div><div class="st-v">{{.Value}}</div>{{with .Usual}}<div class="st-u">usually {{.}}</div>{{end}}</div>
       {{end}}
     </div>
-    <table class="models-table">
+    <table class="models-table st-by-{{$.Key}}">
       <thead>
         <tr><th>model</th>{{if $.Rate}}<th title="most prompt tokens first">{{$.Metric}}</th>{{else if eq $.Metric "Cost"}}<th title="virtual cost is drawn no longer than what was paid; hover over a bar for its share of the day">paid and virtual</th>{{else}}<th title="share of the day's {{$.Metric}}">share of {{$.Metric}}</th>{{end}}<th class="num">cost</th><th class="num">requests</th><th class="num">failed</th><th class="num">tokens</th>{{if eq $.Metric "Cost per 1M"}}<th class="num" title="list price per 1M tokens">per 1M</th>{{else}}<th class="num" title="share of prompt tokens served from cache">cache hit</th>{{end}}</tr>
       </thead>

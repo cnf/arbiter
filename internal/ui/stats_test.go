@@ -44,7 +44,7 @@ func TestStatsPageShowsTheSelectedDay(t *testing.T) {
 
 	day := at(2).Format("2006-01-02")
 	body = serve(t, h, "GET", "/admin/ui/stats?metric=requests&days=7&day="+day, true).Body.String()
-	for _, want := range []string{"old-model", "50.0%", day + "</h2>", `class="st-model"`, "day=" + at(1).Format("2006-01-02") + "&amp;days=7&amp;metric=requests"} {
+	for _, want := range []string{"old-model", "50.0%", `name="day" value="` + day + `"`, `max="` + at(0).Format("2006-01-02") + `"`, "st-by-requests", `class="st-model"`, "day=" + at(1).Format("2006-01-02") + "&amp;days=7&amp;metric=requests"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("selected day missing %q", want)
 		}
@@ -379,5 +379,30 @@ func TestStatsDayListCutsVirtualCost(t *testing.T) {
 	want = [][]statsBar{{{statsVirtualClass, "100%", neutralColor}}, {{statsVirtualClass, "25.0%", neutralColor}}}
 	if !slices.EqualFunc(got, want, slices.Equal[[]statsBar]) {
 		t.Errorf("nothing paid: bars = %v, want %v", got, want)
+	}
+}
+
+// Picking a day outside the range takes the shortest range that has it; a plain
+// link keeps its range.
+func TestStatsPickedDayWidensTheRange(t *testing.T) {
+	now := time.Now()
+	y, m, d := now.Date()
+	day := func(ago int) string { return time.Date(y, m, d-ago, 0, 0, 0, 0, time.Local).Format("2006-01-02") }
+	h, _ := newSeededHandler(t, statsEvent(now.AddDate(0, 0, -100), "m", "metered", 200, 1))
+	for _, c := range []struct {
+		query, days, day string
+	}{
+		{"days=7&widen=1&day=" + day(6), "7", day(6)},
+		{"days=7&widen=1&day=" + day(7), "30", day(7)},
+		{"days=7&widen=1&day=" + day(89), "90", day(89)},
+		{"days=90&widen=1&day=" + day(1), "90", day(1)},
+		{"days=7&day=" + day(20), "7", day(0)},
+	} {
+		body := serve(t, h, "GET", "/admin/ui/stats?"+c.query, true).Body.String()
+		for _, want := range []string{`name="days" value="` + c.days + `"`, `name="day" value="` + c.day + `" min="` + day(89) + `"`} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s: missing %s", c.query, want)
+			}
+		}
 	}
 }

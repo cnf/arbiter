@@ -15,7 +15,7 @@ type ModelUsage struct {
 	Model            string
 	Requests         int64
 	Errors           int64
-	InputTokens      int64
+	InputTokens      int64 // uncached, as in Measures
 	OutputTokens     int64
 	CacheReadTokens  int64
 	CacheWriteTokens int64
@@ -26,6 +26,18 @@ type ModelUsage struct {
 	// output); 0 when none did.
 	AvgTTFTMs int64
 	LastSeen  string
+}
+
+// Measures is the usage as the counter set the other pages use, so cache hit
+// has one definition.
+func (u ModelUsage) Measures() Measures {
+	return Measures{
+		Requests: u.Requests, CostUSD: u.CostUSD, RealCostUSD: u.RealCostUSD,
+		Tokens:      u.InputTokens + u.OutputTokens + u.CacheReadTokens + u.CacheWriteTokens,
+		InputTokens: u.InputTokens, OutputTokens: u.OutputTokens,
+		CacheReadTokens: u.CacheReadTokens, CacheWriteTokens: u.CacheWriteTokens,
+		Errors: u.Errors, AvgLatencyMs: u.AvgLatencyMs,
+	}
 }
 
 // ModelUsage groups a window's client traffic by provider and model.
@@ -48,7 +60,7 @@ SELECT
     model,
     COUNT(*),
     CAST(COALESCE(SUM(CASE WHEN ` + callFailedSQL + ` THEN 1 ELSE 0 END), 0) AS INTEGER),
-    CAST(COALESCE(SUM(input_tokens), 0)       AS INTEGER),
+    CAST(COALESCE(SUM(` + uncachedInputSQL + `), 0) AS INTEGER),
     CAST(COALESCE(SUM(output_tokens), 0)      AS INTEGER),
     CAST(COALESCE(SUM(cache_read_tokens), 0)  AS INTEGER),
     CAST(COALESCE(SUM(cache_write_tokens), 0) AS INTEGER),

@@ -728,9 +728,15 @@ looks the way it does:
   traffic doubles shows up as a raw cost *increase*, and only the rate answers
   "did this help?".
 - **Cache hit is measured against cacheable tokens only** —
-  `cache_read / (cache_read + input)`. Only prompt tokens can be cached, so
-  folding output tokens into the denominator would dilute a well-cached route
-  with volume that was never eligible. A route that moved no prompt tokens shows
+  `cache_read / (cache_read + uncached input)`. Only prompt tokens can be
+  cached, so folding output tokens into the denominator would dilute a
+  well-cached route with volume that was never eligible. Anthropic reports input
+  without the cached tokens and OpenAI-style upstreams with them, so cached
+  tokens that fit inside a request's input are taken to be part of it, and each
+  token counts once. An Anthropic request with more new input than cached tokens
+  is misread by this, by at most its cached tokens. Token totals and cost per 1M
+  tokens use the same count, as do the Models page and a transcript's session
+  statistics. A route that moved no prompt tokens shows
   `—`, not `0%`: "nothing was cacheable" and "every read missed" look identical
   as a number and mean opposite things.
 - **Estimated and metered cost are never summed into one labelled total.** The

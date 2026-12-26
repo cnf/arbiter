@@ -114,10 +114,10 @@ func TestRoutingFlowFoldsPastTheCap(t *testing.T) {
 	for i := 0; i < 8; i++ {
 		for j := 0; j < 8-i; j++ {
 			ev := flowEvent(base.Add(time.Duration(i*100+j)*time.Millisecond),
-				"a", "p", string(rune('m'+i)), 10, 1, 5, 2, 0.5)
+				"a", "p", string(rune('m'+i)), 5, 1, 5, 2, 0.5)
 			events = append(events, ev)
 			wantRequests++
-			wantTokens += 10 + 1 + 5 + 2
+			wantTokens += 5 + 1 + 5 + 2
 			wantCost += 0.5
 		}
 	}

@@ -1,0 +1,88 @@
+{{/* statsBody.html — the Stats page's content: one chart of usage per day (or
+hour), and the selected day under it. Every control is a link carrying the whole state
+(range, metric, day), so a view can be bookmarked; htmx swaps the body in place
+so the page does not jump. The layout is computed in Go (stats.go). */}}
+{{define "stats-go"}}href="{{base}}{{.}}" hx-get="{{base}}{{.}}" hx-target="#stats-body" hx-swap="outerHTML" hx-replace-url="true"{{end}}
+
+{{define "stats-body"}}
+<div id="stats-body" class="models-body stats-body">
+  {{if .StoreDisabled}}
+  <p class="empty">{{.StoreDisabledReason}}</p>
+  {{else}}
+  {{with .Err}}<p class="banner banner-err">{{.}}</p>{{end}}
+  {{if .Columns}}
+  <div class="config-card">
+    <div class="st-head">
+      <span{{with .Before}} title="{{.}}"{{end}}>Last {{.Range}} days{{if .Before}}, compared with the {{.Range}} days before{{end}}</span>
+      <div class="st-seg">{{range .Ranges}}<a {{template "stats-go" .URL}}{{if .On}} class="on" aria-current="true"{{end}}>{{.Label}}</a>{{end}}</div>
+    </div>
+    <div class="st-cards">
+      {{range .Cards}}<a {{template "stats-go" .URL}} class="st-card{{if .On}} on{{end}}"{{if .On}} aria-current="true"{{end}}>
+        <span class="st-l">{{.Label}}</span>
+        <span class="st-num"><b>{{.Value}}</b>{{if .Trend}} <span class="st-delta v{{.Verdict}}" title="{{.Was}}">{{.Trend}}</span>{{end}}</span>
+        <span class="st-u">{{.Note}}</span>
+        {{with .Spark}}<svg viewBox="0 -2 100 28" preserveAspectRatio="none" aria-hidden="true"><polyline points="{{.}}"/></svg>{{end}}
+      </a>
+      {{end}}
+    </div>
+    <div class="st-top">
+      <span class="st-legend">{{range .Families}}<span title="{{.Title}}">{{range .Colors}}<i style="background: {{.}}"></i>{{end}}{{.Label}}</span>{{end}}{{range .Legend}}<span title="{{.Title}}"><i class="{{.Class}}"></i>{{.Label}}</span>{{end}}{{if .Usual}}<span title="the median day of this range, today and idle days left out"><i class="st-usual-key"></i>usual day{{if eq .Metric "Cost"}}, paid{{end}}</span>{{end}}</span>
+      <span title="the top of the chart">{{.Max}}{{if and .Hourly (not .Rate)}} per hour{{end}}</span>
+    </div>
+    <div class="st-chart{{if .Hourly}} hourly{{end}}">
+      {{range .Columns}}<a {{template "stats-go" .URL}} class="st-col{{if .On}} on{{end}}{{if .DayStart}} st-daystart{{end}}{{if .Tall}} st-tall{{end}}"{{if .On}} aria-current="true"{{end}} title="{{.Label}}" aria-label="{{.Label}}">{{range .Bars}}<i class="{{.Class}}" style="{{with .Color}}--c: {{.}}; {{end}}height: {{.Size}}"></i>{{end}}</a>
+      {{end}}
+      {{with .Usual}}<div class="st-usual" style="bottom: {{.}}"></div>{{end}}
+    </div>
+    <div class="st-axis{{if .Hourly}} hourly{{end}}">{{range .Ticks}}<span style="left: {{.Left}}">{{.Label}}</span>{{end}}</div>
+  </div>
+
+  {{with .Day}}
+  <div class="config-card st-day">
+    <div class="st-dayhead">
+      {{if .Prev}}<a {{template "stats-go" .Prev}} title="the day before" aria-label="the day before">‹</a>{{else}}<span>‹</span>{{end}}
+      {{/* The button shows the date as yyyy-mm-dd; the browser's own field would
+      use its locale. statsDate.js opens the field's calendar. */}}
+      <form class="st-pick" action="{{base}}/admin/ui/stats" hx-get="{{base}}/admin/ui/stats" hx-trigger="change" hx-target="#stats-body" hx-swap="outerHTML" hx-replace-url="true">
+        <input type="hidden" name="days" value="{{$.Range}}"><input type="hidden" name="metric" value="{{$.Key}}"><input type="hidden" name="widen" value="1">
+        <h2><button type="button" title="pick a date; days start at midnight {{$.Zone}}">{{.Weekday}} {{.Date}} <span aria-hidden="true">▾</span></button></h2>
+        <input type="date" name="day" value="{{.Date}}" min="{{.Min}}" max="{{.Max}}" tabindex="-1" aria-hidden="true">
+      </form>
+      {{if .Next}}<a {{template "stats-go" .Next}} title="the day after" aria-label="the day after">›</a>{{else}}<span>›</span>{{end}}
+      {{if .Partial}}<em>today, so far</em>{{end}}
+    </div>
+    {{if .Idle}}
+    <p class="empty">No traffic on this day.</p>
+    {{else}}
+    <div class="st-facts">
+      {{range .Facts}}<div title="{{.Hint}}"><div class="st-l">{{.Label}}</div><div class="st-v">{{.Value}}</div>{{with .Usual}}<div class="st-u">usually {{.}}</div>{{end}}</div>
+      {{end}}
+    </div>
+    <table class="models-table st-by-{{$.Key}}">
+      <thead>
+        <tr><th>model</th>{{if $.Rate}}<th title="most prompt tokens first">{{$.Metric}}</th>{{else if eq $.Metric "Cost"}}<th title="virtual cost is drawn no longer than what was paid; hover over a bar for its share of the day">paid and virtual</th>{{else}}<th title="share of the day's {{$.Metric}}">share of {{$.Metric}}</th>{{end}}<th class="num">cost</th><th class="num">requests</th><th class="num">failed</th><th class="num">tokens</th>{{if eq $.Metric "Cost per 1M"}}<th class="num" title="list price per 1M tokens">per 1M</th>{{else}}<th class="num" title="share of prompt tokens served from cache">cache hit</th>{{end}}</tr>
+      </thead>
+      <tbody>
+        {{range .Models}}
+        <tr>
+          <td><i class="st-key" style="background: {{.Color}}"></i>{{.Name}}{{with .Provider}} <span class="models-type">{{.}}</span>{{end}}</td>
+          <td class="st-share"><div title="{{.Share}}">{{range .Bars}}<i class="{{.Class}}" style="{{with .Color}}--c: {{.}}; {{end}}width: {{.Size}}"></i>{{end}}</div></td>
+          <td class="num">{{cost2 .CostUSD .RealCostUSD}}</td>
+          {{if .Classifier}}<td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td>
+          {{else}}<td class="num">{{tokens .Requests}}</td>
+          <td class="num{{if .Errors}} bad{{end}}">{{if .Errors}}{{.Errors}}{{else}}—{{end}}</td>
+          <td class="num">{{tokens .Tokens}}</td>
+          <td class="num">{{.Ratio}}</td>{{end}}
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+    {{end}}
+  </div>
+  {{end}}
+  {{else if not .Err}}
+  <p class="empty">Nothing recorded yet.</p>
+  {{end}}
+  {{end}}
+</div>
+{{end}}

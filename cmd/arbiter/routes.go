@@ -129,6 +129,8 @@ func newRouter(handler *arbiterhttp.Handler, admin *arbiterhttp.AdminHandler, st
 	// Endpoints (#127): stats and the newest calls for /v1/embeddings and
 	// /v1/rerank, which carry no session and so have no lane.
 	r.HandleFunc("/admin/ui/endpoints", arbiterhttp.Gate(forwardAuthHeader, adminUI.EndpointsHandler)).Methods("GET")
+	// Stats: usage per calendar day, charts and a table.
+	r.HandleFunc("/admin/ui/stats", arbiterhttp.Gate(forwardAuthHeader, adminUI.StatsHandler)).Methods("GET")
 
 	// Discovery: the blocks that recur across requests, and the drill-down from
 	// one block to the requests containing it. The block page takes ?hash= rather

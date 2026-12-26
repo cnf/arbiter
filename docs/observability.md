@@ -537,10 +537,11 @@ reading rows, not by summing them.
 
 **The UI is a greenfield rebuild, not a port** (see `design/REDESIGN.md` and
 `DESIGN.md`). Every page template and asset from the previous generation was
-deleted rather than adapted, and the pages are landing one at a time; the four
-that exist are `/admin/ui/overview` (landing), `/admin/ui/sessions`,
-`/admin/ui/session?key=` and `/admin/ui/content/repeated` (+ its block
-drill-down). Anything the old UI did that is not on that list is not
+deleted rather than adapted, and the pages are landing one at a time; those
+that exist are `/admin/ui/overview` (landing), `/admin/ui/stats`,
+`/admin/ui/sessions`, `/admin/ui/session?key=`, `/admin/ui/content/repeated`
+(+ its block drill-down), `/admin/ui/models`, `/admin/ui/endpoints` and
+`/admin/ui/config`. Anything the old UI did that is not on that list is not
 temporarily missing — it was removed on purpose and will be rebuilt fresh if it
 is wanted.
 
@@ -767,6 +768,43 @@ window has 23 routes whose long tail otherwise renders as overlapping labels.
 
 There is no charting library: uPlot went with the old pivot-table Overview it
 was vendored for.
+
+**`/admin/ui/stats`** shows how usage changes from day to day, and what made one
+day different (#148).
+
+- **Cards** for cost, requests, tokens, cache hit and cost per 1M tokens: the
+  total for the range, a trend line per finished day, and the change from the
+  same number of days before. The change is left out when that earlier period was
+  not recorded in full. Clicking a card switches the chart to it.
+- **The chart** has a bar per day, or per hour for the 7-day range. Hover over a
+  bar for its amounts, click it to select its day. The dashed line is the usual
+  day: the median of the range, without today and idle days.
+- **The selected day** is below the chart: its figures next to the usual ones,
+  and the models that served it. Click the date for a calendar. A day before the
+  shown range switches to a longer range that has it.
+
+| parameter | values | default |
+|---|---|---|
+| `days` | `7`, `30`, `90` | `30` |
+| `metric` | `cost`, `requests`, `tokens`, `cache`, `price` | `cost` |
+| `day` | `yyyy-mm-dd` | today, also for a day outside the range |
+
+Any other value is a 400 naming the parameter.
+
+How to read its numbers:
+
+- **Days start at midnight in the server's time zone**, as the daily budget does.
+  Overview counts back from now instead, so its totals differ slightly.
+- **Cost includes classifier calls**, because they are paid for too. Everything
+  else counts client calls only. Overview leaves classifier calls out of cost.
+- **Virtual cost is cut short.** It is drawn no larger than what was paid, or as
+  a small stub, because it would otherwise flatten everything else. In the daily
+  cost chart a day far above the usual one is cut as well. A gap near the end of
+  a bar marks a cut; the hover text and the table have the real amounts.
+- **A model has the colour of its Overview family**, in a shade of its own.
+  Models that pick another model themselves, such as `openrouter/auto`, are a
+  family of their own here. Shades go by token use within the range, so they can
+  change with the range but not with the metric.
 
 Provider notes:
 

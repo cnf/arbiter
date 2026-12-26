@@ -29,10 +29,21 @@ func main() {
 	r.HandleFunc("/admin/ui/overview", h.OverviewHandler).Methods("GET")
 	r.HandleFunc("/admin/ui/overview/node", h.OverviewNodeHandler).Methods("GET")
 	r.HandleFunc("/admin/ui/overview/node/close", h.OverviewNodeCloseHandler).Methods("GET")
+	r.HandleFunc("/admin/ui/stats", h.StatsHandler).Methods("GET")
+	r.HandleFunc("/admin/ui/models", h.ModelsHandler).Methods("GET")
+	r.HandleFunc("/admin/ui/endpoints", h.EndpointsHandler).Methods("GET")
+	r.HandleFunc("/admin/ui/config", h.ConfigHandler).Methods("GET")
+	r.HandleFunc("/admin/ui/shell", h.ShellStateHandler).Methods("GET")
+	r.HandleFunc("/admin/ui/overview/live", h.OverviewLiveHandler).Methods("GET")
+	r.HandleFunc("/admin/ui/requests/{id}/json", h.RequestJSONHandler).Methods("GET")
+	r.HandleFunc("/admin/ui/content/block/body", h.DiscoveryBlockBodyHandler).Methods("GET")
 	r.HandleFunc("/admin/ui/content/repeated", h.DiscoveryHandler).Methods("GET")
 	r.HandleFunc("/admin/ui/content/block", h.BlockRequestsHandler).Methods("GET")
 	r.PathPrefix("/admin/ui/static/").HandlerFunc(h.StaticHandler).Methods("GET")
 
-	log.Println("listening on :8097 (READ-ONLY against real DB)")
+	// Any other path lands on a page rather than a bare 404.
+	r.NotFoundHandler = http.RedirectHandler("/admin/ui/stats", http.StatusFound)
+
+	log.Println("READ-ONLY preview: http://127.0.0.1:8097/admin/ui/stats")
 	log.Fatal(http.ListenAndServe("127.0.0.1:8097", r))
 }

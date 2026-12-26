@@ -1882,6 +1882,80 @@ tr.more-row > td { padding: 12px 1rem; text-align: center; }
 .endpoints-body .models-table th:nth-child(8), .endpoints-body .models-table td:nth-child(8) { padding-left: 0; border-left: 0; }
 .endpoints-err { max-width: 32ch; overflow: hidden; text-overflow: ellipsis; color: var(--err); }
 
+/* ---- stats page: reuses the models cards and table ---- */
+.st-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin-bottom: 16px; }
+.st-seg { display: flex; border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; }
+.st-seg a { padding: 5px 13px; font-size: 13px; color: var(--text-faint); }
+.st-seg a:hover { background: var(--panel-3); color: var(--text); text-decoration: none; }
+.st-seg a.on { background: var(--accent-dim); color: var(--text); font-weight: 600; }
+.st-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 10px; margin-bottom: 18px; }
+/* A card is the button that switches the chart. */
+.st-card { display: flex; flex-direction: column; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); color: var(--text); }
+.st-card:hover { background: var(--panel-3); text-decoration: none; }
+.st-card.on { background: var(--panel-3); border-color: var(--accent); }
+.st-num { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
+.st-num b { font-size: 18.5px; }
+.st-card .st-u { min-height: 18px; }
+.st-delta { font-size: 12px; color: var(--text-faint); }
+.st-delta.v1 { color: var(--ok); }
+.st-delta.v-1 { color: var(--err); }
+.st-card svg { display: block; width: 100%; height: 28px; margin-top: auto; }
+.st-card polyline { fill: none; stroke: color-mix(in srgb, var(--text-faint) 65%, var(--accent)); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.st-card.on polyline { stroke: var(--primary); }
+.st-top { display: flex; justify-content: space-between; margin-bottom: 4px; font-size: 12px; color: var(--text-faint); }
+.st-legend { display: flex; flex-wrap: wrap; gap: 0 14px; }
+.st-legend i, .st-key { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; }
+.st-legend i:has(+ i) { margin-right: 1px; }
+.st-legend i.st-usual-key { height: 0; width: 14px; border-top: 1px dashed var(--text-faint); border-radius: 0; vertical-align: middle; }
+.st-chart { position: relative; display: flex; height: 200px; border-bottom: 1px solid var(--border-strong); }
+/* The whole column is the click target; its bars stack from the bottom. */
+.st-col { flex: 1; min-width: 0; display: flex; flex-direction: column-reverse; padding: 0 1px; }
+.st-col i { display: block; flex: none; }
+.st-chart.hourly .st-col { padding: 0 0.5px; }
+.st-chart .st-daystart { border-left: 1px solid var(--border); }
+.st-col:hover { background: var(--panel-3); }
+.st-col.on { background: var(--panel-3); box-shadow: inset 0 -3px var(--primary); }
+/* A model's colour comes with the bar: its family's, as on Overview (statscolour.go). */
+.st-model { background: var(--c); }
+.st-virtual { --st-faint: color-mix(in srgb, var(--c, var(--ctx-other)) var(--st-tint, 25%), transparent); background: var(--st-faint); }
+/* A gap between two lines near the top: the bar goes on, but is not drawn. */
+.st-cut { background: linear-gradient(to bottom, var(--st-faint) 0 5px, var(--ctx-other) 5px 6px, transparent 6px 9px, var(--ctx-other) 9px 10px, var(--st-faint) 10px); }
+/* The same mark on a bar that is taller than the chart, whatever its colours. */
+.st-tall { position: relative; }
+.st-tall::before { content: ""; position: absolute; top: 5px; left: 0; right: 0; height: 5px; background: var(--panel); border: solid var(--ctx-other); border-width: 1px 0; }
+.st-legend i.st-cut { height: 15px; vertical-align: middle; }
+.st-cache { background: var(--ok); }
+.st-rate { background: var(--accent); }
+.st-usual { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--text-faint); pointer-events: none; }
+.st-axis { position: relative; height: 18px; margin-top: 4px; font-size: 11.5px; color: var(--text-faint); }
+.st-axis span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.st-axis:not(.hourly) span:first-child { transform: translateX(-100%); left: 100% !important; }
+.st-dayhead { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+.st-dayhead h2 { margin: 0; font-size: 16px; font-weight: 600; }
+.st-pick { position: relative; }
+.st-pick button { all: unset; cursor: pointer; padding: 2px 8px; border-radius: var(--radius-md); }
+.st-pick button:hover { background: var(--panel-3); }
+.st-pick button:focus-visible { outline: 2px solid var(--accent); }
+/* Only there to anchor the browser's calendar under the button. */
+.st-pick input[type=date] { position: absolute; left: 0; bottom: 0; width: 100%; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
+.st-dayhead > a, .st-dayhead > span { padding: 0 8px; font-size: 20px; line-height: 1.2; }
+.st-dayhead > span { color: var(--border-strong); }
+.st-pick button span { color: var(--text-faint); }
+.st-dayhead em { font-size: 13px; font-style: normal; color: var(--text-faint); }
+.st-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 14px; margin-bottom: 20px; }
+.st-l, .st-u { font-size: 12px; color: var(--text-faint); }
+.st-v { font-size: 18.5px; font-weight: 700; color: var(--text); }
+.stats-body .models-table td.st-share { width: 30%; }
+/* The column of the figure the chart shows. */
+.st-by-cost tr > :nth-child(3), .st-by-requests tr > :nth-child(4), .st-by-tokens tr > :nth-child(6),
+.st-by-cache tr > :nth-child(7), .st-by-price tr > :nth-child(7) {
+  background: color-mix(in srgb, var(--primary) 9%, transparent); font-weight: 600;
+}
+.st-share div { display: flex; overflow: hidden; height: 8px; border-radius: 2px; background: var(--panel-3); }
+.st-share i { flex: none; height: 100%; --st-tint: 45%; }
+/* The chart's cut mark, turned: these bars run to the right. */
+.st-share .st-cut { background: linear-gradient(to left, var(--st-faint) 0 5px, var(--ctx-other) 5px 6px, transparent 6px 9px, var(--ctx-other) 9px 10px, var(--st-faint) 10px); }
+
 /* #120: headings/labels were all-caps; sentence case instead (first letter only).
  * ::first-letter needs a block-level box; inline labels are made inline-block. */
 header.top nav a .lbl::first-letter,

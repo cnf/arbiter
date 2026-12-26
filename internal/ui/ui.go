@@ -365,7 +365,7 @@ func versionOf(fsys fs.FS) string {
 // "requests"/"request" have no template and no longer have handlers either —
 // the merged Sessions page (#52) replaced that split, and #54's rip-out removed
 // the dead handlers rather than leaving them to 500.
-var pageFiles = []string{"sessions", "session", "discovery", "block", "overview", "config", "models", "endpoints"}
+var pageFiles = []string{"sessions", "session", "discovery", "block", "overview", "config", "models", "endpoints", "stats"}
 
 // parseTemplates builds one template set per page, each from the layout, every
 // partial, and that one page. Go's html/template cannot redefine a block name
@@ -591,6 +591,8 @@ func (h *Handler) base(ctx context.Context, active string) viewBase {
 	return viewBase{
 		Nav: []navItem{
 			{Name: "Overview", Key: "overview", Href: "/admin/ui/overview", Stat: overviewStat, Unit: overviewUnit},
+			// Stats: its stat is the range the page opens on, so no query.
+			{Name: "Stats", Key: "stats", Href: "/admin/ui/stats", Stat: strconv.Itoa(statsDefaultDays), Unit: "days"},
 			{Name: "Sessions", Key: "sessions", Href: "/admin/ui/sessions", Stat: sessionsStat, Unit: "active"},
 			{Name: "Discovery", Key: "discovery", Href: "/admin/ui/content/repeated?unseen=1", Stat: discoveryStat, Unit: "new", ErrVal: discoveryErrVal},
 			// Models reads the config, not the store, so its stat is always

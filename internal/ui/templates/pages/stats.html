@@ -1,0 +1,9 @@
+{{/* stats.html — the Stats page: usage per day. The markup lives in
+partials/statsBody.html's "stats-body" so the full page and the htmx fragment
+render from the same block. It carries the models class for that page's
+toolbar, card and table styles. */}}
+{{define "content"}}
+<div class="main models stats">
+  {{template "stats-body" .}}
+</div>
+{{end}}

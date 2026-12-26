@@ -277,8 +277,8 @@ func TestCompareWindowsTracksCacheHitMovement(t *testing.T) {
 	r := openSeeded(t,
 		// Before: 900 cached of 1000 cacheable -> 90%.
 		flowEvent(base, "a", "p", "m", 100, 10, 900, 0, 1.0),
-		// After: 100 cached of 1000 cacheable -> 10%.
-		flowEvent(boundary, "a", "p", "m", 900, 10, 100, 0, 1.0),
+		// After: 100 cached of 1000 cacheable -> 10%, reported inside the input.
+		flowEvent(boundary, "a", "p", "m", 1000, 10, 100, 0, 1.0),
 	)
 
 	cmp, err := r.CompareWindows(context.Background(),

@@ -357,11 +357,7 @@ func (r modelsRow) CacheHit() string {
 	if r.Usage == nil {
 		return "—"
 	}
-	cacheable := r.Usage.CacheReadTokens + r.Usage.InputTokens
-	if cacheable == 0 {
-		return "—"
-	}
-	return fmtPct(float64(r.Usage.CacheReadTokens) / float64(cacheable))
+	return cacheLabel(r.Usage.Measures())
 }
 
 // ModelsHandler handles GET /admin/ui/models. The config half renders even
@@ -445,7 +441,7 @@ func markUnpriced(providers []modelsProvider, cfg *config.Config, usage []store.
 		for j := range mp.Models {
 			row := &mp.Models[j]
 			for _, u := range usage {
-				if u.Provider != mp.Name || u.CostUSD > 0 || u.InputTokens+u.OutputTokens == 0 {
+				if u.Provider != mp.Name || u.CostUSD > 0 || u.Measures().Tokens == 0 {
 					continue
 				}
 				base, variants, ok := types.ResolveModelVariant(u.Model, func(m string) bool { return m == row.Model })

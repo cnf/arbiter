@@ -50,7 +50,7 @@ func (r *Reader) SummarizeWindow(ctx context.Context, w Window) (WindowSummary, 
 SELECT
     COUNT(*),
     COALESCE(SUM(cost_usd), 0),
-    CAST(COALESCE(SUM(input_tokens), 0)       AS INTEGER),
+    CAST(COALESCE(SUM(` + uncachedInputSQL + `), 0) AS INTEGER),
     CAST(COALESCE(SUM(output_tokens), 0)      AS INTEGER),
     CAST(COALESCE(SUM(cache_read_tokens), 0)  AS INTEGER),
     CAST(COALESCE(SUM(cache_write_tokens), 0) AS INTEGER),

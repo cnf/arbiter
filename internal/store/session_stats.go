@@ -58,7 +58,7 @@ SELECT
     CAST(COALESCE(SUM(` + errorStatusSQL + `), 0) AS INTEGER),
     COALESCE(SUM(cost_usd), 0),
     COALESCE(SUM(` + realCostSQL + `), 0),
-    CAST(COALESCE(SUM(input_tokens), 0) AS INTEGER),
+    CAST(COALESCE(SUM(` + uncachedInputSQL + `), 0) AS INTEGER),
     CAST(COALESCE(SUM(output_tokens), 0) AS INTEGER),
     CAST(COALESCE(SUM(cache_read_tokens), 0) AS INTEGER),
     CAST(COALESCE(SUM(cache_write_tokens), 0) AS INTEGER),

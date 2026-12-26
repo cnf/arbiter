@@ -6,6 +6,15 @@ import (
 	"time"
 )
 
+// uncachedInputSQL is a row's prompt tokens that did not touch the cache.
+// Anthropic reports input_tokens without the cached ones, OpenAI-style upstreams
+// with them, and the row does not say which it was. As in pipeline.computeCost,
+// cached tokens that fit inside the input are taken to be part of it. An
+// Anthropic row with more new input than cached is misread, by at most its
+// cached tokens. It must be applied per row, inside the SUM (#149).
+const uncachedInputSQL = `(CASE WHEN cache_read_tokens + cache_write_tokens <= input_tokens
+    THEN input_tokens - cache_read_tokens - cache_write_tokens ELSE input_tokens END)`
+
 // Measures is the counter set the Overview page measures anything by — one
 // route, or a whole window — together with the derived rates.
 //
@@ -25,12 +34,14 @@ type Measures struct {
 
 	// Tokens counts input+output+cache_read+cache_write — every token moved,
 	// which is the denominator the cost-per-1M metric divides by. Cache tokens
-	// are inside it deliberately: the provider reports them disjointly from
-	// input_tokens, so excluding them would understate the volume by roughly an
-	// order of magnitude on a cache-heavy route and turn cost-per-1M into a
-	// number that tracks nothing real.
+	// are inside it deliberately: InputTokens leaves them out, so excluding
+	// them would understate the volume by roughly an order of magnitude on a
+	// cache-heavy route and turn cost-per-1M into a number that tracks nothing
+	// real.
 	Tokens int64 `json:"tokens"`
 
+	// InputTokens is the uncached input (uncachedInputSQL), whichever way the
+	// upstream reported it.
 	InputTokens      int64 `json:"input_tokens"`
 	OutputTokens     int64 `json:"output_tokens"`
 	CacheReadTokens  int64 `json:"cache_read_tokens"`
@@ -60,7 +71,7 @@ func (m Measures) CostPer1MTokens() float64 {
 // CacheHitRate is the share of *prompt* tokens that were served from the
 // provider's cache, in [0,1].
 //
-// The denominator is cache_read + input_tokens, not the full token count: only
+// The denominator is cache_read + uncached input, not the full token count: only
 // prompt tokens are cacheable, so folding output tokens in would dilute the
 // rate with volume that was never eligible and make a well-cached route look
 // mediocre. Cache *writes* are excluded from the denominator too — a write is
@@ -196,7 +207,7 @@ SELECT
     COUNT(*),
     COALESCE(SUM(cost_usd), 0),
     COALESCE(SUM(` + realCostSQL + `), 0),
-    CAST(COALESCE(SUM(input_tokens), 0)       AS INTEGER),
+    CAST(COALESCE(SUM(` + uncachedInputSQL + `), 0) AS INTEGER),
     CAST(COALESCE(SUM(output_tokens), 0)      AS INTEGER),
     CAST(COALESCE(SUM(cache_read_tokens), 0)  AS INTEGER),
     CAST(COALESCE(SUM(cache_write_tokens), 0) AS INTEGER),

@@ -213,6 +213,37 @@ func TestRaiseSurvivesAReload(t *testing.T) {
 	}
 }
 
+// Every reached cap is named, or raising the only one named would run into the
+// next. The total budget is named once however many candidates it stops.
+func TestRefusalNamesEveryReachedCap(t *testing.T) {
+	now := time.Date(2026, 12, 24, 15, 0, 0, 0, time.UTC)
+	l := ledgerAt(&now)
+	l.add("a", 5)
+	l.add("b", 5)
+	own, total := types.Budget{Day: 5, Month: 5}, types.Budget{Month: 10}
+	var s capSkips
+	for _, p := range []string{"a", "b"} {
+		e := l.Blocked(p, "", own, total)
+		if e == nil {
+			t.Fatalf("%s is not blocked", p)
+		}
+		if want := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC); !e.Until.Equal(want) {
+			t.Errorf("Until = %v, want the last reset, %v", e.Until, want)
+		}
+		s.add(e)
+	}
+	msg := s.err().Error()
+	for _, want := range []string{
+		`provider "a" spent $5.00 of the $5.00 daily`, `provider "a" spent $5.00 of the $5.00 monthly`,
+		`provider "b" spent $5.00 of the $5.00 daily`, `provider "b" spent $5.00 of the $5.00 monthly`,
+		"all providers together", "POST /admin/caps/raise",
+	} {
+		if strings.Count(msg, want) != 1 {
+			t.Errorf("message names %q %d times, want once: %s", want, strings.Count(msg, want), msg)
+		}
+	}
+}
+
 type fakeSpend struct {
 	day, month map[string]float64
 	sent       map[string]map[string]int

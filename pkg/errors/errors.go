@@ -196,9 +196,12 @@ type LimitError struct {
 
 // NewBudgetError is the refusal for a spend cap. The status is 402 rather
 // than 429: a client backs off and retries on a 429, which cannot help before
-// the cap resets.
+// the cap resets. The message says how to go on without waiting (#156): the cap
+// is the user's own guardrail, not a dead end.
 func NewBudgetError(detail string, until time.Time) *LimitError {
-	return newLimitError(402, "BUDGET_REACHED", "budget cap reached: ", detail, until)
+	e := newLimitError(402, "BUDGET_REACHED", "budget cap reached: ", detail, until)
+	e.Message += ". To continue before the reset, raise each cap named here with POST /admin/caps/raise"
+	return e
 }
 
 // NewRequestLimitError is the refusal for a request limit: a 429, like the

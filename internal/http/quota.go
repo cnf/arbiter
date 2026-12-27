@@ -43,6 +43,7 @@ type CapUse struct {
 	Models   []string   `json:"models,omitempty"`
 	Used     float64    `json:"used"`
 	Limit    float64    `json:"limit"`
+	Raised   bool       `json:"raised"` // Limit is a raise for this period (#156), not the config's
 	Reached  bool       `json:"reached"`
 	ResetsAt *time.Time `json:"resets_at"` // null for "minute", which slides
 }
@@ -103,12 +104,19 @@ func (h *StatsHandler) QuotaHandler(w http.ResponseWriter, r *http.Request) {
 	rep := buildQuotaReport(h.quota.Snapshots(), time.Now())
 	rep.Caps = []CapUse{}
 	if h.caps != nil {
-		for _, m := range h.caps() {
-			rep.Caps = append(rep.Caps, CapUse{Provider: m.Provider, Kind: m.Kind, Period: m.Period, Models: m.Models,
-				Used: m.Used, Limit: m.Limit, Reached: m.Used >= m.Limit, ResetsAt: timePtr(m.ResetsAt)})
-		}
+		rep.Caps = capUses(h.caps())
 	}
 	h.writeJSON(w, r, rep)
+}
+
+// capUses is meters as JSON; never nil, so no caps is [] and not null.
+func capUses(meters []pipeline.CapMeter) []CapUse {
+	out := make([]CapUse, 0, len(meters))
+	for _, m := range meters {
+		out = append(out, CapUse{Provider: m.Provider, Kind: m.Kind, Period: m.Period, Models: m.Models,
+			Used: m.Used, Limit: m.Limit, Raised: m.Raised, Reached: m.Used >= m.Limit, ResetsAt: timePtr(m.ResetsAt)})
+	}
+	return out
 }
 
 func buildQuotaReport(snaps []quota.Snapshot, now time.Time) QuotaReport {

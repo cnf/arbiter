@@ -857,11 +857,11 @@ providers:
 - **A capped provider is skipped** and the next candidate is tried: a group's
   other members, then `routing.fallback_providers`. This covers embeddings,
   rerank, and the calls classifiers make.
-- **A refusal is a 402** that says it comes from Arbiter, which cap was reached
-  and when it resets. It is sent when no candidate is left, or when the client
-  named an exact model, which is never substituted. If another candidate is
-  only cooling down or at a request limit, the answer is a 429 instead, since
-  that one is worth retrying.
+- **A refusal is a 402** that says it comes from Arbiter, which caps were
+  reached, when they reset, and how to [raise them](#raising-a-cap-for-now). It
+  is sent when no candidate is left, or when the client named an exact model,
+  which is never substituted. If another candidate is only cooling down or at a
+  request limit, the answer is a 429 instead, since that one is worth retrying.
 - **A conversation pinned to a capped provider is routed again** and pinned to
   the provider that takes over. It does not move back when the cap resets.
 - **The top-level cap only stops providers that have cost money this month.** A
@@ -878,6 +878,32 @@ subscription traffic is $0. Limits to know about:
   cost, counts as $0.
 - Spend is read back from the event store at startup. Without `storage.path`
   it starts from zero on each restart. A config reload never resets it.
+
+### Raising a cap for now
+
+A budget cap is a guardrail, not a wall. To go on today without editing the
+config, raise the cap for the current period:
+
+```sh
+curl -X POST http://127.0.0.1:8080/admin/caps/raise \
+  -d provider=openrouter -d period=day -d limit=8
+```
+
+- `limit` is the new cap in US dollars, not an amount to add. It must be above
+  the configured one.
+- `period` is `day` or `month`, and must have a configured cap.
+- `provider=` with no value is the top-level budget. Provider and top-level caps
+  are separate: raising one does not lift the other, so a refusal that names
+  both needs both raised.
+
+The raise ends when the period resets. A config reload keeps it; a restart drops
+it. If the config's own cap is later set higher, that one applies.
+`POST /admin/caps/clear` with the same `provider` and `period` ends a raise
+early. Both answer with every cap as it now stands, in the form of `caps` in
+[`GET /admin/quota`](observability.md#quota-as-json-get-adminquota), and with a
+400 when a parameter is wrong and nothing was changed.
+
+Both are behind the `/admin/*` gate. Request limits cannot be raised this way.
 
 ## Request limits
 

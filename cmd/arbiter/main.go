@@ -151,6 +151,8 @@ func main() {
 	// The cooldown reset is bound to the shared store, so it clears the state the
 	// live pipeline is actually using.
 	admin.SetClearCooldowns(cooldowns.ClearForAdmin)
+	// Checked against the live config, which adminUI holds across reloads.
+	admin.SetCaps(adminUI.CapMeters, ledger)
 
 	stats := arbiterhttp.NewStatsHandler(reader, logger)
 	stats.SetQuota(quotas)

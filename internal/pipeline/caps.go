@@ -264,14 +264,15 @@ func (l *UsageLedger) raised(provider string, b types.Budget) types.Budget {
 
 // CapMeter is how much of one configured cap is used now.
 type CapMeter struct {
-	Provider string   // "" for the budget of all providers together
-	Kind     string   // "budget" (US dollars) or "requests"
-	Period   string   // "minute", "day" or "month"
-	Models   []string // the models a request limit covers; empty = all
-	Used     float64  // can exceed Limit: what is in flight at the cap completes
-	Limit    float64
-	Raised   bool      // Limit is a raise for this period, above the configured cap
-	ResetsAt time.Time // zero for "minute", which slides
+	Provider   string   // "" for the budget of all providers together
+	Kind       string   // "budget" (US dollars) or "requests"
+	Period     string   // "minute", "day" or "month"
+	Models     []string // the models a request limit covers; empty = all
+	Used       float64  // can exceed Limit: what is in flight at the cap completes
+	Limit      float64
+	Configured float64   // a budget's cap in the config; Limit is higher when Raised
+	Raised     bool      // Limit is a raise for this period, above the configured cap
+	ResetsAt   time.Time // zero for "minute", which slides
 }
 
 // BudgetMeters reports provider's budget, or with provider "" the budget of
@@ -287,10 +288,10 @@ func (l *UsageLedger) BudgetMeters(provider string, b types.Budget) []CapMeter {
 	eff := l.raised(provider, b)
 	var out []CapMeter
 	if b.Day > 0 {
-		out = append(out, CapMeter{Provider: provider, Kind: "budget", Period: "day", Used: day, Limit: eff.Day, Raised: eff.Day > b.Day, ResetsAt: l.dayStart.AddDate(0, 0, 1)})
+		out = append(out, CapMeter{Provider: provider, Kind: "budget", Period: "day", Used: day, Limit: eff.Day, Configured: b.Day, Raised: eff.Day > b.Day, ResetsAt: l.dayStart.AddDate(0, 0, 1)})
 	}
 	if b.Month > 0 {
-		out = append(out, CapMeter{Provider: provider, Kind: "budget", Period: "month", Used: month, Limit: eff.Month, Raised: eff.Month > b.Month, ResetsAt: l.monthStart.AddDate(0, 1, 0)})
+		out = append(out, CapMeter{Provider: provider, Kind: "budget", Period: "month", Used: month, Limit: eff.Month, Configured: b.Month, Raised: eff.Month > b.Month, ResetsAt: l.monthStart.AddDate(0, 1, 0)})
 	}
 	return out
 }
@@ -331,8 +332,8 @@ func (l *UsageLedger) add(provider string, usd float64) {
 // Blocked reports the cap that keeps provider from being used now, or nil.
 // own is the provider's configured cap and total the one for all providers
 // together; a raise of either applies here.
-// With several caps reached it returns the one that resets last, since that
-// is when the provider is usable again.
+// With several caps reached it names each, and Until is the last reset, since
+// that is when the provider is usable again.
 //
 // The total cap only stops a provider that has cost money this month.
 // Billing defaults to metered, so without this a free local provider would be
@@ -346,13 +347,17 @@ func (l *UsageLedger) Blocked(provider, billing string, own, total types.Budget)
 	l.roll()
 	own, total = l.raised(provider, own), l.raised("", total)
 
-	var hit *arbitererrors.LimitError
+	var reached []string
+	var last time.Time
 	check := func(who, period string, spent, limit float64, until time.Time) {
-		if limit <= 0 || spent < limit || (hit != nil && !until.After(hit.Until)) {
+		if limit <= 0 || spent < limit {
 			return
 		}
-		hit = arbitererrors.NewBudgetError(fmt.Sprintf("%s spent %s of the %s %s budget, resets %s",
-			who, dollars(spent), dollars(limit), period, until.Format("2006-01-02 15:04 MST")), until)
+		reached = append(reached, fmt.Sprintf("%s spent %s of the %s %s budget, resets %s",
+			who, dollars(spent), dollars(limit), period, until.Format("2006-01-02 15:04 MST")))
+		if until.After(last) {
+			last = until
+		}
 	}
 	dayEnd, monthEnd := l.dayStart.AddDate(0, 0, 1), l.monthStart.AddDate(0, 1, 0)
 	who := fmt.Sprintf("provider %q", provider)
@@ -362,8 +367,14 @@ func (l *UsageLedger) Blocked(provider, billing string, own, total types.Budget)
 		check("all providers together", "daily", sum(l.day), total.Day, dayEnd)
 		check("all providers together", "monthly", sum(l.month), total.Month, monthEnd)
 	}
-	return hit
+	if len(reached) == 0 {
+		return nil
+	}
+	return arbitererrors.NewBudgetError(strings.Join(reached, capSep), last)
 }
+
+// capSep separates the caps one refusal names.
+const capSep = "; "
 
 func sum(m map[string]float64) float64 {
 	var t float64
@@ -442,8 +453,11 @@ type capSkips struct {
 }
 
 func (s *capSkips) add(e *arbitererrors.LimitError) {
-	if !slices.Contains(s.details, e.Detail) {
-		s.details = append(s.details, e.Detail)
+	// Cap by cap: candidates stopped by the total budget all name it.
+	for _, d := range strings.Split(e.Detail, capSep) {
+		if !slices.Contains(s.details, d) {
+			s.details = append(s.details, d)
+		}
 	}
 	if s.until.IsZero() || e.Until.Before(s.until) {
 		s.until = e.Until
@@ -453,7 +467,7 @@ func (s *capSkips) add(e *arbitererrors.LimitError) {
 
 func (s *capSkips) any() bool { return len(s.details) > 0 }
 
-func (s *capSkips) String() string { return strings.Join(s.details, "; ") }
+func (s *capSkips) String() string { return strings.Join(s.details, capSep) }
 
 // err is the refusal when only caps stand in the way: a 402 when every one is
 // a budget, else a 429, since a request limit is worth retrying.

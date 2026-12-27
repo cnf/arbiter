@@ -271,7 +271,8 @@ store; answered from memory, so polling it sends nothing upstream.
                  "limit_usd": 4, "remaining_usd": 3, "expired": false}]
   }],
   "caps": [{"provider": "openrouter", "kind": "budget", "period": "day",
-            "used": 3.2, "limit": 5, "reached": false, "resets_at": "…"}]
+            "used": 3.2, "limit": 5, "raised": false, "reached": false,
+            "resets_at": "…"}]
 }
 ```
 
@@ -286,8 +287,10 @@ store; answered from memory, so polling it sends nothing upstream.
   and their use, always present and `[]` when none are configured: `provider`
   (`""` for all together), `kind` (`budget` in US dollars, or `requests`),
   `period` (`minute`, `day`, `month`), `models` when a limit names some, `used`,
-  `limit`, `reached` and `resets_at` (`null` for `minute`, which slides). They
-  never become the `headline`.
+  `limit`, `raised` (the limit is a
+  [raise for this period](routing.md#raising-a-cap-for-now), not the config's),
+  `reached` and `resets_at` (`null` for `minute`, which slides). They never
+  become the `headline`.
 - `error` carries the last poll's failure; the values are then the last good
   ones. 503 when no quota tracker is wired.
 
@@ -330,6 +333,10 @@ demand. It calls exactly the same `reload()` the file watcher does, so a
 regenerated `catalog.yaml` — inert on write by design — is picked up by
 calling it. A rejected reload returns 500 and leaves the running config
 serving; the response body says so.
+
+`POST /admin/caps/raise` and `POST /admin/caps/clear` raise a budget cap for the
+current day or month and undo that; see
+[routing.md](routing.md#raising-a-cap-for-now).
 
 Arbiter implements **no authentication**. Access control is Caddy's
 (`forward_auth`) and the network's. The only in-app affordance is a

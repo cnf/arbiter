@@ -55,6 +55,10 @@ func newRouter(handler *arbiterhttp.Handler, admin *arbiterhttp.AdminHandler, st
 	// reload — see AdminHandler.ClearCooldownsHandler. POST-only, like reload, so
 	// a fronting proxy can allow reads while denying this.
 	r.HandleFunc("/admin/cooldowns/clear", arbiterhttp.Gate(forwardAuthHeader, admin.ClearCooldownsHandler)).Methods("POST")
+	// Raising a budget cap for the current day or month, and undoing that
+	// (#156). POST-only for the same reason.
+	r.HandleFunc("/admin/caps/raise", arbiterhttp.Gate(forwardAuthHeader, admin.RaiseCapHandler)).Methods("POST")
+	r.HandleFunc("/admin/caps/clear", arbiterhttp.Gate(forwardAuthHeader, admin.ClearCapHandler)).Methods("POST")
 	r.HandleFunc("/admin/stats", arbiterhttp.Gate(forwardAuthHeader, stats.OverallHandler)).Methods("GET")
 	r.HandleFunc("/admin/stats/providers", arbiterhttp.Gate(forwardAuthHeader, stats.ProvidersHandler)).Methods("GET")
 	r.HandleFunc("/admin/stats/epochs", arbiterhttp.Gate(forwardAuthHeader, stats.EpochsHandler)).Methods("GET")

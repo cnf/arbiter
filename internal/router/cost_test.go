@@ -119,3 +119,52 @@ func TestSelectOrderedIgnoresCatalog(t *testing.T) {
 		t.Errorf("ordered differs by catalog presence: %+v vs %+v", withCat, withoutCat)
 	}
 }
+
+// subscriptionProviders marks "pricey" and "plan" as subscription-billed.
+var subscriptionProviders = map[string]types.ProviderConfig{
+	"cheap":  {Name: "cheap", Billing: "metered"},
+	"pricey": {Name: "pricey", Billing: "subscription"},
+	"plan":   {Name: "plan", Billing: "subscription"},
+}
+
+func TestSelectCheapestCountsSubscriptionAsFree(t *testing.T) {
+	cheap := AliasMember{Provider: "cheap", Model: "small"}
+	pricey := AliasMember{Provider: "pricey", Model: "large"}
+	noRow := AliasMember{Provider: "plan", Model: "no-row"}
+	unknown := AliasMember{Provider: "mystery", Model: "unknown"}
+
+	for _, tc := range []struct {
+		name    string
+		members []AliasMember
+		catalog CostLatencyLookup
+		want    AliasMember
+	}{
+		{"beats a lower list price", []AliasMember{cheap, pricey}, testCatalog(), pricey},
+		{"needs no catalog row", []AliasMember{cheap, noRow}, testCatalog(), noRow},
+		{"needs no catalog at all", []AliasMember{unknown, noRow}, nil, noRow},
+		{"two tie on declared order", []AliasMember{cheap, noRow, pricey}, testCatalog(), noRow},
+		{"metered without a row still ranks last", []AliasMember{unknown, cheap}, testCatalog(), cheap},
+	} {
+		for _, strategy := range []string{"cheapest_input", "cheapest_output"} {
+			t.Run(tc.name+"/"+strategy, func(t *testing.T) {
+				lookup := WithSubscriptionCost(tc.catalog, subscriptionProviders)
+				if got := selectMember(tc.members, strategy, lookup); got != tc.want {
+					t.Errorf("picked %+v, want %+v", got, tc.want)
+				}
+			})
+		}
+	}
+}
+
+// Only the costs are zeroed, and the wrapped catalog, which also prices
+// requests, keeps its list price.
+func TestWithSubscriptionCostLeavesCatalogAlone(t *testing.T) {
+	cat := testCatalog()
+	mc, ok := WithSubscriptionCost(cat, subscriptionProviders).Lookup("pricey", "large")
+	if !ok || mc.InputCostPerMTok != 0 || mc.OutputCostPerMTok != 0 || mc.LatencyMsP50 != 200 {
+		t.Errorf("wrapped lookup = %+v, %v; want zero cost with the rest of the row", mc, ok)
+	}
+	if mc, _ := cat.Lookup("pricey", "large"); mc.InputCostPerMTok != 3 || mc.OutputCostPerMTok != 15 {
+		t.Errorf("catalog row changed: %+v", mc)
+	}
+}

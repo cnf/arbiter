@@ -59,6 +59,42 @@ func (c StaticCatalog) Lookup(provider, model string) (types.ModelCost, bool) {
 	return mc, true
 }
 
+// billingSubscription is the billing value of a provider served under a flat
+// plan (mirrors config.BillingSubscription; the router does not import config).
+const billingSubscription = "subscription"
+
+// WithSubscriptionCost wraps a catalog (may be nil) for ranking group members:
+// a model of a `billing: subscription` provider costs 0, with or without a
+// catalog row, because the plan is already paid for (#155). Only the alias
+// resolver uses it. The pipeline prices requests from the plain catalog, so a
+// subscription request keeps its list price as virtual cost (#89).
+func WithSubscriptionCost(catalog CostLatencyLookup, providers map[string]types.ProviderConfig) CostLatencyLookup {
+	return subscriptionCatalog{catalog: catalog, providers: providers}
+}
+
+type subscriptionCatalog struct {
+	catalog   CostLatencyLookup
+	providers map[string]types.ProviderConfig
+}
+
+func (c subscriptionCatalog) Lookup(provider, model string) (types.ModelCost, bool) {
+	var mc types.ModelCost
+	var ok bool
+	if c.catalog != nil {
+		mc, ok = c.catalog.Lookup(provider, model)
+	}
+	if c.providers[provider].Billing != billingSubscription {
+		return mc, ok
+	}
+	mc.Provider, mc.Model = provider, model
+	mc.InputCostPerMTok = 0
+	mc.OutputCostPerMTok = 0
+	mc.CostPerQuery = 0
+	mc.CacheReadCostPerMTok = 0
+	mc.CacheWriteCostPerMTok = 0
+	return mc, true
+}
+
 // picker chooses one member from a group's candidates. selectName is the
 // group's configured `select:` strategy; lookup may be nil (no catalog
 // configured), in which case any cost/latency strategy degrades to

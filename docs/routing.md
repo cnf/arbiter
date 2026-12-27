@@ -336,8 +336,8 @@ A `group` alias's `select:` decides which member becomes the primary:
 | `select` | Picks |
 | --- | --- |
 | `random` (default) | a random member |
-| `cheapest_input` | lowest `input_cost_per_mtok` |
-| `cheapest_output` | lowest `output_cost_per_mtok` |
+| `cheapest_input` | lowest `input_cost_per_mtok`; a subscription member counts as 0 |
+| `cheapest_output` | lowest `output_cost_per_mtok`; a subscription member counts as 0 |
 | `fastest` | lowest measured median latency (see below) |
 | `ordered` | always the first-listed member |
 
@@ -386,6 +386,16 @@ erroring; if no member has an entry (or no catalog is configured), selection
 falls back to the first-listed member, deterministically, so a missing row is
 visible as a routing decision instead of being masked by randomness. Ties
 break the same way. The unselected members remain the fallback chain.
+
+A member whose provider has `billing: subscription` counts as cost 0, with or
+without a catalog entry: the plan is already paid for, so using it costs
+nothing extra. It ranks ahead of every member with a price, and ties with other
+members at 0 go to the first listed. Only the ranking changes; `cost_usd` still
+records the list price as virtual cost.
+
+New conversations therefore keep going to the subscription until its provider
+answers 429 and cools down. The other members are then tried in the order they
+are listed, not by price, so list the metered ones cheapest first.
 
 The catalog can be written inline, pulled from a generated file, or both.
 `model_catalog_file:` names a second catalog (same `model_catalog:` shape),

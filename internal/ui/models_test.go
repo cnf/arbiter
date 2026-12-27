@@ -89,10 +89,17 @@ func TestModelsPageListsDeclaredModels(t *testing.T) {
 	if !strings.Contains(idle, "no requests in this window") || !strings.Contains(idle, "no catalog") {
 		t.Errorf("idle uncatalogued model row wrong:\n%s", idle)
 	}
+	// Without a catalog row, only a metered model ranks last (#155).
+	if !strings.Contains(idle, "counts as free in cheapest groups") || strings.Contains(idle, "ranks last") {
+		t.Errorf("uncatalogued subscription model should be described as free:\n%s", idle)
+	}
 
 	variant := rowFor(t, body, "vendor/model")
 	if !strings.Contains(variant, "500ms") {
 		t.Errorf("suffixed traffic not folded into its base model:\n%s", variant)
+	}
+	if !strings.Contains(variant, "ranks last in cheapest groups") {
+		t.Errorf("uncatalogued metered model should be described as ranking last:\n%s", variant)
 	}
 
 	if !strings.Contains(body, "1 recorded pair not shown") {

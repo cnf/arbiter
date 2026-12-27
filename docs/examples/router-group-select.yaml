@@ -17,6 +17,10 @@
 # NO member has an entry (or no catalog is configured at all), selection
 # falls back to the first-listed member, deterministically.
 #
+# A member whose provider has `billing: subscription` counts as cost 0, with or
+# without a catalog entry, so `cheapest_*` ranks it ahead of members with a
+# price. When it cools down after a 429, the others are tried in listed order.
+#
 # The catalog can also come from a generated file via `model_catalog_file:`
 # (see cmd/catalog-convert) — an inline row for the same provider/model wins
 # over the file's row entirely (no field-by-field merge, since 0 is a

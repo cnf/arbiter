@@ -448,6 +448,10 @@ func buildAliasResolver(aliasesCfg map[string]config.AliasConfig, providers map[
 	if len(catalog) > 0 {
 		lookup = router.NewStaticCatalog(catalog)
 	}
+	// The cheapest strategies count a subscription provider as free (#155).
+	// This wrapper goes inside WithMeasuredLatency, whose type `fastest`
+	// checks for.
+	lookup = router.WithSubscriptionCost(lookup, providers)
 	// `select: fastest` ranks on measured latency (#137), which outlives a
 	// config reload: the table is process-wide and refreshed from the store.
 	return router.NewAliasResolver(aliases, providers, nil, router.WithMeasuredLatency(lookup, measuredLatency))

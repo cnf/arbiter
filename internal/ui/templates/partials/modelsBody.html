@@ -140,7 +140,12 @@ The undo button's events bubble to the form, so one handler covers both. */}}
     <label>new cap for {{if eq .Period "day"}}today{{else}}this month{{end}}, $
       <input type="number" name="limit" min="{{.Configured}}" step="any" required placeholder="above {{.Configured}}"></label>
     <button type="submit">raise</button>
-    {{if .Raised}}<button type="button" class="undo" hx-post="{{base}}/admin/caps/clear" hx-swap="none">undo raise</button>{{end}}
+    {{if .Raised}}<button type="button" hx-post="{{base}}/admin/caps/clear" hx-swap="none">undo raise</button>{{end}}
+    <button type="button" hx-on:click="var d = this.closest('details');
+      this.form.reset();
+      d.querySelector('[role=status]').textContent = '';
+      d.open = false;
+      d.querySelector('summary').focus();">cancel</button>
     <span class="cap-raise-err" role="status"></span>
   </form>
 </details>{{end}}{{end}}{{end}}

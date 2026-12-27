@@ -116,7 +116,7 @@ func TestModelsPageRaisesABudget(t *testing.T) {
 	if n := strings.Count(card, `hx-post="/arbiter/admin/caps/raise"`); n != 1 {
 		t.Errorf("%d raise controls, want one, for the day's budget only:\n%s", n, card)
 	}
-	for _, want := range []string{`name="provider" value="openrouter"`, `name="period" value="day"`, `min="5"`, "<summary>raise</summary>"} {
+	for _, want := range []string{`name="provider" value="openrouter"`, `name="period" value="day"`, `min="5"`, "<summary>raise</summary>", ">cancel</button>"} {
 		if !strings.Contains(card, want) {
 			t.Errorf("the control lacks %q:\n%s", want, card)
 		}
@@ -135,7 +135,7 @@ func TestModelsPageRaisesABudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	card, total = page()
-	for _, want := range []string{"$4.00 of $50.00 today", "raised from $5.00", `class="cap-raised"`, "<summary>change</summary>", `hx-post="/arbiter/admin/caps/clear"`, `min="5"`} {
+	for _, want := range []string{"$4.00 of $50.00 today", "raised from $5.00", `class="cap-raised"`, "<summary>change</summary>", `hx-post="/arbiter/admin/caps/clear"`, `min="5"`, ">cancel</button>"} {
 		if !strings.Contains(card, want) {
 			t.Errorf("the raised card lacks %q:\n%s", want, card)
 		}

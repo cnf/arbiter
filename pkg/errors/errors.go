@@ -200,7 +200,7 @@ type LimitError struct {
 // is the user's own guardrail, not a dead end.
 func NewBudgetError(detail string, until time.Time) *LimitError {
 	e := newLimitError(402, "BUDGET_REACHED", "budget cap reached: ", detail, until)
-	e.Message += ". To continue before the reset, raise each cap named here with POST /admin/caps/raise"
+	e.Message += ". To continue before the reset, raise each cap named here on the Models page or with POST /admin/caps/raise"
 	return e
 }
 

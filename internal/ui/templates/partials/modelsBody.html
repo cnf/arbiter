@@ -54,7 +54,7 @@ the field unset): unknown, never zero. */}}
     </table>
   </div>
   {{end}}
-  {{if .Total}}<p class="models-meters total">all providers together: {{range $i, $m := .Total}}{{if $i}} · {{end}}<span{{if $m.Near}} class="near"{{end}} title="{{$m.Title}}">{{$m.Text}}</span>{{end}}</p>{{end}}
+  {{if .Total}}<div class="models-meters total">all providers together: {{template "models-meters" .Total}}</div>{{end}}
   {{range .Providers}}
   <div class="config-card models-card">
     <div class="flow-head">
@@ -62,7 +62,7 @@ the field unset): unknown, never zero. */}}
       <span class="hint models-status">{{if .CoolingUntil}}<span class="models-cooling" data-expires="{{.CoolingUntil}}" title="provider is backing off after an upstream 429; requests route around it until this time">cooling until {{.CoolingLabel}}</span>{{end}}{{range .Caps}}<span class="models-cooling" data-expires="{{.Until}}" title="{{.Detail}}; requests it covers route around this provider until then">{{.What}} reached until {{.Label}}</span>{{end}}{{if .StatusOK}}<span class="models-ok" title="no cooldown, budget cap or request limit is keeping requests away from this provider (as of page load; not a health check)">ok</span>{{end}}</span>
       <span class="hint">{{.Type}} · {{.Endpoint}} · {{.Billing}} · timeout {{.Timeout}}</span>
     </div>
-    {{if .Meters}}<p class="models-meters">used: {{range $i, $m := .Meters}}{{if $i}} · {{end}}<span{{if $m.Near}} class="near"{{end}} title="{{$m.Title}}">{{$m.Text}}</span>{{end}}</p>{{end}}
+    {{if .Meters}}<div class="models-meters">used: {{template "models-meters" .Meters}}</div>{{end}}
     {{if .Models}}
     <table class="models-table">
       <thead>
@@ -121,6 +121,29 @@ the field unset): unknown, never zero. */}}
   {{end}}
 </div>
 {{end}}
+
+{{/* The use of each cap, with the control to raise a budget for now (#156); dot
+is a []modelsMeter. The control posts to the admin API, which validates, and a
+change reloads the page: a raise also moves the status and the other figures.
+The undo button's events bubble to the form, so one handler covers both. */}}
+{{define "models-meters"}}{{range $i, $m := .}}{{if $i}} · {{end}}<span{{if $m.Near}} class="near"{{end}} title="{{$m.Title}}">{{$m.Text}}</span>{{with $m.Raise}}{{if .Raised}} <span class="cap-raised" title="{{$m.Title}}">raised</span>{{end}}
+<details class="cap-raise">
+  <summary>{{if .Raised}}change{{else}}raise{{end}}</summary>
+  <form hx-post="{{base}}/admin/caps/raise" hx-swap="none"
+        hx-on::after-request="var x = event.detail.xhr;
+          if (x.status === 200) { location.reload(); return; }
+          var why = 'failed' + (x.status ? ' (HTTP ' + x.status + ')' : ': no answer from Arbiter');
+          try { why = JSON.parse(x.responseText).error || why; } catch (err) { /* not Arbiter's own answer */ }
+          this.querySelector('[role=status]').textContent = why;">
+    <input type="hidden" name="provider" value="{{.Provider}}">
+    <input type="hidden" name="period" value="{{.Period}}">
+    <label>new cap for {{if eq .Period "day"}}today{{else}}this month{{end}}, $
+      <input type="number" name="limit" min="{{.Configured}}" step="any" required placeholder="above {{.Configured}}"></label>
+    <button type="submit">raise</button>
+    {{if .Raised}}<button type="button" class="undo" hx-post="{{base}}/admin/caps/clear" hx-swap="none">undo raise</button>{{end}}
+    <span class="cap-raise-err" role="status"></span>
+  </form>
+</details>{{end}}{{end}}{{end}}
 
 {{/* One median in the fastest groups card; dot is a latencyCell. */}}
 {{define "fastest-cell"}}<td class="num{{if .Failing}} models-failing{{else if not .Counts}} models-measuring{{end}}"{{if .Failing}} title="no successful call and {{.Failures}} failed in the last 24h: ranked after the measured members until the failures age out"{{end}}>{{.Text}}{{if .Pick}} <span class="models-pick" title="the next call this column ranks gets this member">pick</span>{{end}}</td>{{end}}

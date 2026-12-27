@@ -882,7 +882,9 @@ subscription traffic is $0. Limits to know about:
 ### Raising a cap for now
 
 A budget cap is a guardrail, not a wall. To go on today without editing the
-config, raise the cap for the current period:
+config, raise the cap for the current period: with `raise` beside the budget on
+the [Models page](observability.md#admin-web-ui), shown from 80% of
+the cap, or with
 
 ```sh
 curl -X POST http://127.0.0.1:8080/admin/caps/raise \

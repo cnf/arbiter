@@ -678,7 +678,11 @@ not holding requests back from it; it is not a health check of the upstream.
 
 A provider's card also shows how much of each cap is used (`$3.20 of $5.00
 today`), and the top of the page the same for the budget of all providers
-together. A figure turns amber from 80%. `not counted in budget` marks a model
+together. A figure turns amber from 80%, and a budget then offers `raise`, to
+[raise it for now](routing.md#raising-a-cap-for-now). A raised budget is marked
+`raised`, with `change` to set another cap or undo it. Both post to
+`/admin/caps/*`, so a proxy that only lets GETs through blocks them.
+`not counted in budget` marks a model
 with requests in the window, no reported cost and no `model_catalog` row, under
 a budget: whatever it cost, the budget counts it as $0.
 

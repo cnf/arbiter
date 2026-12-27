@@ -286,10 +286,12 @@ with `event store disabled (storage.path unset)` logged at startup. Set
 `storage.path`. This is deliberately distinguishable from "store enabled, no
 traffic yet" — a silent empty page would hide which of the two you are looking at.
 
-**An unset `${VAR}` does not fail at startup.** It expands to empty, so
-`endpoint: "${MY_URL}"` with `MY_URL` unset produces a provider pointed at
-nothing. It is caught later, when a route resolves to it, as a routing or
-upstream error — not at load time. Set the variable, or write the literal value.
+**An unset `${VAR}` does not fail at startup.** The text `${VAR}` stays in the
+config as it is, so `endpoint: "${MY_URL}"` with `MY_URL` unset loads, and every
+request routed there fails with a 502. The log line names the variable
+(`Post "$%7BMY_URL%7D/chat/completions": unsupported protocol scheme`). An unset
+key variable is sent to the provider as the key. Set the variable, or write the
+literal value.
 
 ---
 
@@ -307,3 +309,4 @@ upstream error — not at load time. Set the variable, or write the literal valu
   three ways a request gets classified.
 - **Every config key** — [Configuration](../README.md#configuration) in the
   README, and the annotated `arbiter.example.yaml` at the repository root.
+- **All the docs** — [Overview](overview.md).

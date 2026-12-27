@@ -98,7 +98,7 @@ docker compose ps
 ```
 
 The Compose healthcheck also checks `GET /health`. The API and admin UI are
-available on port 8080. See [docs/clients.md](docs/clients.md) for API details
-and [docs/observability.md](docs/observability.md) for the admin surface. Follow
+available on port 8080. See [docs/clients.md](clients.md) for API details
+and [docs/observability.md](observability.md) for the admin surface. Follow
 logs with `docker compose logs -f arbiter`; stop the service with
 `docker compose down`. The config and data remain in their host directories.

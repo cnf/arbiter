@@ -39,10 +39,11 @@ A complete, loadable config showing the alias shapes (`force`,
 `pinned`, `latest`, `group`) side by side is in
 **[docs/examples/router-alias-shapes.yaml](examples/router-alias-shapes.yaml)**.
 
-Any alias — pinned, group or force — may also declare `request_kind:` (see
-[Aliases](#aliases) below), which stamps what a request naming it IS onto its
-stored row at every path the alias decides the route, including the
-session-affinity pin that serves turn 2+ of the same conversation.
+A force alias may also declare `request_kind:` (see [Declaring what an alias's
+traffic IS](#declaring-what-an-aliass-traffic-is-request_kind) below), which
+stamps what a request naming it IS onto its stored row, including on the
+session-affinity pin that serves turn 2+ of the same conversation. On a pinned
+or group alias it is rejected at config load.
 
 A rule's `when` clause can also match `request_kind` — a request's **kind**
 (`"title"`, later `"subagent"`) rather than what it's about. It is not a

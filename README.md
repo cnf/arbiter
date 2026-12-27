@@ -126,8 +126,9 @@ dev  # runs air (hot reload)
 ```
 
 `devenv shell` offers these scripts: `dev` (air, hot reload), `test`
-(`devenv test`), `lint`, `docs` (`go doc -http`), and `mock` (fire the same
-streaming request at fakellm and at arbiter, to compare).
+(`devenv test`), `lint`, `arch-check` (the import rules in `pitlord.json`;
+needs the Warlock toolchain installed), `docs` (`go doc -http`), and `mock`
+(fire the same streaming request at fakellm and at arbiter, to compare).
 
 Run everything through the devenv process manager (`devenv processes up/down`),
 which starts fakellm (port 5665) before arbiter (port 8080). Note: builds,

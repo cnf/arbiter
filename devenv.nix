@@ -60,6 +60,23 @@
     dev.exec = "air";
     test.exec = "devenv test";
     lint.exec = "golangci-lint run";
+    # Import rules from pitlord.json. Pitlord reads the last index, so refresh
+    # it first. Arcana 0.7.0 can fail to update its own state after repeated
+    # edits; that state is derived, so drop it and build it again.
+    arch-check.exec = ''
+      set -e
+      cd "$DEVENV_ROOT"
+      if [ ! -d .warlock/lexicon ]; then
+        lexicon init --repo .
+      fi
+      refresh() { lexicon scan --repo . && arcana sync; }
+      if ! refresh; then
+        echo "arch-check: refresh failed, retrying with a new Arcana state"
+        rm -rf .warlock/arcana
+        refresh || exit 1
+      fi
+      pitlord check --policy pitlord.json
+    '';
     mock.exec = ''
       http --check-status -S POST :5665/chat/completions model="mock-llm" messages[0]["role"]="user" messages[0]["content"]="what color is the sky?" stream:=true
       http --check-status -S POST :8080/chat/completions model="mock-llm" messages[0]["role"]="user" messages[0]["content"]="what color is the sky?" stream:=true

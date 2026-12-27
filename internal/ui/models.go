@@ -237,6 +237,17 @@ type modelsCap struct{ What, Detail, Until, Label string }
 type modelsMeter struct {
 	Text, Title string
 	Near        bool
+	// Raise is the control that raises this cap (#156): on a budget that is
+	// Near, or raised already. Nil shows none.
+	Raise *modelsRaise
+}
+
+// modelsRaise is what the raise control posts to /admin/caps/raise and
+// /admin/caps/clear, which do all the checking.
+type modelsRaise struct {
+	Provider, Period string
+	Configured       string // the config's cap, as a plain number
+	Raised           bool
 }
 
 func meterViews(meters []pipeline.CapMeter, now time.Time) []modelsMeter {
@@ -247,6 +258,13 @@ func meterViews(meters []pipeline.CapMeter, now time.Time) []modelsMeter {
 		if m.Kind == "budget" {
 			v.Text = fmtUSD2(m.Used) + " of " + fmtUSD2(m.Limit) + " " + periods[m.Period]
 			v.Title = "budget: " + fmtUSD(m.Used) + " spent"
+			if m.Raised {
+				v.Title += "; raised from " + fmtUSD2(m.Configured)
+			}
+			if v.Near || m.Raised {
+				v.Raise = &modelsRaise{Provider: m.Provider, Period: m.Period, Raised: m.Raised,
+					Configured: strconv.FormatFloat(m.Configured, 'f', -1, 64)}
+			}
 		} else {
 			v.Text = fmt.Sprintf("%.0f of %.0f requests %s", m.Used, m.Limit, periods[m.Period])
 			v.Title = "request limit, all models"

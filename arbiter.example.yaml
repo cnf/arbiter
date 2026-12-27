@@ -480,10 +480,12 @@ routers:
 # routing:
 #   fallback_providers: ["gpt4", "claude"]
 
-# Admin surface (/admin/*). All of it is read-only except POST /admin/reload,
-# which re-reads this file AND the model_catalog_file on demand — the latter
-# is inert on write, so a regenerated catalog needs this call.
+# Admin surface (/admin/*). The POSTs change something; the GETs only read.
+# POST /admin/reload re-reads this file AND the model_catalog_file on demand —
+# the latter is inert on write, so a regenerated catalog needs this call.
 #   POST /admin/reload            reload config + catalog
+#   POST /admin/caps/raise        raise a budget cap for this day or month
+#   POST /admin/caps/clear        drop such a raise
 #   GET  /admin/stats*            aggregates: overall, providers, epochs,
 #                                 session, tools
 #   GET  /admin/requests[/{id}]   the request rows themselves, and one in full

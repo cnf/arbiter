@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"regexp"
 	"strings"
 	"testing"
@@ -64,6 +65,83 @@ func TestModelsPageShowsCapUse(t *testing.T) {
 	}
 	if strings.Contains(cardFor(t, body, "claude"), "models-meters") {
 		t.Error("a provider with no caps shows meters")
+	}
+}
+
+// spentLedger is a ledger in which openrouter has cost usd today and this month.
+func spentLedger(t *testing.T, usd float64) *pipeline.UsageLedger {
+	t.Helper()
+	l := pipeline.NewUsageLedger()
+	if err := l.Seed(context.Background(), spentSource(usd)); err != nil {
+		t.Fatal(err)
+	}
+	return l
+}
+
+type spentSource float64
+
+func (s spentSource) SpendSince(context.Context, time.Time) (map[string]float64, error) {
+	return map[string]float64{"openrouter": float64(s)}, nil
+}
+
+func (spentSource) RequestsSince(context.Context, time.Time) (map[string]map[string]int, error) {
+	return map[string]map[string]int{"openrouter": {"vendor/model": 9}}, nil
+}
+
+// #156: a budget near its cap offers to raise it, a raised one says so and can
+// be put back; a budget with room and a request limit offer nothing.
+func TestModelsPageRaisesABudget(t *testing.T) {
+	cfg := modelsTestConfig()
+	or := cfg.Providers["openrouter"]
+	or.Budget = &config.BudgetConfig{Day: 5, Month: 500}
+	or.Limits = []config.RequestLimitConfig{{PerDay: 9}}
+	cfg.Providers["openrouter"] = or
+	cfg.Budget = &config.BudgetConfig{Month: 4.5}
+	ledger := spentLedger(t, 4)
+	h := newTestHandler()
+	h.SetBasePath("/arbiter")
+	h.SetConfig(cfg)
+	h.SetLedger(ledger)
+	page := func() (card, total string) {
+		body := serve(t, h, "GET", "/admin/ui/models", false).Body.String()
+		start := strings.Index(body, `class="models-meters total"`)
+		if start < 0 {
+			t.Fatal("the total budget is not shown")
+		}
+		total = body[start:]
+		return cardFor(t, body, "openrouter"), total[:strings.Index(total, `<div class="config-card`)]
+	}
+
+	card, total := page()
+	if n := strings.Count(card, `hx-post="/arbiter/admin/caps/raise"`); n != 1 {
+		t.Errorf("%d raise controls, want one, for the day's budget only:\n%s", n, card)
+	}
+	for _, want := range []string{`name="provider" value="openrouter"`, `name="period" value="day"`, `min="5"`, "<summary>raise</summary>", ">cancel</button>"} {
+		if !strings.Contains(card, want) {
+			t.Errorf("the control lacks %q:\n%s", want, card)
+		}
+	}
+	if strings.Contains(card, "cap-raised") || strings.Contains(card, "/admin/caps/clear") {
+		t.Errorf("a cap that is not raised is shown as raised:\n%s", card)
+	}
+	for _, want := range []string{`name="provider" value=""`, `name="period" value="month"`, `min="4.5"`} {
+		if !strings.Contains(total, want) {
+			t.Errorf("the total budget's control lacks %q:\n%s", want, total)
+		}
+	}
+
+	// Far from the raised cap the control stays, or the raise could not be undone.
+	if err := ledger.RaiseBudget("openrouter", "day", 50); err != nil {
+		t.Fatal(err)
+	}
+	card, total = page()
+	for _, want := range []string{"$4.00 of $50.00 today", "raised from $5.00", `class="cap-raised"`, "<summary>change</summary>", `hx-post="/arbiter/admin/caps/clear"`, `min="5"`, ">cancel</button>"} {
+		if !strings.Contains(card, want) {
+			t.Errorf("the raised card lacks %q:\n%s", want, card)
+		}
+	}
+	if strings.Contains(total, "cap-raised") {
+		t.Error("raising a provider's cap marked the total budget")
 	}
 }
 

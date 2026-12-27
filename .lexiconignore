@@ -1,0 +1,17 @@
+# Paths the Warlock tools (Lexicon, Arcana, Pitlord) leave out of the index.
+
+# Tool state and caches
+.devenv/
+.cache/
+.gocache/
+.gopath/
+.hermes-home/
+.local/
+.worktrees/
+build/
+
+# Credentials
+.secrets/
+
+# Vendored
+*.min.js

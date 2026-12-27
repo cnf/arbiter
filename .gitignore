@@ -78,3 +78,4 @@ arbiter-data/
 
 # Session handoff notes, kept local
 PICKUP.md
+/.warlock/

@@ -1,0 +1,106 @@
+{
+  "version": 1,
+  "rules": [
+    {
+      "id": "store-independent",
+      "type": "forbid_dependency",
+      "severity": "error",
+      "message": "internal/store must not import the packages that write to or read from it; adapt between their types in cmd/arbiter (see affinityPinner in wiring.go)",
+      "from_paths": ["internal/store/**"],
+      "to_paths": [
+        "internal/classifier/**",
+        "internal/config/**",
+        "internal/pipeline/**",
+        "internal/router/**",
+        "internal/ui/**"
+      ],
+      "relations": ["depends-on"]
+    },
+    {
+      "id": "config-imports-only-pkg",
+      "type": "forbid_dependency",
+      "severity": "error",
+      "message": "internal/config may import only pkg; put names both sides need in pkg/types",
+      "from_paths": ["internal/config/**"],
+      "to_paths": ["cmd/**", "internal/**"],
+      "to_exclude_paths": ["internal/config/**"],
+      "relations": ["depends-on"]
+    },
+    {
+      "id": "config-stays-in-wiring",
+      "type": "forbid_dependency",
+      "severity": "error",
+      "message": "only cmd, internal/ui and internal/configref may import internal/config; pass runtime packages built values from cmd/arbiter",
+      "from_paths": ["internal/**", "pkg/**"],
+      "from_exclude_paths": [
+        "internal/config/**",
+        "internal/configref/**",
+        "internal/ui/**"
+      ],
+      "to_paths": ["internal/config/**"],
+      "relations": ["depends-on"]
+    },
+    {
+      "id": "core-imports-only-pkg",
+      "type": "forbid_dependency",
+      "severity": "error",
+      "message": "guardrail, logging, quota, router and translator may import only pkg, so they stay testable without a store or a network",
+      "from_paths": [
+        "internal/guardrail/**",
+        "internal/logging/**",
+        "internal/quota/**",
+        "internal/router/**",
+        "internal/translator/**"
+      ],
+      "to_paths": ["cmd/**", "internal/**"],
+      "relations": ["depends-on"]
+    },
+    {
+      "id": "pkg-is-leaf",
+      "type": "forbid_dependency",
+      "severity": "error",
+      "message": "pkg must not import internal or cmd",
+      "from_paths": ["pkg/**"],
+      "to_paths": ["cmd/**", "internal/**"],
+      "relations": ["depends-on"]
+    },
+    {
+      "id": "only-cmd-wires-http",
+      "type": "forbid_dependency",
+      "severity": "error",
+      "message": "internal/http is an entry point; only cmd may import it",
+      "from_paths": ["internal/**", "pkg/**"],
+      "from_exclude_paths": ["internal/http/**"],
+      "to_paths": ["internal/http/**"],
+      "relations": ["depends-on"]
+    },
+    {
+      "id": "only-cmd-wires-ui",
+      "type": "forbid_dependency",
+      "severity": "error",
+      "message": "internal/ui is an entry point; only cmd may import it",
+      "from_paths": ["internal/**", "pkg/**"],
+      "from_exclude_paths": ["internal/ui/**"],
+      "to_paths": ["internal/ui/**"],
+      "relations": ["depends-on"]
+    },
+    {
+      "id": "ui-causes-no-traffic",
+      "type": "forbid_dependency",
+      "severity": "error",
+      "message": "internal/ui shows what happened; it must not import the packages that call providers",
+      "from_paths": ["internal/ui/**"],
+      "to_paths": ["internal/classifier/**", "internal/upstream/**"],
+      "relations": ["depends-on"]
+    },
+    {
+      "id": "only-store-uses-sql",
+      "type": "forbid_content",
+      "severity": "error",
+      "message": "only internal/store may import database/sql or the SQLite driver",
+      "include_paths": ["cmd/**/*.go", "internal/**/*.go", "pkg/**/*.go"],
+      "exclude_paths": ["internal/store/**"],
+      "regex": "\"(database/sql(/driver)?|modernc\\.org/sqlite)\""
+    }
+  ]
+}

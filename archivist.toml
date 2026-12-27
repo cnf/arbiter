@@ -1,0 +1,2 @@
+# Archivist (`scribe`) configuration.
+docs_root = "docs"

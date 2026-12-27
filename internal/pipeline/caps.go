@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"slices"
 	"strings"
@@ -32,6 +33,10 @@ type UsageLedger struct {
 	monthStart time.Time
 	day        map[string]float64
 	month      map[string]float64
+	// Budget caps raised for the current day and month: provider -> dollars,
+	// "" for the budget of all providers together. See RaiseBudget.
+	dayRaise   map[string]float64
+	monthRaise map[string]float64
 
 	utcDay time.Time
 	sent   map[string]map[string]int // provider -> model -> requests this UTC day
@@ -88,16 +93,16 @@ func (l *UsageLedger) Seed(ctx context.Context, src UsageSource) error {
 	return nil
 }
 
-// roll starts a new day or month when the calendar has moved on. The caller
-// holds mu.
+// roll starts a new day or month when the calendar has moved on, which also
+// ends the raises made for the old one. The caller holds mu.
 func (l *UsageLedger) roll() {
 	now := l.now()
 	y, m, d := now.Date()
 	if start := time.Date(y, m, d, 0, 0, 0, 0, now.Location()); l.day == nil || !start.Equal(l.dayStart) {
-		l.dayStart, l.day = start, map[string]float64{}
+		l.dayStart, l.day, l.dayRaise = start, map[string]float64{}, map[string]float64{}
 	}
 	if start := time.Date(y, m, 1, 0, 0, 0, 0, now.Location()); l.month == nil || !start.Equal(l.monthStart) {
-		l.monthStart, l.month = start, map[string]float64{}
+		l.monthStart, l.month, l.monthRaise = start, map[string]float64{}, map[string]float64{}
 	}
 	if start := now.UTC().Truncate(24 * time.Hour); l.sent == nil || !start.Equal(l.utcDay) {
 		l.utcDay, l.sent = start, map[string]map[string]int{}
@@ -198,6 +203,65 @@ func (l *UsageLedger) dayUse(provider string, lim types.RequestLimit) int {
 	return n
 }
 
+// RaiseBudget raises provider's budget cap, or with provider "" the one for all
+// providers together, to limit dollars until the current period ("day" or
+// "month") ends. It replaces an earlier raise. A raise only ever lifts a
+// configured cap: it does nothing while the config's own is as high or absent.
+//
+// Raises are kept in memory beside the spend, so a config reload keeps them
+// and a restart drops them.
+func (l *UsageLedger) RaiseBudget(provider, period string, limit float64) error {
+	if math.IsNaN(limit) || math.IsInf(limit, 0) || limit <= 0 {
+		return fmt.Errorf("budget limit must be a positive number, got %v", limit)
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	raises, err := l.raises(period)
+	if err != nil {
+		return err
+	}
+	raises[provider] = limit
+	return nil
+}
+
+// ClearBudgetRaise puts the configured cap back, and reports whether there was
+// a raise to drop.
+func (l *UsageLedger) ClearBudgetRaise(provider, period string) (bool, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	raises, err := l.raises(period)
+	if err != nil {
+		return false, err
+	}
+	_, had := raises[provider]
+	delete(raises, provider)
+	return had, nil
+}
+
+// raises is the current raises for period. The caller holds mu.
+func (l *UsageLedger) raises(period string) (map[string]float64, error) {
+	l.roll()
+	switch period {
+	case "day":
+		return l.dayRaise, nil
+	case "month":
+		return l.monthRaise, nil
+	}
+	return nil, fmt.Errorf("unknown budget period %q, want \"day\" or \"month\"", period)
+}
+
+// raised is b with the current raises for provider applied. A period without
+// a cap stays without one. The caller holds mu and has called roll.
+func (l *UsageLedger) raised(provider string, b types.Budget) types.Budget {
+	if b.Day > 0 {
+		b.Day = max(b.Day, l.dayRaise[provider])
+	}
+	if b.Month > 0 {
+		b.Month = max(b.Month, l.monthRaise[provider])
+	}
+	return b
+}
+
 // CapMeter is how much of one configured cap is used now.
 type CapMeter struct {
 	Provider string   // "" for the budget of all providers together
@@ -206,6 +270,7 @@ type CapMeter struct {
 	Models   []string // the models a request limit covers; empty = all
 	Used     float64  // can exceed Limit: what is in flight at the cap completes
 	Limit    float64
+	Raised   bool      // Limit is a raise for this period, above the configured cap
 	ResetsAt time.Time // zero for "minute", which slides
 }
 
@@ -219,12 +284,13 @@ func (l *UsageLedger) BudgetMeters(provider string, b types.Budget) []CapMeter {
 	if provider == "" {
 		day, month = sum(l.day), sum(l.month)
 	}
+	eff := l.raised(provider, b)
 	var out []CapMeter
 	if b.Day > 0 {
-		out = append(out, CapMeter{Provider: provider, Kind: "budget", Period: "day", Used: day, Limit: b.Day, ResetsAt: l.dayStart.AddDate(0, 0, 1)})
+		out = append(out, CapMeter{Provider: provider, Kind: "budget", Period: "day", Used: day, Limit: eff.Day, Raised: eff.Day > b.Day, ResetsAt: l.dayStart.AddDate(0, 0, 1)})
 	}
 	if b.Month > 0 {
-		out = append(out, CapMeter{Provider: provider, Kind: "budget", Period: "month", Used: month, Limit: b.Month, ResetsAt: l.monthStart.AddDate(0, 1, 0)})
+		out = append(out, CapMeter{Provider: provider, Kind: "budget", Period: "month", Used: month, Limit: eff.Month, Raised: eff.Month > b.Month, ResetsAt: l.monthStart.AddDate(0, 1, 0)})
 	}
 	return out
 }
@@ -263,7 +329,8 @@ func (l *UsageLedger) add(provider string, usd float64) {
 }
 
 // Blocked reports the cap that keeps provider from being used now, or nil.
-// own is the provider's cap and total the one for all providers together.
+// own is the provider's configured cap and total the one for all providers
+// together; a raise of either applies here.
 // With several caps reached it returns the one that resets last, since that
 // is when the provider is usable again.
 //
@@ -277,6 +344,7 @@ func (l *UsageLedger) Blocked(provider, billing string, own, total types.Budget)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.roll()
+	own, total = l.raised(provider, own), l.raised("", total)
 
 	var hit *arbitererrors.LimitError
 	check := func(who, period string, spent, limit float64, until time.Time) {

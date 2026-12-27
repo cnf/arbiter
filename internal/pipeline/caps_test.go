@@ -3,6 +3,7 @@ package pipeline
 import (
 	"context"
 	"errors"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -90,6 +91,125 @@ func TestSpendLedgerRollsOver(t *testing.T) {
 	now = now.Add(24 * time.Hour) // Jan 1
 	if l.Blocked("p", "", monthly, types.Budget{}) != nil {
 		t.Error("last month's spend counts against this month's cap")
+	}
+}
+
+func raise(t *testing.T, l *UsageLedger, provider, period string, limit float64) {
+	t.Helper()
+	if err := l.RaiseBudget(provider, period, limit); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRaiseBudget(t *testing.T) {
+	now := time.Date(2026, 12, 24, 15, 0, 0, 0, time.UTC)
+	five := types.Budget{Day: 5}
+	l := ledgerAt(&now)
+	l.add("p", 5)
+
+	raise(t, l, "p", "day", 8)
+	if got := l.Blocked("p", "", five, types.Budget{}); got != nil {
+		t.Errorf("blocked under the raised cap: %v", got)
+	}
+	if m := l.BudgetMeters("p", five); len(m) != 1 || m[0].Limit != 8 || !m[0].Raised {
+		t.Errorf("meter = %+v, want a raised limit of 8", m)
+	}
+	if l.Blocked("p", "", types.Budget{Month: 5}, types.Budget{}) == nil {
+		t.Error("raising the day lifted the month's cap")
+	}
+	if l.Blocked("p", "", types.Budget{}, five) == nil {
+		t.Error("raising a provider's cap lifted the total cap")
+	}
+	if m := l.BudgetMeters("p", types.Budget{}); m != nil {
+		t.Errorf("a raise made a cap where none is configured: %+v", m)
+	}
+
+	l.add("p", 3)
+	if got := l.Blocked("p", "", five, types.Budget{}); got == nil || !strings.Contains(got.Message, "$8.00 daily budget") {
+		t.Errorf("at the raised cap: %v, want a refusal naming $8.00", got)
+	}
+
+	// The config's cap wins once it is higher: a raise never lowers it.
+	if m := l.BudgetMeters("p", types.Budget{Day: 20}); m[0].Limit != 20 || m[0].Raised {
+		t.Errorf("meter = %+v, want the configured 20, not raised", m)
+	}
+
+	if had, err := l.ClearBudgetRaise("p", "day"); !had || err != nil {
+		t.Errorf("clear = %v, %v; want a raise dropped", had, err)
+	}
+	if m := l.BudgetMeters("p", five); m[0].Limit != 5 || m[0].Raised {
+		t.Errorf("meter = %+v, want the configured 5 back", m)
+	}
+	if had, err := l.ClearBudgetRaise("p", "day"); had || err != nil {
+		t.Errorf("second clear = %v, %v; want nothing to drop", had, err)
+	}
+}
+
+func TestRaiseTotalBudget(t *testing.T) {
+	now := time.Date(2026, 12, 24, 15, 0, 0, 0, time.UTC)
+	five := types.Budget{Day: 5}
+	l := ledgerAt(&now)
+	l.add("p", 5)
+	raise(t, l, "", "day", 8)
+	if got := l.Blocked("p", "", types.Budget{}, five); got != nil {
+		t.Errorf("blocked under the raised total: %v", got)
+	}
+	if l.Blocked("p", "", five, types.Budget{}) == nil {
+		t.Error("raising the total lifted the provider's own cap")
+	}
+	if m := l.BudgetMeters("", five); m[0].Limit != 8 || !m[0].Raised {
+		t.Errorf("meter = %+v, want a raised limit of 8", m)
+	}
+}
+
+func TestRaiseEndsWithItsPeriod(t *testing.T) {
+	now := time.Date(2026, 12, 30, 23, 59, 0, 0, time.UTC)
+	l := ledgerAt(&now)
+	b := types.Budget{Day: 5, Month: 50}
+	raise(t, l, "p", "day", 8)
+	raise(t, l, "p", "month", 80)
+
+	now = now.Add(2 * time.Minute) // Dec 31
+	if m := l.BudgetMeters("p", b); m[0].Raised || m[0].Limit != 5 || !m[1].Raised || m[1].Limit != 80 {
+		t.Errorf("next day: %+v, want only the month still raised", m)
+	}
+	now = now.Add(24 * time.Hour) // Jan 1
+	if m := l.BudgetMeters("p", b); m[1].Raised || m[1].Limit != 50 {
+		t.Errorf("next month: %+v, want no raise", m)
+	}
+}
+
+func TestRaiseBudgetRefusesBadInput(t *testing.T) {
+	l := NewUsageLedger()
+	for _, limit := range []float64{0, -1, math.NaN(), math.Inf(1)} {
+		if l.RaiseBudget("p", "day", limit) == nil {
+			t.Errorf("limit %v was accepted", limit)
+		}
+	}
+	if l.RaiseBudget("p", "minute", 5) == nil {
+		t.Error("an unknown period was accepted")
+	}
+	if _, err := l.ClearBudgetRaise("p", "minute"); err == nil {
+		t.Error("clearing an unknown period was accepted")
+	}
+}
+
+// A reload builds a new pipeline around the same ledger, so the raise holds.
+func TestRaiseSurvivesAReload(t *testing.T) {
+	fu := &fakeUpstream{resp: &types.NormalizedResponse{}}
+	before, _ := budgetPipeline(fu, fakeNormalizer{model: "auto"}, nil, nil)
+	if before.CheckCaps("primary", "m-primary") == nil {
+		t.Fatal("the cap is not reached to begin with")
+	}
+	raise(t, before.ledger, "primary", "day", 5)
+
+	after, _ := budgetPipeline(fu, fakeNormalizer{model: "auto"}, nil, nil)
+	after.SetLedger(before.ledger)
+	if _, err := after.Execute(context.Background(), []byte("hello there"), "openai", "t1", ""); err != nil {
+		t.Fatalf("after a reload: %v", err)
+	}
+	if strings.Join(fu.calls, ",") != "primary" {
+		t.Errorf("calls = %v, want primary", fu.calls)
 	}
 }
 

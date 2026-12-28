@@ -224,7 +224,8 @@ aliases:
 ```
 
 A member naming a `latest` or `pinned` alias counts as the model behind it, for
-prices, measured latency and fallbacks alike.
+prices, measured latency and fallbacks alike. A `model` on such a member replaces
+the alias's own, and must be one the alias's provider lists.
 
 ### A group inside a group
 

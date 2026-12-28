@@ -164,6 +164,12 @@ Aliases are client-facing and appear in `/models` alongside provider models
 group member may itself be another alias; resolution is depth-limited and a
 cycle is rejected at config load.
 
+A `pinned` alias may name another `pinned` or `latest` alias as its `provider`.
+It then uses that alias's provider and model, or its own `model` if it sets one.
+It may not name a group, since pinned means one fixed model. Neither a pinned
+alias nor a group member may name a `force` alias, which selects no model. Both
+are rejected at config load.
+
 ### Following the newest model (`type: "latest"`)
 
 A `latest` alias points at the first of a provider's `models` that fits a

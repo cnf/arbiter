@@ -54,14 +54,14 @@
         },
         {
           "name": "provider",
-          "doc": "pinned: the provider (or another alias) to send to. latest: the provider whose models are searched.",
+          "doc": "pinned: the provider (or another pinned or latest alias) to send to. latest: the provider whose models are searched.",
           "value": {
             "kind": "string"
           }
         },
         {
           "name": "model",
-          "doc": "pinned: the model on provider.",
+          "doc": "pinned: the model on provider. Replaces the model of an alias named there.",
           "value": {
             "kind": "string"
           }
@@ -127,7 +127,7 @@
       "fields": [
         {
           "name": "provider",
-          "doc": "The provider (or another alias) of this candidate.",
+          "doc": "The provider (or another alias, except a force alias) of this candidate.",
           "value": {
             "kind": "string"
           }

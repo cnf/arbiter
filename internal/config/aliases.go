@@ -50,6 +50,41 @@ func (c *Config) resolveLatestAliases() error {
 	return nil
 }
 
+// resolvePinnedAliases points every pinned alias that names another pinned
+// alias at that alias's own provider and model, so everything after load sees a
+// configured provider (#161). The outermost model set along the way wins. It
+// runs after resolveLatestAliases, so a latest alias can be named too.
+//
+// A chain that ends nowhere usable (a group, a force alias, a cycle, an unknown
+// provider or model) stays as written: validateAliases then reports the alias
+// that is wrong instead of one that reaches it.
+func (c *Config) resolvePinnedAliases() {
+	for _, name := range sortedMapKeys(c.Aliases) {
+		a := c.Aliases[name]
+		if a.Type != "pinned" {
+			continue
+		}
+		modelFrom := name          // the alias that set a.Model
+		for range len(c.Aliases) { // bounds a cycle
+			inner, ok := c.Aliases[a.Provider]
+			if !ok || inner.Type != "pinned" {
+				break
+			}
+			if a.Model == "" {
+				a.Model, modelFrom = inner.Model, a.Provider
+			}
+			a.Provider = inner.Provider
+		}
+		if _, ok := c.Providers[a.Provider]; !ok {
+			continue
+		}
+		if modelFrom != name && c.validateAliasMember(modelFrom, AliasMemberConfig{Provider: a.Provider, Model: a.Model}) != nil {
+			continue
+		}
+		c.Aliases[name] = a
+	}
+}
+
 // validateAliases checks the aliases block: names unique and disjoint from
 // provider names (an unqualified lookup must be unambiguous), pinned/group
 // members reference a configured provider and one of its declared models
@@ -154,6 +189,9 @@ func (c *Config) validateAliases() error {
 		case a.Type == "pinned":
 			if a.RequestKind != "" {
 				return arbitererrors.NewConfigError(fmt.Sprintf("alias %q: request_kind is a metadata declaration and belongs on a force alias (see docs/routing.md §\"Declaring what an alias's traffic IS\"); a pinned alias only says where the request goes, so it must not also say what the request is", name), nil)
+			}
+			if c.Aliases[a.Provider].Type == "group" {
+				return arbitererrors.NewConfigError(fmt.Sprintf("alias %q: a pinned alias cannot name the group alias %q, because pinned means one fixed model; use type \"group\" with it as a member", name, a.Provider), nil)
 			}
 			if err := c.validateAliasMember(name, AliasMemberConfig{Provider: a.Provider, Model: a.Model}); err != nil {
 				return err
@@ -403,12 +441,15 @@ func (c *Config) leafMembers(members []AliasMemberConfig, path []string) []Alias
 //
 // If the Member itself names another alias, the caller (detectAliasCycles)
 // resolves it elsewhere; here the Provider is another alias name and we skip
-// the Model check.
+// the Model check. Only a force alias is refused: it selects no model.
 func (c *Config) validateAliasMember(aliasName string, m AliasMemberConfig) error {
 	if m.Provider == "" {
 		return arbitererrors.NewConfigError(fmt.Sprintf("alias %q: member missing provider", aliasName), nil)
 	}
-	if _, isAlias := c.Aliases[m.Provider]; isAlias {
+	if inner, isAlias := c.Aliases[m.Provider]; isAlias {
+		if inner.Force != nil {
+			return arbitererrors.NewConfigError(fmt.Sprintf("alias %q: cannot name the force alias %q, which selects no provider or model", aliasName, m.Provider), nil)
+		}
 		return nil
 	}
 	pc, ok := c.Providers[m.Provider]

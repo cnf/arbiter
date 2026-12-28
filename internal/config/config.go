@@ -685,10 +685,13 @@ type AliasConfig struct {
 	// Load rewrites latest to pinned (see resolveLatestAliases), so nothing
 	// after it sees the value "latest".
 	Type string `yaml:"type,omitempty"`
-	// pinned: the provider (or another alias) to send to. latest: the
-	// provider whose models are searched.
+	// pinned: the provider (or another pinned or latest alias) to send to.
+	// latest: the provider whose models are searched.
+	//
+	// Load replaces a named alias with its target (see resolvePinnedAliases).
 	Provider string `yaml:"provider,omitempty"`
-	// pinned: the model on provider.
+	// pinned: the model on provider. Replaces the model of an alias named
+	// there.
 	Model string `yaml:"model,omitempty"`
 	// latest: the model names to follow, where * stands for any characters,
 	// for example claude-opus-*. The first entry of the provider's models
@@ -736,7 +739,7 @@ type AliasConfig struct {
 // AliasMemberConfig is one candidate of a group alias. Provider may name
 // another alias.
 type AliasMemberConfig struct {
-	// The provider (or another alias) of this candidate.
+	// The provider (or another alias, except a force alias) of this candidate.
 	Provider string `yaml:"provider"`
 	// The model on provider.
 	Model string `yaml:"model,omitempty"`
@@ -1208,6 +1211,7 @@ func Load(path string) (*Config, error) {
 	if err := cfg.resolveLatestAliases(); err != nil {
 		return nil, err
 	}
+	cfg.resolvePinnedAliases()
 
 	if err := cfg.Validate(); err != nil {
 		var ce *arbitererrors.ConfigError

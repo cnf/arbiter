@@ -18,8 +18,9 @@
 #
 # An alias may not share a name with a configured provider (rejected at
 # config load). Any rule `target` may name an alias, and a group member may
-# itself be another alias; resolution is depth-limited and a cycle is
-# rejected at config load.
+# itself be another alias (not a force alias); resolution is depth-limited and
+# a cycle is rejected at config load. A pinned alias may name another pinned or
+# latest alias as its provider, but not a group.
 #
 # Model variant suffixes (OpenRouter's `:free`, `:nitro`, `:exacto`, ...,
 # stackable): declare the BASE model under the provider, and any `model:`

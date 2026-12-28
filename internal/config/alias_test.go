@@ -347,6 +347,39 @@ routers:`, 1) + pools
 	}
 }
 
+// A member's own model replaces the one of the pinned alias it names, so that
+// alias's provider must declare it (#164).
+func TestAliasModelOnPinnedMember(t *testing.T) {
+	cfg := strings.Replace(baseConfig, "routers:", `  anymodel:
+    type: "openai"
+    endpoint: "https://example.com/v1"
+routers:`, 1) + `aliases:
+  opus: { type: pinned, provider: claude, model: claude-3-opus }
+  via: { type: pinned, provider: opus }
+  newest: { type: latest, provider: claude, match: "claude-*" }
+  open: { type: pinned, provider: anymodel, model: some-model }
+`
+	const refused = `alias "x": member model "typo" is not declared for provider "claude"`
+	for _, tc := range []struct{ name, member, want string }{
+		{"declared", "{ provider: opus, model: claude-3-haiku }", ""},
+		{"a provider listing no models takes any", "{ provider: open, model: typo }", ""},
+		{"undeclared", "{ provider: opus, model: typo }", refused},
+		{"undeclared, through two aliases", "{ provider: via, model: typo }", refused},
+		{"undeclared, latest", "{ provider: newest, model: typo }", refused},
+		{"beside a good member", "{ provider: gpt4 }, { provider: opus, model: typo }", refused},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := loadConfig(t, cfg+"  x: { type: group, members: ["+tc.member+"] }\n")
+			if tc.want == "" && err != nil {
+				t.Errorf("Load: %v", err)
+			}
+			if tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+				t.Errorf("err = %v, want one containing %q", err, tc.want)
+			}
+		})
+	}
+}
+
 // TestShippedArbiterYAMLLoads keeps the committed arbiter.example.yaml honest
 // against the code that parses it — a rename or validation change that breaks
 // the shipped example should fail here rather than only at process start.

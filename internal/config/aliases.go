@@ -515,9 +515,9 @@ func (c *Config) leafMembers(members []AliasMemberConfig, path []string) []Alias
 // is the alias's representative). Empty Model is accepted when the provider
 // has no declared models.
 //
-// If the Member itself names another alias, the caller (detectAliasCycles)
-// resolves it elsewhere; here the Provider is another alias name and we skip
-// the Model check. Only a force alias is refused: it selects no model.
+// If the Member names a pinned alias, a Model on it replaces that alias's own,
+// so it is checked against the alias's provider (#164). One naming a group is
+// checked in validateNestedGroups. A force alias is refused: it selects no model.
 func (c *Config) validateAliasMember(aliasName string, m AliasMemberConfig) error {
 	if m.Provider == "" {
 		return arbitererrors.NewConfigError(fmt.Sprintf("alias %q: member missing provider", aliasName), nil)
@@ -525,6 +525,10 @@ func (c *Config) validateAliasMember(aliasName string, m AliasMemberConfig) erro
 	if inner, isAlias := c.Aliases[m.Provider]; isAlias {
 		if inner.Force != nil {
 			return arbitererrors.NewConfigError(fmt.Sprintf("alias %q: cannot name the force alias %q, which selects no provider or model", aliasName, m.Provider), nil)
+		}
+		// An unconfigured inner.Provider passes here: the inner alias reports it.
+		if inner.Type == "pinned" && m.Model != "" && !c.Providers[inner.Provider].mayServe(m.Model) {
+			return arbitererrors.NewConfigError(fmt.Sprintf("alias %q: member model %q is not declared for provider %q, which alias %q sends to", aliasName, m.Model, inner.Provider, m.Provider), nil)
 		}
 		return nil
 	}

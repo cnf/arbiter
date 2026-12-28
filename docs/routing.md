@@ -218,9 +218,41 @@ aliases:
 ```
 
 A member naming a `latest` or `pinned` alias counts as the model behind it, for
-prices, measured latency and fallbacks alike. A member naming another *group*
-can be picked, but is not used as a fallback and has no price of its own, so
-the `cheapest_*` strategies rank it last.
+prices, measured latency and fallbacks alike.
+
+### A group inside a group
+
+A member can name another *group*, for example to put one model's providers in
+a group and then choose between models:
+
+```yaml
+aliases:
+  deepseek:
+    type: "group"
+    select: "ordered"
+    members:
+      - { provider: "openrouter", model: "deepseek/deepseek-chat" }
+      - { provider: "opencode", model: "deepseek-chat" }
+  everyday:
+    type: "group"
+    select: "ordered"
+    members:
+      - { provider: "claude", model: "claude-sonnet-5-6" }
+      - { provider: "deepseek" }
+```
+
+The inner group keeps its own `select:` and picks once per request. Its members
+are fallbacks of the outer group, in its place in the list and with its own pick
+first: `everyday` tries Claude, then `deepseek` on OpenRouter, then on OpenCode.
+When the outer group picks the inner one, the rest of the inner group is tried
+before the outer group's other members. A model reached twice is tried once.
+
+- `fastest` ranks an inner group by the member it picks. It has no price of its
+  own, so the `cheapest_*` strategies rank it last.
+- A `model` next to the inner group's name replaces the models inside it.
+  Providers that do not list that model are left out.
+- A member that cannot be resolved is skipped; the request fails only when no
+  member is left.
 
 ### Internal aliases (`internal: true`)
 

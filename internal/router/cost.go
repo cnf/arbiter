@@ -107,8 +107,8 @@ type picker func(members []AliasMember, selectName string, lookup CostLatencyLoo
 // decision to investigate rather than as silent random spread.
 //
 // "ordered" makes that first-listed behavior explicit rather than incidental:
-// the declared member order IS the preference, and because GroupFallbacks
-// preserves declared order too, the members after the chosen one are tried in
+// the declared member order IS the preference, and because the fallback chain
+// (AliasResolver.chain) keeps declared order too, the members after the chosen one are tried in
 // the same order. That is what makes a hand-curated tier list expressible —
 // "these, in this order, degrade downward" — with no catalog data required.
 func selectMember(members []AliasMember, selectName string, lookup CostLatencyLookup) AliasMember {

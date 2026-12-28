@@ -95,10 +95,10 @@ func TestFastestClassifierUsesItsOwnTable(t *testing.T) {
 	providers := map[string]types.ProviderConfig{"a": {Name: "a"}, "b": {Name: "b"}}
 	r := NewAliasResolver(aliases, providers, nil, WithMeasuredLatency(nil, m))
 
-	if p, _, _, err := r.Resolve("g", true); err != nil || p != "a" {
+	if p, _, _, err := pickOf(r, "g", true); err != nil || p != "a" {
 		t.Errorf("client pick = %q (%v), want a", p, err)
 	}
-	if p, _, _, err := r.Resolve("g", false); err != nil || p != "b" {
+	if p, _, _, err := pickOf(r, "g", false); err != nil || p != "b" {
 		t.Errorf("classifier pick = %q (%v), want b", p, err)
 	}
 }
@@ -119,7 +119,7 @@ func TestFastestAliasMemberIsMeasuredThroughItsTarget(t *testing.T) {
 	}
 	providers := map[string]types.ProviderConfig{"a": {Name: "a"}, "b": {Name: "b"}}
 	r := NewAliasResolver(aliases, providers, nil, WithMeasuredLatency(nil, m))
-	if p, _, _, err := r.Resolve("g", true); err != nil || p != "b" {
+	if p, _, _, err := pickOf(r, "g", true); err != nil || p != "b" {
 		t.Errorf("pick = %q (%v), want b (the alias member resolves to the slower a/x)", p, err)
 	}
 }
@@ -230,7 +230,7 @@ func TestFastestNonStreamedUsesItsOwnTable(t *testing.T) {
 	r := NewAliasResolver(aliases, providers, nil, WithMeasuredLatency(nil, m))
 	pr := NewPolicyRouter("p", []PolicyRule{{Target: "g"}}, providers, r, nil, nil)
 	for stream, want := range map[bool]string{true: "a", false: "b"} {
-		if p, _, _, err := r.Resolve("g", stream); err != nil || p != want {
+		if p, _, _, err := pickOf(r, "g", stream); err != nil || p != want {
 			t.Errorf("stream=%v: alias pick = %q (%v), want %s", stream, p, err, want)
 		}
 		route, err := pr.Route(context.Background(), &types.NormalizedRequest{Stream: stream}, types.Signals{})

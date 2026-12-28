@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/cnf/arbiter/internal/classifier"
-	"github.com/cnf/arbiter/internal/router"
 	arbitererrors "github.com/cnf/arbiter/pkg/errors"
 	"github.com/cnf/arbiter/pkg/types"
 )
@@ -266,13 +265,14 @@ func (p *Pipeline) aliasRoute(name string, stream bool) (types.Route, bool) {
 	if _, isForce := p.aliasResolver.Force(name); isForce {
 		return types.Route{}, false
 	}
-	provider, model, ok, err := p.aliasResolver.Resolve(name, stream)
+	chain, ok, err := p.aliasResolver.Resolve(name, stream)
 	if err != nil || !ok {
 		// A malformed alias is a config error surfaced at load time; treat a
 		// runtime resolution failure as "not an alias" rather than failing the
 		// request here.
 		return types.Route{}, false
 	}
+	provider, model := chain[0].Provider, chain[0].Model
 	cfg, ok := p.providers[provider]
 	if !ok {
 		return types.Route{}, false
@@ -280,15 +280,14 @@ func (p *Pipeline) aliasRoute(name string, stream bool) (types.Route, bool) {
 	if model == "" && len(cfg.Models) > 0 {
 		model = cfg.Models[0]
 	}
-	route := types.Route{
+	return types.Route{
 		Provider:  provider,
 		Model:     model,
 		Config:    cfg,
 		Rationale: fmt.Sprintf("client requested alias %q -> %s/%s", name, provider, model),
 		Source:    "alias",
-	}
-	route.Fallbacks = p.aliasResolver.GroupFallbacks(name, router.AliasMember{Provider: provider, Model: model})
-	return route, true
+		Fallbacks: chain[1:],
+	}, true
 }
 
 // applyForceAlias overrides the axes named by a force-alias, when req.Model

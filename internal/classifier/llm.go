@@ -365,20 +365,20 @@ func (t *Target) routes(resolver *router.AliasResolver, providers map[string]typ
 		return nil, fmt.Errorf("classifier has no target (need alias or model)")
 	}
 	if t.Alias != "" {
-		provider, model, ok, err := resolver.Resolve(t.Alias, false)
+		chain, ok, err := resolver.Resolve(t.Alias, false)
 		if err != nil {
 			return nil, err
 		}
 		if !ok {
 			return nil, fmt.Errorf("alias %q is not configured", t.Alias)
 		}
+		provider, model := chain[0].Provider, chain[0].Model
 		cfg, ok := providers[provider]
 		if !ok {
 			return nil, fmt.Errorf("alias %q resolved to unconfigured provider %q", t.Alias, provider)
 		}
 		primary := types.Route{Provider: provider, Model: model, Config: cfg, Rationale: fmt.Sprintf("classifier alias %q", t.Alias)}
-		fallbacks := resolver.GroupFallbacks(t.Alias, router.AliasMember{Provider: provider, Model: model})
-		return append([]types.Route{primary}, fallbacks...), nil
+		return append([]types.Route{primary}, chain[1:]...), nil
 	}
 	// A literal model name: find the provider that declares it.
 	provider, ok := providerForModel(providers, t.Model, t.Decisions)

@@ -222,42 +222,6 @@ func fastestMember(members []AliasMember, lookup CostLatencyLookup) AliasMember 
 	return members[best]
 }
 
-// memberLatency measures a group member that names another alias as what
-// that alias resolves to. Measurements are recorded under concrete
-// provider/model pairs, so without this an alias member would never count as
-// measured, would always rank first, and would keep its siblings from ever
-// being picked.
-type memberLatency struct {
-	r      *AliasResolver
-	lookup CostLatencyLookup
-	depth  int
-}
-
-func (m memberLatency) Lookup(provider, model string) (types.ModelCost, bool) {
-	if m.lookup == nil {
-		return types.ModelCost{}, false
-	}
-	return m.lookup.Lookup(provider, model)
-}
-
-func (m memberLatency) Latency(provider, model string) LatencySample {
-	src, ok := m.lookup.(latencySource)
-	if !ok {
-		return LatencySample{}
-	}
-	if _, isAlias := m.r.aliases[provider]; isAlias {
-		p, inner, _, err := m.r.resolve(provider, m.depth+1, m.lookup)
-		if err != nil {
-			return LatencySample{}
-		}
-		if model == "" {
-			model = inner
-		}
-		provider = p
-	}
-	return src.Latency(provider, model)
-}
-
 // sample returns the entry for provider/model among calls of this kind; the
 // zero sample (Unmeasured) when there is none.
 func (m *MeasuredLatency) sample(provider, model string, kind callKind) LatencySample {
@@ -302,25 +266,33 @@ func (r *AliasResolver) FastestGroups() []FastestGroup {
 			continue
 		}
 		g := FastestGroup{Name: name}
-		for _, m := range a.Members {
+		// With no member resolvable these are empty: the members are shown as
+		// written and the picks stay 0.
+		streamed, _ := r.resolveMembers(name, a, 0, forCall(r.catalog, streamedCall))
+		whole, _ := r.resolveMembers(name, a, 0, forCall(r.catalog, wholeCall))
+		targets := make(map[int]AliasMember, len(streamed))
+		for _, m := range streamed {
+			targets[m.index] = m.chain[0]
+		}
+		for i, m := range a.Members {
 			fm := FastestMember{Alias: m.Via, Provider: m.Provider, Model: m.Model}
 			if _, isAlias := r.aliases[m.Provider]; isAlias {
 				fm.Alias = m.Provider
-				if p, inner, _, err := r.resolve(m.Provider, 1, r.catalog); err == nil {
-					fm.Provider = p
-					if fm.Model == "" {
-						fm.Model = inner
-					}
+				if t, ok := targets[i]; ok {
+					fm.Provider, fm.Model = t.Provider, t.Model
 				}
 			}
 			fm.TTFT = mc.measured.sample(fm.Provider, fm.Model, streamedCall)
 			fm.WholeReply = mc.measured.sample(fm.Provider, fm.Model, wholeCall)
 			g.Members = append(g.Members, fm)
 		}
-		pick := func(kind callKind) int {
-			return indexOf(a.Members, fastestMember(a.Members, memberLatency{r: r, lookup: forCall(r.catalog, kind)}))
+		pick := func(members []resolvedMember, kind callKind) int {
+			if len(members) == 0 {
+				return 0
+			}
+			return members[r.pickFrom(members, a.Select, forCall(r.catalog, kind))].index
 		}
-		g.TTFTPick, g.WholeReplyPick = pick(streamedCall), pick(wholeCall)
+		g.TTFTPick, g.WholeReplyPick = pick(streamed, streamedCall), pick(whole, wholeCall)
 		out = append(out, g)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })

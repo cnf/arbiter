@@ -3,7 +3,11 @@
 
 One card per provider, one row per declared model in config order. Catalog
 columns read "—" when the model has no model_catalog row (or the row leaves
-the field unset): unknown, never zero. */}}
+the field unset): unknown, never zero. A subscription provider's price columns
+read "¤ / ¤" (#160): its cost is virtual, and the list price is not paid.
+
+Every table here has the same columns (models-cols), so they line up from card
+to card. The fastest groups card has fewer, and spans them. */}}
 {{define "models-body"}}
 <div id="models-body" class="models-body">
   <form class="toolbar" method="get" action="{{base}}/admin/ui/models">
@@ -32,22 +36,23 @@ the field unset): unknown, never zero. */}}
       <h2>fastest groups</h2>
       <span class="hint">median over the last 24h, or 7 days for a member with fewer than 5 samples in 24h, re-read every 5 min · a member with fewer than 5 samples in 7 days is tried first, so it gets measured · one that only failed (3+ errors) is tried last · conversations stay pinned to their pick</span>
     </div>
-    <table class="models-table">
+    <table class="models-table models-list">
+      {{template "models-cols"}}
       <thead>
         <tr>
           <th class="grp-l">group</th>
-          <th class="grp-l">member</th>
-          <th class="grp-use num" title="median time to first token, for streamed requests · then the sample count">TTFT</th>
-          <th class="grp-use num" title="median time to the whole reply, for everything that is not streamed, classifier calls included · then the sample count">latency</th>
+          <th class="grp-l" colspan="5">member</th>
+          <th class="grp-use num" colspan="4" title="median time to first token, for streamed requests · then the sample count">TTFT</th>
+          <th class="grp-use num" colspan="4" title="median time to the whole reply, for everything that is not streamed, classifier calls included · then the sample count">latency</th>
         </tr>
       </thead>
       <tbody>
         {{range $g := .Fastest}}{{range $i, $m := $g.Members}}
         <tr>
           <td class="mono">{{if not $i}}{{$g.Name}}{{end}}</td>
-          <td class="mono">{{$m.Target}}</td>
-          {{with $m.TTFT}}{{template "fastest-cell" .}}{{else}}<td class="num models-measuring" title="no streamed requests in this group">—</td>{{end}}
-          {{with $m.Latency}}{{template "fastest-cell" .}}{{else}}<td class="num models-measuring" title="only streamed requests in this group">—</td>{{end}}
+          <td class="mono" colspan="5">{{$m.Target}}</td>
+          {{with $m.TTFT}}{{template "fastest-cell" .}}{{else}}<td class="num models-measuring" colspan="4" title="no streamed requests in this group">—</td>{{end}}
+          {{with $m.Latency}}{{template "fastest-cell" .}}{{else}}<td class="num models-measuring" colspan="4" title="only streamed requests in this group">—</td>{{end}}
         </tr>
         {{end}}{{end}}
       </tbody>
@@ -64,7 +69,8 @@ the field unset): unknown, never zero. */}}
     </div>
     {{if .Meters}}<div class="models-meters">used: {{template "models-meters" .Meters}}</div>{{end}}
     {{if .Models}}
-    <table class="models-table">
+    <table class="models-table models-list">
+      {{template "models-cols"}}
       <thead>
         <tr>
           <th class="grp-l">model</th>
@@ -90,11 +96,16 @@ the field unset): unknown, never zero. */}}
           {{with .Catalog}}
           <td class="num">{{tokenLimit .MaxInputTokens}}</td>
           <td class="num">{{tokenLimit .MaxOutputTokens}}</td>
-          <td class="num">{{perMTok .InputCostPerMTok}} / {{perMTok .OutputCostPerMTok}}</td>
           {{else}}
-          <td class="num">—</td><td class="num">—</td><td class="num">—</td>
+          <td class="num">—</td><td class="num">—</td>
           {{end}}
+          {{if eq $billing "subscription"}}
+          <td class="num" title="covered by the plan; the list price is only used for virtual cost">¤ / ¤</td>
+          <td class="num" title="covered by the plan; the list price is only used for virtual cost">¤ / ¤</td>
+          {{else}}
+          <td class="num">{{with .Catalog}}{{perMTok .InputCostPerMTok}} / {{perMTok .OutputCostPerMTok}}{{else}}—{{end}}</td>
           <td class="num">{{.CachePrices}}</td>
+          {{end}}
           <td>{{.Inputs}}</td>
           {{$row := .}}
           {{with .Usage}}
@@ -150,5 +161,8 @@ The undo button's events bubble to the form, so one handler covers both. */}}
   </form>
 </details>{{end}}{{end}}{{end}}
 
+{{/* The columns of every table on the page; app.css sets their widths. */}}
+{{define "models-cols"}}<colgroup><col><col><col><col><col><col><col><col><col><col><col><col><col><col></colgroup>{{end}}
+
 {{/* One median in the fastest groups card; dot is a latencyCell. */}}
-{{define "fastest-cell"}}<td class="num{{if .Failing}} models-failing{{else if not .Counts}} models-measuring{{end}}"{{if .Failing}} title="no successful call and {{.Failures}} failed in the last 24h: ranked after the measured members until the failures age out"{{end}}>{{.Text}}{{if .Pick}} <span class="models-pick" title="the next call this column ranks gets this member">pick</span>{{end}}</td>{{end}}
+{{define "fastest-cell"}}<td class="num{{if .Failing}} models-failing{{else if not .Counts}} models-measuring{{end}}" colspan="4"{{if .Failing}} title="no successful call and {{.Failures}} failed in the last 24h: ranked after the measured members until the failures age out"{{end}}>{{.Text}}{{if .Pick}} <span class="models-pick" title="the next call this column ranks gets this member">pick</span>{{end}}</td>{{end}}

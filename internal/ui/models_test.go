@@ -3,6 +3,7 @@ package ui
 import (
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -76,7 +77,7 @@ func TestModelsPageListsDeclaredModels(t *testing.T) {
 	body := rec.Body.String()
 
 	sonnet := rowFor(t, body, "claude-sonnet-5")
-	for _, want := range []string{"200k", "64k", "$3 / $15", "$0.3 / —", "text, image", "2.0s", "¤0.25"} {
+	for _, want := range []string{"200k", "64k", "text, image", "2.0s", "¤0.25"} {
 		if !strings.Contains(sonnet, want) {
 			t.Errorf("sonnet row missing %q:\n%s", want, sonnet)
 		}
@@ -113,6 +114,88 @@ func TestModelsPageListsDeclaredModels(t *testing.T) {
 	}
 	if !strings.Contains(body, `href="/admin/ui/models" class="on"`) {
 		t.Error("Models nav entry not marked active")
+	}
+}
+
+// Under a subscription the list price is not paid, so both price columns say
+// "¤ / ¤", the virtual cost sign, and why (#160). The same catalog row on a
+// metered provider shows it.
+func TestModelsPageSubscriptionPrices(t *testing.T) {
+	const why = "covered by the plan"
+	prices := []string{"$3 / $15", "$0.3 / —"}
+	row := func(billing string) string {
+		cfg := modelsTestConfig()
+		p := cfg.Providers["claude"]
+		p.Billing = billing
+		cfg.Providers["claude"] = p
+		h := newTestHandler()
+		h.SetConfig(cfg)
+		return rowFor(t, serve(t, h, "GET", "/admin/ui/models", false).Body.String(), "claude-sonnet-5")
+	}
+
+	plan := row("subscription")
+	if n := strings.Count(plan, why+`; the list price is only used for virtual cost">¤ / ¤</td>`); n != 2 {
+		t.Errorf("%d price cells show ¤ and explain the plan, want 2:\n%s", n, plan)
+	}
+	for _, want := range []string{"200k", "64k", "text, image"} {
+		if !strings.Contains(plan, want) {
+			t.Errorf("subscription row lost %q:\n%s", want, plan)
+		}
+	}
+	metered := row("")
+	if strings.Contains(metered, why) || strings.Contains(metered, "¤") {
+		t.Errorf("metered row says it is covered by a plan:\n%s", metered)
+	}
+	for _, price := range prices {
+		if strings.Contains(plan, price) {
+			t.Errorf("subscription row shows the list price %q:\n%s", price, plan)
+		}
+		if !strings.Contains(metered, price) {
+			t.Errorf("metered row lacks %q:\n%s", price, metered)
+		}
+	}
+}
+
+// Columns line up from card to card only while every row of every table fills
+// the same set of columns, the fastest groups card included.
+func TestModelsPageTablesShareColumns(t *testing.T) {
+	now := time.Now().UTC()
+	h, _ := newSeededHandler(t, store.Event{TraceID: "a", Ts: now, Format: "anthropic", Provider: "claude", Model: "claude-sonnet-5",
+		RoutingRationale: "r", StatusCode: 200, LatencyMs: 2000})
+	h.SetConfig(modelsTestConfig())
+	h.SetFastest(func(*config.Config) []router.FastestGroup {
+		some := router.LatencySample{MedianMs: 700, Samples: 9}
+		return []router.FastestGroup{
+			{Name: "streams", Members: []router.FastestMember{{Provider: "claude", Model: "claude-sonnet-5", TTFT: some}}},
+			{Name: "whole", Members: []router.FastestMember{{Provider: "claude", Model: "claude-sonnet-5", WholeReply: some}}},
+		}
+	})
+	body := serve(t, h, "GET", "/admin/ui/models", false).Body.String()
+
+	tables := regexp.MustCompile(`(?s)<table class="models-table models-list">.*?</table>`).FindAllString(body, -1)
+	if len(tables) != 3 || strings.Count(body, "<table") != 3 {
+		t.Fatalf("%d of %d tables share the columns, want all 3", len(tables), strings.Count(body, "<table"))
+	}
+	cell := regexp.MustCompile(`<t[hd][ >][^>]*`)
+	span := regexp.MustCompile(`colspan="(\d+)"`)
+	for _, table := range tables {
+		cols := strings.Count(table, "<col>")
+		if cols != 14 {
+			t.Errorf("table has %d columns, want 14", cols)
+		}
+		for _, tr := range regexp.MustCompile(`(?s)<tr.*?</tr>`).FindAllString(table, -1) {
+			filled := 0
+			for _, c := range cell.FindAllString(tr, -1) {
+				n := 1
+				if m := span.FindStringSubmatch(c); m != nil {
+					n, _ = strconv.Atoi(m[1])
+				}
+				filled += n
+			}
+			if filled != cols {
+				t.Errorf("row fills %d of %d columns:\n%s", filled, cols, tr)
+			}
+		}
 	}
 }
 

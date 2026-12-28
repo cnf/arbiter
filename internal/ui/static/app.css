@@ -1835,15 +1835,33 @@ tr.more-row > td { padding: 12px 1rem; text-align: center; }
   text-align: left; font-size: 11px;  color: var(--text-faint); font-weight: 700; padding: 0 10px 5px 0; white-space: nowrap;
 }
 .models-table th.num, .models-table td.num { text-align: right; }
-/* Catalog and recorded-usage columns are told apart by a rule before the
- * first usage column (the 8th), not by colour. */
-.models-table th:nth-child(8), .models-table td:nth-child(8) { padding-left: 14px; border-left: 1px solid var(--border-soft); }
 .models-table td { padding: 5px 10px 5px 0; border-top: 1px solid var(--border-soft); white-space: nowrap; }
 .models-table td.num { font-family: var(--mono); }
 .models-table td.mono { font-family: var(--mono); color: var(--text); }
 .models-table td.bad { color: var(--err); }
 .models-table tr.idle td { color: var(--text-faint); }
 .models-table td.idle-note { font-style: italic; }
+/* The Models page's tables share one set of column widths, so the columns line
+ * up from card to card whatever each one holds. The widths are what the values
+ * need; a wider card shares the rest out in proportion, a narrower one scrolls.
+ * A long model name and its tags wrap instead of widening the column. */
+.models-list { table-layout: fixed; min-width: 1210px; }
+.models-list col { width: 60px; }
+.models-list col:nth-child(1) { width: 220px; }
+.models-list col:nth-child(4) { width: 105px; }
+.models-list col:nth-child(5), .models-list col:nth-child(6), .models-list col:nth-child(9) { width: 110px; }
+.models-list col:nth-child(7), .models-list col:nth-child(10) { width: 65px; }
+.models-list col:nth-child(8) { width: 45px; }
+.models-list col:nth-child(11) { width: 80px; }
+.models-list col:nth-child(14) { width: 70px; }
+.models-list td { vertical-align: baseline; }
+.models-list td.mono { white-space: normal; overflow-wrap: anywhere; }
+.models-list .models-nocat { display: inline-block; }
+/* A cost that is part paid, part virtual ("$0.40 (+¤2.10)") takes two lines. */
+.models-list td:nth-child(11) { white-space: normal; }
+/* Catalog and recorded-usage columns are told apart by a rule before the first
+ * usage column (req, the 7th; an idle row's note starts there too). */
+.models-list th:nth-child(7), .models-list td:nth-child(7) { padding-left: 14px; border-left: 1px solid var(--border-soft); }
 /* Row hover tint, as on the session overview's list cards: the row under the
  * pointer is lifted so its cells can be read across. Covers every
  * .models-table (the Models and Endpoints pages). Must stay after the td
@@ -1897,8 +1915,6 @@ tr.more-row > td { padding: 12px 1rem; text-align: center; }
 
 /* ---- endpoints page: reuses the models cards and table ---- */
 .main.endpoints { display: block; overflow: visible; }
-/* No catalog/usage split here: drop the models table's column rule. */
-.endpoints-body .models-table th:nth-child(8), .endpoints-body .models-table td:nth-child(8) { padding-left: 0; border-left: 0; }
 .endpoints-err { max-width: 32ch; overflow: hidden; text-overflow: ellipsis; color: var(--err); }
 
 /* ---- stats page: reuses the models cards and table ---- */

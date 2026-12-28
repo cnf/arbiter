@@ -240,6 +240,61 @@ aliases:
 	}
 }
 
+// The rules look inside nested groups, whose members can receive the outer
+// group's requests (#159).
+func TestEmbeddingGroupRulesInsideNestedGroups(t *testing.T) {
+	providers := strings.Replace(embeddingsConfig,
+		`embeddings: ["text-embedding-3-small"]`,
+		`embeddings: ["text-embedding-3-small", "text-embedding-3-large"]
+    rerank: ["rerank-v3.5"]
+  router:
+    type: "openai"
+    endpoint: "https://openrouter.ai/api/v1"
+    models: ["openai/gpt-4o"]
+    embeddings: ["openai/text-embedding-3-small"]`, 1) + `
+aliases:
+  small: { type: "pinned", provider: "gpt4", model: "text-embedding-3-small" }
+  embedders:
+    type: "group"
+    members:
+      - { provider: "small" }
+      - { provider: "router", model: "openai/text-embedding-3-small" }
+  middle: { type: "group", members: [{ provider: "embedders" }] }
+  chat:
+    type: "group"
+    members:
+      - { provider: "gpt4", model: "gpt-4o" }
+      - { provider: "claude", model: "claude-3-haiku" }
+`
+	for _, tc := range []struct{ name, members, wantErr string }{
+		{"same embedding model", `{ provider: "embedders" }, { provider: "small" }`, ""},
+		{"only chat", `{ provider: "chat" }, { provider: "router", model: "openai/gpt-4o" }`, ""},
+		{"own model replaces the inner ones", `{ provider: "small" }, { provider: "chat", model: "text-embedding-3-small" }`, ""},
+		{"nested embeddings, chat beside", `{ provider: "embedders" }, { provider: "gpt4", model: "gpt-4o" }`, "with chat members"},
+		{"embeddings beside nested chat", `{ provider: "small" }, { provider: "chat" }`, "with chat members"},
+		{"two levels down", `{ provider: "middle" }, { provider: "chat" }`, "with chat members"},
+		{"another embedding model", `{ provider: "embedders" }, { provider: "gpt4", model: "text-embedding-3-large" }`, "mixes embeddings models"},
+		{"rerank", `{ provider: "embedders" }, { provider: "gpt4", model: "rerank-v3.5" }`, "group mixes"},
+		{"cycle", `{ provider: "outer" }`, "cycle detected"},
+		{"cycle through a nested group", `{ provider: "loop" }`, "cycle detected"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := loadConfig(t, providers+`  loop: { type: "group", members: [{ provider: "outer" }] }
+  outer: { type: "group", members: [`+tc.members+`] }
+`)
+			if tc.wantErr == "" {
+				if err != nil {
+					t.Fatalf("Load: %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("Load: err = %v, want %q", err, tc.wantErr)
+			}
+		})
+	}
+}
+
 // A pinned alias may target an embedding model.
 func TestPinnedAliasOnEmbeddingModelLoads(t *testing.T) {
 	loadConfigOK(t, embeddingsConfig+`

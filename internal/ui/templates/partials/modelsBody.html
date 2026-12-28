@@ -4,7 +4,7 @@
 One card per provider, one row per declared model in config order. Catalog
 columns read "—" when the model has no model_catalog row (or the row leaves
 the field unset): unknown, never zero. A subscription provider's price columns
-read "—" too (#160): the list price is not what the plan costs.
+read "¤ / ¤" (#160): its cost is virtual, and the list price is not paid.
 
 Every table here has the same columns (models-cols), so they line up from card
 to card. The fastest groups card has fewer, and spans them. */}}
@@ -100,8 +100,8 @@ to card. The fastest groups card has fewer, and spans them. */}}
           <td class="num">—</td><td class="num">—</td>
           {{end}}
           {{if eq $billing "subscription"}}
-          <td class="num" title="covered by the plan; the list price is only used for virtual cost">—</td>
-          <td class="num" title="covered by the plan; the list price is only used for virtual cost">—</td>
+          <td class="num" title="covered by the plan; the list price is only used for virtual cost">¤ / ¤</td>
+          <td class="num" title="covered by the plan; the list price is only used for virtual cost">¤ / ¤</td>
           {{else}}
           <td class="num">{{with .Catalog}}{{perMTok .InputCostPerMTok}} / {{perMTok .OutputCostPerMTok}}{{else}}—{{end}}</td>
           <td class="num">{{.CachePrices}}</td>

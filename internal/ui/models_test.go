@@ -118,7 +118,8 @@ func TestModelsPageListsDeclaredModels(t *testing.T) {
 }
 
 // Under a subscription the list price is not paid, so both price columns say
-// "—" and why (#160). The same catalog row on a metered provider shows it.
+// "¤ / ¤", the virtual cost sign, and why (#160). The same catalog row on a
+// metered provider shows it.
 func TestModelsPageSubscriptionPrices(t *testing.T) {
 	const why = "covered by the plan"
 	prices := []string{"$3 / $15", "$0.3 / —"}
@@ -133,8 +134,8 @@ func TestModelsPageSubscriptionPrices(t *testing.T) {
 	}
 
 	plan := row("subscription")
-	if n := strings.Count(plan, why); n != 2 {
-		t.Errorf("%d price cells explain the plan, want 2:\n%s", n, plan)
+	if n := strings.Count(plan, why+`; the list price is only used for virtual cost">¤ / ¤</td>`); n != 2 {
+		t.Errorf("%d price cells show ¤ and explain the plan, want 2:\n%s", n, plan)
 	}
 	for _, want := range []string{"200k", "64k", "text, image"} {
 		if !strings.Contains(plan, want) {
@@ -142,7 +143,7 @@ func TestModelsPageSubscriptionPrices(t *testing.T) {
 		}
 	}
 	metered := row("")
-	if strings.Contains(metered, why) {
+	if strings.Contains(metered, why) || strings.Contains(metered, "¤") {
 		t.Errorf("metered row says it is covered by a plan:\n%s", metered)
 	}
 	for _, price := range prices {

@@ -65,11 +65,11 @@ func (p *Pipeline) resolveRoute(ctx context.Context, req *types.NormalizedReques
 	// way a rule target would. Force aliases resolve to nothing by design —
 	// they only shape axes — so they fall through to classify+rules below.
 	if route, ok := p.aliasRoute(req.Model, req.Stream); ok {
-		// An alias landing on a model that only embeds cannot serve chat
-		// (#127); it is meant for /v1/embeddings.
+		// An alias landing on a model that only embeds, reranks (#127) or
+		// answers decision calls (#162) cannot serve chat.
 		if why := types.WrongModeTarget(route.Config, route.Model, ""); why != "" {
 			return types.Route{}, types.Signals{}, arbitererrors.NewUnknownModelError(
-				fmt.Sprintf("model %q: alias resolves to %s; use it with /v1/embeddings", req.Model, why))
+				fmt.Sprintf("model %q: alias resolves to %s", req.Model, why))
 		}
 		route.NoPin = p.aliasResolver.NoPin(req.Model)
 		var sig types.Signals

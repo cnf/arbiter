@@ -295,16 +295,27 @@ func oneShotLists(pc ProviderConfig) map[string][]string {
 // chat members, or embedding and rerank members, is refused too: it would
 // send a request to the wrong endpoint depending on which member is picked.
 // The members of a nested group count as the outer group's own (#159).
+//
+// Decision models may not be mixed with any other kind either (#162): their
+// calls go to an endpoint of their own. Different decision models may share a
+// group, and a model listed for both chat and decisions fits either kind.
 func (c *Config) validateEmbeddingGroup(aliasName string, members []AliasMemberConfig) error {
 	var kind, modelKey, first string
 	chat := false
+	var chatOnly, decision string // a member of that kind, for the message
 	for _, m := range c.leafMembers(members, []string{aliasName}) {
 		pc, ok := c.Providers[m.Provider]
+		if ok && m.Model == "" && len(pc.Models) > 0 {
+			m.Model = pc.Models[0] // what the router sends it
+		}
 		if !ok || m.Model == "" {
-			continue // unresolvable, or the provider's default model: chat
+			continue // unresolvable, or a provider listing no chat models
 		}
 		if modelDeclaredIn(pc.Models, m.Model) {
 			chat = true
+			if !pc.declaresDecision(m.Model) {
+				chatOnly = m.Provider + "/" + m.Model
+			}
 			continue
 		}
 		var mk string
@@ -313,8 +324,13 @@ func (c *Config) validateEmbeddingGroup(aliasName string, members []AliasMemberC
 				mk = list
 			}
 		}
+		if mk == "" && pc.declaresDecision(m.Model) {
+			decision = m.Provider + "/" + m.Model
+			continue
+		}
 		if mk == "" {
 			chat = true
+			chatOnly = m.Provider + "/" + m.Model
 			continue
 		}
 		key := types.EmbeddingModelKey(m.Model)
@@ -326,6 +342,12 @@ func (c *Config) validateEmbeddingGroup(aliasName string, members []AliasMemberC
 		case key != modelKey:
 			return arbitererrors.NewConfigError(fmt.Sprintf("alias %q: group mixes %s models %s and %s/%s; their results are not comparable, so a group may only hold one %s model (on several providers)", aliasName, kind, first, m.Provider, m.Model, kind), nil)
 		}
+	}
+	if decision != "" && kind != "" {
+		return arbitererrors.NewConfigError(fmt.Sprintf("alias %q: group mixes the decision model %s with the %s model %s; use separate aliases", aliasName, decision, kind, first), nil)
+	}
+	if decision != "" && chatOnly != "" {
+		return arbitererrors.NewConfigError(fmt.Sprintf("alias %q: group mixes the decision model %s with the chat model %s; use separate aliases", aliasName, decision, chatOnly), nil)
 	}
 	if kind != "" && chat {
 		return arbitererrors.NewConfigError(fmt.Sprintf("alias %q: group mixes the %s model %s with chat members; use separate aliases", aliasName, kind, first), nil)

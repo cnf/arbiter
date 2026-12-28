@@ -319,21 +319,6 @@ func (p ProviderConfig) ServesEmbedding(model string) bool {
 	return EndpointEmbeddings.Serves(p, model)
 }
 
-// EmbeddingOnly reports whether model is one of the provider's one-shot
-// models (embeddings, rerank) and not also one of its chat models: a chat
-// request must never be sent to it.
-func (p ProviderConfig) EmbeddingOnly(model string) bool {
-	if model == "" || ModelDeclaredIn(p.Models, model) {
-		return false
-	}
-	for _, e := range oneShotEndpoints {
-		if e.Serves(p, model) {
-			return true
-		}
-	}
-	return false
-}
-
 // ModelsFor is the provider's model list for a request of the given kind: its
 // list for a one-shot endpoint's kind, its chat models otherwise. Used where
 // a route names a provider but no model and the first listed model is taken.
@@ -346,7 +331,9 @@ func (p ProviderConfig) ModelsFor(requestKind string) []string {
 
 // WrongModeTarget says why a route target cannot serve a request of the given
 // kind, or "" when it can: a one-shot request needs a model listed for its
-// endpoint, and a chat request must not reach a model that only serves one.
+// endpoint, and a chat request must not reach a model that only serves one, or
+// only answers decision calls (#162). For a chat request the text also says
+// what the model is for.
 func WrongModeTarget(cfg ProviderConfig, model, requestKind string) string {
 	if e := EndpointForKind(requestKind); e != nil {
 		if !e.Serves(cfg, model) {
@@ -354,12 +341,16 @@ func WrongModeTarget(cfg ProviderConfig, model, requestKind string) string {
 		}
 		return ""
 	}
-	if cfg.EmbeddingOnly(model) {
-		for _, e := range oneShotEndpoints {
-			if e.Serves(cfg, model) {
-				return fmt.Sprintf("%s/%s is %s", cfg.Name, model, e.Noun)
-			}
+	if model == "" || ModelDeclaredIn(cfg.Models, model) {
+		return ""
+	}
+	for _, e := range oneShotEndpoints {
+		if e.Serves(cfg, model) {
+			return fmt.Sprintf("%s/%s is %s; use it with %s", cfg.Name, model, e.Noun, e.Route)
 		}
+	}
+	if ModelDeclaredIn(cfg.Decisions, model) {
+		return fmt.Sprintf("%s/%s is a decision model; only a decisions classifier can use it", cfg.Name, model)
 	}
 	return ""
 }

@@ -295,6 +295,50 @@ aliases:
 	}
 }
 
+// Decision models may not share a group with any other kind, nested or not
+// (#162). One also listed for chat fits either kind of group.
+func TestDecisionGroupAliasRules(t *testing.T) {
+	providers := strings.Replace(embeddingsConfig,
+		`models: ["gpt-4o"]`,
+		`models: ["gpt-4o", "gpt-6-luna"]
+    decisions: ["jev-1", "jev-2", "gpt-6-luna"]`, 1) + `
+aliases:
+  deciders: { type: "group", members: [{ provider: "gpt4", model: "jev-1" }, { provider: "gpt4", model: "jev-2" }] }
+`
+	const (
+		dec, chat = `{ provider: "gpt4", model: "jev-1" }`, `{ provider: "gpt4", model: "gpt-4o" }`
+		both      = `{ provider: "gpt4", model: "gpt-6-luna" }`
+		embed     = `{ provider: "gpt4", model: "text-embedding-3-small" }`
+		nested    = `{ provider: "deciders" }`
+	)
+	for _, tc := range []struct{ name, members, wantErr string }{
+		{"only decisions, nested", nested + "," + dec, ""},
+		{"both kinds beside decisions", both + "," + nested, ""},
+		{"both kinds beside chat", both + "," + chat, ""},
+		{"decision and chat", dec + "," + chat, "mixes the decision model"},
+		{"nested decision and chat", chat + "," + nested, "mixes the decision model"},
+		{"both kinds do not bridge", both + "," + chat + "," + dec, "mixes the decision model"},
+		{"decision and a provider's default chat model", `{ provider: "claude" },` + dec, "mixes the decision model"},
+		{"decision and embedding", dec + "," + embed, "mixes the decision model"},
+		{"both kinds beside embedding", both + "," + embed, "with chat members"},
+		{"embedding and a provider's default chat model", `{ provider: "claude" },` + embed, "with chat members"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := loadConfig(t, providers+`  g: { type: "group", members: [`+tc.members+`] }
+`)
+			if tc.wantErr == "" {
+				if err != nil {
+					t.Fatalf("Load: %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("Load: err = %v, want %q", err, tc.wantErr)
+			}
+		})
+	}
+}
+
 // A pinned alias may target an embedding model.
 func TestPinnedAliasOnEmbeddingModelLoads(t *testing.T) {
 	loadConfigOK(t, embeddingsConfig+`

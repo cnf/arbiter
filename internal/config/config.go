@@ -1115,6 +1115,12 @@ func (p ProviderConfig) declaresAny(model string) bool {
 	return modelDeclaredIn(p.Models, model) || modelDeclaredIn(p.Embeddings, model) || modelDeclaredIn(p.Rerank, model) || modelDeclaredIn(p.Decisions, model)
 }
 
+// mayServe reports whether the provider declares model, or declares no models
+// at all, which means any.
+func (p ProviderConfig) mayServe(model string) bool {
+	return len(p.Models)+len(p.Embeddings)+len(p.Rerank)+len(p.Decisions) == 0 || p.declaresAny(model)
+}
+
 // declaresDecision reports whether the provider lists model under decisions.
 func (p ProviderConfig) declaresDecision(model string) bool {
 	return model != "" && modelDeclaredIn(p.Decisions, model)

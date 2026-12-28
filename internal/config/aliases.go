@@ -224,7 +224,80 @@ func (c *Config) validateAliases() error {
 		}
 	}
 
-	return c.detectAliasCycles()
+	if err := c.detectAliasCycles(); err != nil {
+		return err
+	}
+	return c.validateNestedGroups()
+}
+
+// validateNestedGroups refuses what the resolver could not follow (#163):
+// groups nested deeper than types.MaxNestedGroups, and a member giving a nested
+// group a model none of its providers can serve. It needs an alias graph without
+// cycles, whose members have passed validateAliasMember.
+func (c *Config) validateNestedGroups() error {
+	names := sortedMapKeys(c.Aliases)
+	for _, name := range names {
+		// Exactly one too many: a group further out is too deep because of it.
+		if path := c.deepestNesting(name); len(path) == types.MaxNestedGroups+1 {
+			return arbitererrors.NewConfigError(fmt.Sprintf("alias %q: groups are nested %d deep (%s); at most %d are followed", name, len(path), strings.Join(path, " > "), types.MaxNestedGroups), nil)
+		}
+	}
+	for _, name := range names {
+		for _, m := range c.Aliases[name].Members {
+			if m.Model == "" || c.Aliases[m.Provider].Type != "group" {
+				continue
+			}
+			providers := c.groupProviders(m.Provider)
+			if len(providers) == 0 {
+				continue // a member further in is wrong, and is reported itself
+			}
+			if !slices.ContainsFunc(providers, func(p string) bool { return c.Providers[p].mayServe(m.Model) }) {
+				return arbitererrors.NewConfigError(fmt.Sprintf("alias %q: member model %q is not declared by any provider in group %q (%s)", name, m.Model, m.Provider, strings.Join(providers, ", ")), nil)
+			}
+		}
+	}
+	return nil
+}
+
+// deepestNesting returns the longest chain of groups naming groups that starts
+// at name, name included; nil when name is not a group.
+func (c *Config) deepestNesting(name string) []string {
+	a := c.Aliases[name]
+	if a.Type != "group" {
+		return nil
+	}
+	var inner []string
+	for _, m := range a.Members {
+		if path := c.deepestNesting(m.Provider); len(path) > len(inner) {
+			inner = path
+		}
+	}
+	return append([]string{name}, inner...)
+}
+
+// groupProviders lists the providers group can land on, each once, leaving out
+// those that cannot serve a model set on the way, as the resolver does
+// (router.memberChain). Unlike leafMembers it keeps a provider listing no models.
+func (c *Config) groupProviders(group string) []string {
+	var out []string
+	for _, m := range c.Aliases[group].Members {
+		providers := []string{m.Provider}
+		switch inner := c.Aliases[m.Provider]; inner.Type {
+		case "pinned":
+			providers = []string{inner.Provider}
+		case "group":
+			providers = c.groupProviders(m.Provider)
+			if m.Model != "" {
+				providers = slices.DeleteFunc(providers, func(p string) bool { return !c.Providers[p].mayServe(m.Model) })
+			}
+		}
+		for _, p := range providers {
+			if !slices.Contains(out, p) {
+				out = append(out, p)
+			}
+		}
+	}
+	return out
 }
 
 // selectStrategies are the values a group alias's `select:` accepts. The
@@ -459,7 +532,7 @@ func (c *Config) validateAliasMember(aliasName string, m AliasMemberConfig) erro
 	if !ok {
 		return arbitererrors.NewConfigError(fmt.Sprintf("alias %q: member provider %q is not configured", aliasName, m.Provider), nil)
 	}
-	if m.Model != "" && len(pc.Models)+len(pc.Embeddings)+len(pc.Rerank)+len(pc.Decisions) > 0 && !pc.declaresAny(m.Model) {
+	if m.Model != "" && !pc.mayServe(m.Model) {
 		return arbitererrors.NewConfigError(fmt.Sprintf("alias %q: member model %q is not declared for provider %q", aliasName, m.Model, m.Provider), nil)
 	}
 	return nil
@@ -486,7 +559,7 @@ func (c *Config) validateMemberQuota(aliasName string, m AliasMemberConfig) erro
 
 // detectAliasCycles runs a DFS over the alias graph (edges: pinned/group
 // member -> alias it names) and errors on any cycle, rather than letting one
-// slip through to the runtime's maxAliasDepth backstop.
+// slip through to the resolver's types.MaxNestedGroups backstop.
 func (c *Config) detectAliasCycles() error {
 	const (
 		unvisited = 0

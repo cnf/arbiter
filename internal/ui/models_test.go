@@ -3,6 +3,7 @@ package ui
 import (
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -150,6 +151,49 @@ func TestModelsPageSubscriptionPrices(t *testing.T) {
 		}
 		if !strings.Contains(metered, price) {
 			t.Errorf("metered row lacks %q:\n%s", price, metered)
+		}
+	}
+}
+
+// Columns line up from card to card only while every row of every table fills
+// the same set of columns, the fastest groups card included.
+func TestModelsPageTablesShareColumns(t *testing.T) {
+	now := time.Now().UTC()
+	h, _ := newSeededHandler(t, store.Event{TraceID: "a", Ts: now, Format: "anthropic", Provider: "claude", Model: "claude-sonnet-5",
+		RoutingRationale: "r", StatusCode: 200, LatencyMs: 2000})
+	h.SetConfig(modelsTestConfig())
+	h.SetFastest(func(*config.Config) []router.FastestGroup {
+		some := router.LatencySample{MedianMs: 700, Samples: 9}
+		return []router.FastestGroup{
+			{Name: "streams", Members: []router.FastestMember{{Provider: "claude", Model: "claude-sonnet-5", TTFT: some}}},
+			{Name: "whole", Members: []router.FastestMember{{Provider: "claude", Model: "claude-sonnet-5", WholeReply: some}}},
+		}
+	})
+	body := serve(t, h, "GET", "/admin/ui/models", false).Body.String()
+
+	tables := regexp.MustCompile(`(?s)<table class="models-table models-list">.*?</table>`).FindAllString(body, -1)
+	if len(tables) != 3 || strings.Count(body, "<table") != 3 {
+		t.Fatalf("%d of %d tables share the columns, want all 3", len(tables), strings.Count(body, "<table"))
+	}
+	cell := regexp.MustCompile(`<t[hd][ >][^>]*`)
+	span := regexp.MustCompile(`colspan="(\d+)"`)
+	for _, table := range tables {
+		cols := strings.Count(table, "<col>")
+		if cols != 14 {
+			t.Errorf("table has %d columns, want 14", cols)
+		}
+		for _, tr := range regexp.MustCompile(`(?s)<tr.*?</tr>`).FindAllString(table, -1) {
+			filled := 0
+			for _, c := range cell.FindAllString(tr, -1) {
+				n := 1
+				if m := span.FindStringSubmatch(c); m != nil {
+					n, _ = strconv.Atoi(m[1])
+				}
+				filled += n
+			}
+			if filled != cols {
+				t.Errorf("row fills %d of %d columns:\n%s", filled, cols, tr)
+			}
 		}
 	}
 }

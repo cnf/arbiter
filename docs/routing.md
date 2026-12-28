@@ -259,7 +259,8 @@ before the outer group's other members. A model reached twice is tried once.
 - A `model` next to the inner group's name replaces the models inside it.
   Providers that do not list that model are left out.
 - A member that cannot be resolved is skipped; the request fails only when no
-  member is left.
+  member is left. It then gets a 500 naming the alias, and is not passed on to
+  the rules.
 
 ### Internal aliases (`internal: true`)
 

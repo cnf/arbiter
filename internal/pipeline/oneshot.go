@@ -144,7 +144,11 @@ func (p *Pipeline) resolveOneShotRoute(ctx context.Context, e *types.Endpoint, m
 		p.logger.LogRouting(ctx, route, sig, 0)
 		return route, nil
 	}
-	if route, ok := p.aliasRoute(model, false); ok {
+	route, ok, err := p.aliasRoute(model, false)
+	if err != nil {
+		return types.Route{}, err
+	}
+	if ok {
 		if why := types.WrongModeTarget(route.Config, route.Model, sig.RequestKind); why != "" {
 			return types.Route{}, arbitererrors.NewUnknownModelError(fmt.Sprintf("model %q: alias resolves to %s, which cannot serve %s", model, why, e.Route))
 		}
@@ -169,7 +173,7 @@ func (p *Pipeline) resolveOneShotRoute(ctx context.Context, e *types.Endpoint, m
 	// request_kind (no classifier runs), and skip any target not listed for
 	// this endpoint.
 	routeStart := time.Now()
-	route, err := p.router.Route(ctx, &types.NormalizedRequest{Model: model}, sig)
+	route, err = p.router.Route(ctx, &types.NormalizedRequest{Model: model}, sig)
 	if err != nil {
 		var stopErr *arbitererrors.StopError
 		if errors.As(err, &stopErr) {

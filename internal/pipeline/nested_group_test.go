@@ -15,9 +15,9 @@ func TestAliasRouteNestedGroupFallbacks(t *testing.T) {
 		"outer": {Name: "outer", Type: "group", Select: "ordered", Members: []router.AliasMember{{Provider: "primary", Model: "m-primary"}, {Provider: "inner"}}},
 	}, providers, nil, nil)}
 
-	route, ok := p.aliasRoute("outer", false)
-	if !ok || route.Provider != "primary" || route.Source != "alias" {
-		t.Fatalf("route = %+v (ok=%v), want primary by alias", route, ok)
+	route, ok, err := p.aliasRoute("outer", false)
+	if err != nil || !ok || route.Provider != "primary" || route.Source != "alias" {
+		t.Fatalf("route = %+v (ok=%v, err=%v), want primary by alias", route, ok, err)
 	}
 	if len(route.Fallbacks) != 1 || route.Fallbacks[0].Provider != "fallback1" || route.Fallbacks[0].Model != "m-fallback1" {
 		t.Errorf("fallbacks = %+v, want the nested fallback1/m-fallback1", route.Fallbacks)

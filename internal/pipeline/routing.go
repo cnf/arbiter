@@ -64,7 +64,11 @@ func (p *Pipeline) resolveRoute(ctx context.Context, req *types.NormalizedReques
 	// A client-named pinned/group alias selects a target directly, the same
 	// way a rule target would. Force aliases resolve to nothing by design —
 	// they only shape axes — so they fall through to classify+rules below.
-	if route, ok := p.aliasRoute(req.Model, req.Stream); ok {
+	route, ok, err := p.aliasRoute(req.Model, req.Stream)
+	if err != nil {
+		return types.Route{}, types.Signals{}, err
+	}
+	if ok {
 		// An alias landing on a model that only embeds, reranks (#127) or
 		// answers decision calls (#162) cannot serve chat.
 		if why := types.WrongModeTarget(route.Config, route.Model, ""); why != "" {
@@ -111,7 +115,7 @@ func (p *Pipeline) resolveRoute(ctx context.Context, req *types.NormalizedReques
 	sig.ClientEffort = clientEffort
 
 	routeStart := time.Now()
-	route, err := p.router.Route(ctx, req, sig)
+	route, err = p.router.Route(ctx, req, sig)
 	if err != nil {
 		// A StopError is a deliberate refusal from a matched rule, not a
 		// routing failure — wrapping it in RoutingError would erase its
@@ -258,24 +262,29 @@ func (p *Pipeline) literalModelRoute(model string) (types.Route, bool) {
 // proceeds to classification and rule matching. So do internal aliases, which
 // the caller then refuses as unknown. stream says how the request was sent,
 // which decides what a `fastest` group ranks on (#146).
-func (p *Pipeline) aliasRoute(name string, stream bool) (types.Route, bool) {
+//
+// An alias that cannot be resolved is an error the caller must return: going
+// on to the rules would let another model answer without any sign of it (#163).
+// It is a RoutingError (500), since the config is at fault and not the client.
+func (p *Pipeline) aliasRoute(name string, stream bool) (types.Route, bool, error) {
 	if p.aliasResolver == nil || !p.aliasResolver.HasPublic(name) {
-		return types.Route{}, false
+		return types.Route{}, false, nil
 	}
 	if _, isForce := p.aliasResolver.Force(name); isForce {
-		return types.Route{}, false
+		return types.Route{}, false, nil
 	}
 	chain, ok, err := p.aliasResolver.Resolve(name, stream)
-	if err != nil || !ok {
-		// A malformed alias is a config error surfaced at load time; treat a
-		// runtime resolution failure as "not an alias" rather than failing the
-		// request here.
-		return types.Route{}, false
+	if err != nil {
+		// The reason goes in the message: a RoutingError does not print its cause.
+		return types.Route{}, false, arbitererrors.NewRoutingError(fmt.Sprintf("model %q: the alias cannot be resolved: %v", name, err), err)
+	}
+	if !ok {
+		return types.Route{}, false, nil
 	}
 	provider, model := chain[0].Provider, chain[0].Model
 	cfg, ok := p.providers[provider]
 	if !ok {
-		return types.Route{}, false
+		return types.Route{}, false, arbitererrors.NewRoutingError(fmt.Sprintf("model %q: the alias resolves to provider %q, which is not configured", name, provider), nil)
 	}
 	if model == "" && len(cfg.Models) > 0 {
 		model = cfg.Models[0]
@@ -287,7 +296,7 @@ func (p *Pipeline) aliasRoute(name string, stream bool) (types.Route, bool) {
 		Rationale: fmt.Sprintf("client requested alias %q -> %s/%s", name, provider, model) + chain[0].QuotaNote,
 		Source:    "alias",
 		Fallbacks: chain[1:],
-	}, true
+	}, true, nil
 }
 
 // applyForceAlias overrides the axes named by a force-alias, when req.Model

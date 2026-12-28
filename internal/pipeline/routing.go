@@ -284,7 +284,7 @@ func (p *Pipeline) aliasRoute(name string, stream bool) (types.Route, bool) {
 		Provider:  provider,
 		Model:     model,
 		Config:    cfg,
-		Rationale: fmt.Sprintf("client requested alias %q -> %s/%s", name, provider, model),
+		Rationale: fmt.Sprintf("client requested alias %q -> %s/%s", name, provider, model) + chain[0].QuotaNote,
 		Source:    "alias",
 		Fallbacks: chain[1:],
 	}, true

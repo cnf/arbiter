@@ -254,6 +254,9 @@ type FastestMember struct {
 	Model      string
 	TTFT       LatencySample // streamed requests, to the first token
 	WholeReply LatencySample // everything else, to the whole reply
+	// OverQuota is set while the member is left out for its quota (#157): which
+	// provider/model, and the window that did it.
+	OverQuota string
 }
 
 // FastestGroups lists every `select: fastest` group by name, with each
@@ -268,14 +271,15 @@ func (r *AliasResolver) FastestGroups() []FastestGroup {
 		g := FastestGroup{Name: name}
 		// With no member resolvable these are empty: the members are shown as
 		// written and the picks stay 0.
-		streamed, _ := r.resolveMembers(name, a, 0, forCall(r.catalog, streamedCall), r.quota)
-		whole, _ := r.resolveMembers(name, a, 0, forCall(r.catalog, wholeCall), r.quota)
+		check := &quotaCheck{quota: r.quota}
+		streamed, _ := r.resolveMembers(name, a, 0, forCall(r.catalog, streamedCall), check)
+		whole, _ := r.resolveMembers(name, a, 0, forCall(r.catalog, wholeCall), &quotaCheck{quota: r.quota})
 		targets := make(map[int]AliasMember, len(streamed))
 		for _, m := range streamed {
 			targets[m.index] = m.chain[0]
 		}
 		for i, m := range a.Members {
-			fm := FastestMember{Alias: m.Via, Provider: m.Provider, Model: m.Model}
+			fm := FastestMember{Alias: m.Via, Provider: m.Provider, Model: m.Model, OverQuota: check.left[i]}
 			if _, isAlias := r.aliases[m.Provider]; isAlias {
 				fm.Alias = m.Provider
 				if t, ok := targets[i]; ok {

@@ -221,6 +221,12 @@ type Route struct {
 	Config    ProviderConfig
 	Rationale string // one-line explanation, always populated
 
+	// QuotaNote says which group members were left out for their quota while
+	// resolving an alias (#157), worded to follow a Rationale: it starts with
+	// a space. Empty when none were. Set by the alias resolver, whose caller
+	// writes the picked route's Rationale.
+	QuotaNote string
+
 	// Source is what decided this route, as one stable word the UI can badge
 	// without parsing Rationale (#112): "explicit" (the client named a
 	// declared model), "alias" (a client-named pinned/group alias), "pin"

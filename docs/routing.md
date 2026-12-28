@@ -497,6 +497,11 @@ With several windows listed, one at its threshold is enough to skip the member.
   provider listed there can still be tried after every group member failed.
 - The dry run does not read quota, so it shows the pick without these limits.
 
+A request that skipped a member says so in its routing reason, with the window
+that did it: `(skipped, over quota limit: claude/claude-sonnet-4-5 5h 93% used)`.
+When the limits were ignored, it says that instead. The Models page marks a
+skipped member of a `fastest` group with "over quota limit".
+
 ### Capabilities
 
 A row also carries what the model **can do**, which `/v1/models` advertises and

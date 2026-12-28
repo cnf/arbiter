@@ -535,6 +535,26 @@ func TestModelsFastestFailingCell(t *testing.T) {
 	}
 }
 
+// A member left out for its quota says so on its own row, with the window in
+// the tooltip (#157); the others do not.
+func TestModelsFastestOverQuota(t *testing.T) {
+	h := newTestHandler()
+	h.SetConfig(modelsTestConfig())
+	h.SetFastest(func(*config.Config) []router.FastestGroup {
+		return []router.FastestGroup{{Name: "chat", Members: []router.FastestMember{
+			{Provider: "claude", Model: "claude-sonnet-5", OverQuota: "claude/claude-sonnet-5 5h 93% used"},
+			{Provider: "openrouter", Model: "vendor/model"},
+		}, TTFTPick: 1, WholeReplyPick: 1}}
+	})
+	body := serve(t, h, "GET", "/admin/ui/models", false).Body.String()
+	if !regexp.MustCompile(`claude/claude-sonnet-5 <span class="models-overquota" title="claude/claude-sonnet-5 5h 93% used:[^"]*">over quota limit</span></td>`).MatchString(body) {
+		t.Error("the member over its quota is not marked on its row")
+	}
+	if n := strings.Count(body, "models-overquota"); n != 1 {
+		t.Errorf("%d members marked, want 1", n)
+	}
+}
+
 // Every .models-table row is tinted under the pointer, as on the session
 // overview's list cards, and the error colour survives the hover.
 func TestModelsTableRowHover(t *testing.T) {

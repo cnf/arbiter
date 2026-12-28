@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -157,11 +158,12 @@ routers:
           target: "coding"
 `
 	for _, model := range []string{"coding", ""} {
-		if r := quotaTrace(t, "0.50", model, routing); r.Provider != "sub" || len(r.Fallbacks) != 1 {
-			t.Errorf("model %q at 50%% used: %s with %d fallbacks, want sub with 1", model, r.Provider, len(r.Fallbacks))
+		if r := quotaTrace(t, "0.50", model, routing); r.Provider != "sub" || len(r.Fallbacks) != 1 || strings.Contains(r.Rationale, "quota") {
+			t.Errorf("model %q at 50%% used: %s with %d fallbacks (%s), want sub with 1 and no quota note", model, r.Provider, len(r.Fallbacks), r.Rationale)
 		}
-		if r := quotaTrace(t, "0.95", model, routing); r.Provider != "metered" || len(r.Fallbacks) != 0 {
-			t.Errorf("model %q at 95%% used: %s with %d fallbacks, want metered with none", model, r.Provider, len(r.Fallbacks))
+		if r := quotaTrace(t, "0.95", model, routing); r.Provider != "metered" || len(r.Fallbacks) != 0 ||
+			!strings.HasSuffix(r.Rationale, "metered/metered-model (skipped, over quota limit: sub/sub-model 5h 95% used)") {
+			t.Errorf("model %q at 95%% used: %s with %d fallbacks (%s), want metered with none and sub named as skipped", model, r.Provider, len(r.Fallbacks), r.Rationale)
 		}
 	}
 }

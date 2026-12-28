@@ -1,9 +1,11 @@
 package router
 
 import (
+	"errors"
 	"fmt"
 	"math/rand"
 	"slices"
+	"strings"
 
 	"github.com/cnf/arbiter/pkg/types"
 )
@@ -112,6 +114,35 @@ type AliasResolver struct {
 	// no guard applies.
 	quota QuotaLookup
 }
+
+// quotaCheck is the quota side of resolving one alias: what the member guards
+// are checked against, and which members they left out.
+type quotaCheck struct {
+	quota QuotaLookup
+	// skipped names each member left out at any depth, with the window that
+	// did it. ignored says every member of the outermost group was over, so
+	// they were let back in.
+	skipped []string
+	ignored bool
+	// left is why members of the outermost group are left out, by index.
+	left map[int]string
+}
+
+// note is what a route's rationale says about the check; see Route.QuotaNote.
+func (q *quotaCheck) note() string {
+	switch {
+	case len(q.skipped) == 0:
+		return ""
+	case q.ignored:
+		return " (every member over its quota limit, limits ignored: " + strings.Join(q.skipped, ", ") + ")"
+	}
+	return " (skipped, over quota limit: " + strings.Join(q.skipped, ", ") + ")"
+}
+
+// overQuotaError is why a member over its quota guard is left out.
+type overQuotaError struct{ detail string }
+
+func (e *overQuotaError) Error() string { return "over quota limit: " + e.detail }
 
 // SetQuota gives the resolver the readings its members' quota guards are
 // checked against. Call it before the resolver is used.
@@ -234,16 +265,18 @@ func (r *AliasResolver) NoPin(name string) bool {
 // calls on time to first token, and the others, which have none, on the time
 // to their whole reply (#146). A classifier's own call is never streamed.
 func (r *AliasResolver) Resolve(name string, stream bool) (routes []types.Route, ok bool, err error) {
-	chain, ok, err := r.chain(name, 0, forCall(r.catalog, kindOf(stream)), r.quota)
+	check := &quotaCheck{quota: r.quota}
+	chain, ok, err := r.chain(name, 0, forCall(r.catalog, kindOf(stream)), check)
 	if err != nil || !ok {
 		return nil, ok, err
 	}
+	note := check.note()
 	for i, m := range chain {
-		route := types.Route{Provider: m.Provider, Model: m.Model, Config: r.providers[m.Provider]}
+		route := types.Route{Provider: m.Provider, Model: m.Model, Config: r.providers[m.Provider], QuotaNote: note}
 		if i > 0 {
 			// Tried only after the selected member failed, so it is a fallback.
 			// Without a rationale, a row served here recorded an empty reason.
-			route.Rationale = fmt.Sprintf("group alias %q member, after the selected member failed", name)
+			route.Rationale = fmt.Sprintf("group alias %q member, after the selected member failed", name) + note
 			route.Source = "fallback"
 		}
 		routes = append(routes, route)
@@ -260,8 +293,8 @@ func (r *AliasResolver) Resolve(name string, stream bool) (routes []types.Route,
 // member naming another group stands for that group's own chain, so its pick
 // comes first and the rest of it follows before the next member.
 //
-// quota is what member guards are checked against; nil ignores them.
-func (r *AliasResolver) chain(name string, depth int, lookup CostLatencyLookup, quota QuotaLookup) ([]AliasMember, bool, error) {
+// check holds the quota readings for member guards and collects what they skip.
+func (r *AliasResolver) chain(name string, depth int, lookup CostLatencyLookup, check *quotaCheck) ([]AliasMember, bool, error) {
 	a, ok := r.aliases[name]
 	if !ok {
 		return nil, false, nil
@@ -285,7 +318,7 @@ func (r *AliasResolver) chain(name string, depth int, lookup CostLatencyLookup, 
 		return []AliasMember{{Provider: a.Provider, Model: a.Model}}, true, nil
 
 	case a.Type == "group":
-		members, err := r.resolveMembers(name, a, depth, lookup, quota)
+		members, err := r.resolveMembers(name, a, depth, lookup, check)
 		if err != nil {
 			return nil, true, err
 		}
@@ -323,33 +356,33 @@ type resolvedMember struct {
 // outermost group empty, it is resolved again with every guard ignored: a full
 // window is no reason to refuse the request. A nested group does not do so, so
 // that the outer group moves on to its other members first (#157).
-func (r *AliasResolver) resolveMembers(name string, a Alias, depth int, lookup CostLatencyLookup, quota QuotaLookup) ([]resolvedMember, error) {
+func (r *AliasResolver) resolveMembers(name string, a Alias, depth int, lookup CostLatencyLookup, check *quotaCheck) ([]resolvedMember, error) {
 	if len(a.Members) == 0 {
 		return nil, fmt.Errorf("alias %q: group has no members", name)
 	}
 	var out []resolvedMember
 	var firstErr error
 	for i, m := range a.Members {
-		chain, err := r.memberChain(name, m, depth, lookup, quota)
+		chain, err := r.memberChain(name, m, depth, lookup, check)
 		if err != nil {
+			var over *overQuotaError
+			if depth == 0 && errors.As(err, &over) {
+				if check.left == nil {
+					check.left = map[int]string{}
+				}
+				check.left[i] = over.detail
+			}
 			if firstErr == nil {
 				firstErr = err
-			}
-			continue
-		}
-		// Load refuses a guard on a nested group, so chain[0] is the
-		// member's one provider.
-		if m.Guard != nil && overQuota(quota, chain[0].Provider, m.Guard.UsedBelow) {
-			if firstErr == nil {
-				firstErr = fmt.Errorf("alias %q: member provider %q is over its quota_used_below", name, chain[0].Provider)
 			}
 			continue
 		}
 		out = append(out, resolvedMember{index: i, written: m, chain: chain})
 	}
 	if len(out) == 0 {
-		if depth == 0 && quota != nil {
-			return r.resolveMembers(name, a, depth, lookup, nil)
+		if depth == 0 && len(check.skipped) > 0 && !check.ignored {
+			check.quota, check.left, check.ignored = nil, nil, true
+			return r.resolveMembers(name, a, depth, lookup, check)
 		}
 		return nil, firstErr
 	}
@@ -359,8 +392,19 @@ func (r *AliasResolver) resolveMembers(name string, a Alias, depth int, lookup C
 // memberChain is what one member of group stands for. A model on a member
 // naming another alias replaces the inner models, and providers that do not
 // list that model are left out: their refusal would end the whole request.
-func (r *AliasResolver) memberChain(group string, m AliasMember, depth int, lookup CostLatencyLookup, quota QuotaLookup) ([]AliasMember, error) {
-	inner, isAlias, err := r.chain(m.Provider, depth+1, lookup, quota)
+// A member over its quota guard is an overQuotaError.
+func (r *AliasResolver) memberChain(group string, m AliasMember, depth int, lookup CostLatencyLookup, check *quotaCheck) ([]AliasMember, error) {
+	// Load refuses a guard on a nested group, so m.Provider is a provider.
+	if m.Guard != nil {
+		if window, over := overQuota(check.quota, m.Provider, m.Guard.UsedBelow); over {
+			detail := fmt.Sprintf("%s/%s %s", m.Provider, m.Model, window)
+			if !slices.Contains(check.skipped, detail) {
+				check.skipped = append(check.skipped, detail)
+			}
+			return nil, &overQuotaError{detail}
+		}
+	}
+	inner, isAlias, err := r.chain(m.Provider, depth+1, lookup, check)
 	if err != nil {
 		return nil, err
 	}

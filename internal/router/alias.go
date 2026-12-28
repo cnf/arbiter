@@ -10,13 +10,6 @@ import (
 	"github.com/cnf/arbiter/pkg/types"
 )
 
-// maxAliasDepth bounds alias→alias resolution. Aliases may name other
-// aliases (REQUIREMENTS §1: "resolvable recursively/by reference from
-// anywhere a provider/model target is expected today"), but a cycle must
-// never hang a request — config-load validation rejects cycles outright, and
-// this is the runtime backstop if one somehow slips through.
-const maxAliasDepth = 4
-
 // Alias is a client-facing virtual model. Three shapes, distinguished by
 // which fields are set:
 //
@@ -285,9 +278,9 @@ func (r *AliasResolver) Resolve(name string, stream bool) (routes []types.Route,
 }
 
 // chain lists the concrete provider/models alias name stands for, the pick
-// first and each only once. Alias→alias references are followed up to
-// maxAliasDepth; exceeding it is an error, since it means a cycle that config
-// validation should have caught.
+// first and each only once. depth is how many groups name is nested in; more
+// than types.MaxNestedGroups in all is an error, so that a cycle never hangs a
+// request. Config load refuses both, so this is only a backstop.
 //
 // For a group that is the picked member, then the others in declared order. A
 // member naming another group stands for that group's own chain, so its pick
@@ -299,10 +292,6 @@ func (r *AliasResolver) chain(name string, depth int, lookup CostLatencyLookup, 
 	if !ok {
 		return nil, false, nil
 	}
-	if depth > maxAliasDepth {
-		return nil, true, fmt.Errorf("alias %q: resolution exceeded %d levels (cycle?)", name, maxAliasDepth)
-	}
-
 	switch {
 	case a.Force != nil:
 		// A force alias names no model — it only shapes the axes that rule
@@ -318,6 +307,9 @@ func (r *AliasResolver) chain(name string, depth int, lookup CostLatencyLookup, 
 		return []AliasMember{{Provider: a.Provider, Model: a.Model}}, true, nil
 
 	case a.Type == "group":
+		if depth >= types.MaxNestedGroups {
+			return nil, true, fmt.Errorf("alias %q: more than %d nested groups (cycle?)", name, types.MaxNestedGroups)
+		}
 		members, err := r.resolveMembers(name, a, depth, lookup, check)
 		if err != nil {
 			return nil, true, err

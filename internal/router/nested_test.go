@@ -72,6 +72,25 @@ func TestNestedGroupKeepsItsSelect(t *testing.T) {
 	}
 }
 
+// Config load allows types.MaxNestedGroups nested groups, so the resolver must
+// follow that many, whatever the innermost names (#163).
+func TestNestedGroupDepth(t *testing.T) {
+	aliases := map[string]Alias{"bare": {Type: "pinned", Provider: "a"}}
+	inner := "bare"
+	for i := types.MaxNestedGroups; i >= 0; i-- {
+		name := fmt.Sprintf("g%d", i)
+		aliases[name] = orderedGroup(AliasMember{Provider: inner})
+		inner = name
+	}
+	r := NewAliasResolver(aliases, nestedProviders(), nil, nil)
+	if _, _, err := r.Resolve("g1", true); err != nil {
+		t.Errorf("%d nested groups: %v", types.MaxNestedGroups, err)
+	}
+	if _, _, err := r.Resolve("g0", true); err == nil {
+		t.Errorf("%d nested groups resolved, want an error", types.MaxNestedGroups+1)
+	}
+}
+
 // With no member left, the group fails with the member's own error.
 func TestNestedGroupWithNothingLeftErrors(t *testing.T) {
 	r := NewAliasResolver(map[string]Alias{

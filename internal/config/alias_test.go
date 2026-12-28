@@ -1,9 +1,12 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/cnf/arbiter/pkg/types"
 )
 
 // baseConfig is a loadable config skeleton each alias test appends to.
@@ -284,6 +287,63 @@ aliases:
 `)
 	if err != nil {
 		t.Fatalf("Load: %v", err)
+	}
+}
+
+// nestedGroups is the aliases block for n groups, g1 naming g2 and so on. The
+// innermost names a pinned alias without a model, which is not a level.
+func nestedGroups(n int) string {
+	var b strings.Builder
+	b.WriteString("aliases:\n  bare: { type: pinned, provider: claude }\n")
+	for i := 1; i < n; i++ {
+		fmt.Fprintf(&b, "  g%d: { type: group, members: [{ provider: g%d }] }\n", i, i+1)
+	}
+	fmt.Fprintf(&b, "  g%d: { type: group, members: [{ provider: bare }] }\n", n)
+	return b.String()
+}
+
+// Groups nested deeper than the resolver follows are refused at load (#163).
+func TestAliasNestingDepth(t *testing.T) {
+	if err := loadConfig(t, baseConfig+nestedGroups(types.MaxNestedGroups)); err != nil {
+		t.Errorf("%d groups: %v, want it to load", types.MaxNestedGroups, err)
+	}
+	err := loadConfig(t, baseConfig+nestedGroups(types.MaxNestedGroups+2))
+	if err == nil || !strings.Contains(err.Error(), `alias "g2": groups are nested 6 deep (g2 > g3 > g4 > g5 > g6 > g7)`) {
+		t.Errorf("err = %v, want g2, the innermost group too deep, refused", err)
+	}
+}
+
+// A model on a member naming a group must be one some provider in that group
+// can serve (#163), judged the way the resolver does.
+func TestAliasModelOnNestedGroupMember(t *testing.T) {
+	const pools = `aliases:
+  opus: { type: pinned, provider: claude, model: claude-3-opus }
+  pool: { type: group, members: [{ provider: opus }] }
+  both: { type: group, members: [{ provider: claude }, { provider: gpt4 }] }
+  narrowed: { type: group, members: [{ provider: both, model: claude-3-haiku }] }
+  open: { type: group, members: [{ provider: claude }, { provider: anymodel }] }
+`
+	cfg := strings.Replace(baseConfig, "routers:", `  anymodel:
+    type: "openai"
+    endpoint: "https://example.com/v1"
+routers:`, 1) + pools
+	for _, tc := range []struct{ name, member, want string }{
+		{"listed", "{ provider: pool, model: claude-3-haiku }", ""},
+		{"listed by one provider", "{ provider: both, model: gpt-4o }", ""},
+		{"a provider listing no models takes any", "{ provider: open, model: gpt-4o }", ""},
+		{"not listed", "{ provider: pool, model: gpt-4o }", `alias "x": member model "gpt-4o" is not declared by any provider in group "pool" (claude)`},
+		{"its provider left out further in", "{ provider: narrowed, model: gpt-4o }", `alias "x": member model "gpt-4o" is not declared by any provider in group "narrowed" (claude)`},
+		{"beside a good member", "{ provider: gpt4 }, { provider: pool, model: gpt-4o }", `alias "x": member model "gpt-4o"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := loadConfig(t, cfg+"  x: { type: group, members: ["+tc.member+"] }\n")
+			if tc.want == "" && err != nil {
+				t.Errorf("Load: %v", err)
+			}
+			if tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+				t.Errorf("err = %v, want one containing %q", err, tc.want)
+			}
+		})
 	}
 }
 

@@ -257,7 +257,10 @@ before the outer group's other members. A model reached twice is tried once.
   member's price, 0 for a subscription, or its measured latency. An inner group
   that does not pick its cheapest member is not ranked by its cheapest price.
 - A `model` next to the inner group's name replaces the models inside it.
-  Providers that do not list that model are left out.
+  Providers that do not list that model are left out. When none of them lists
+  it, the config is refused.
+- Groups can be nested up to 5 deep, counting the outermost. A config with more
+  is refused.
 - A member that cannot be resolved is skipped; the request fails only when no
   member is left. It then gets a 500 naming the alias, and is not passed on to
   the rules.

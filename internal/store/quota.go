@@ -14,7 +14,7 @@ import (
 // so without that check a 60s poll would write ~1440 identical rows a day.
 //
 // The history is what lets the Overview draw how fast a window fills, and is
-// the data an implied tokens-per-utilization figure would be measured from.
+// what the implied tokens-per-window figure is measured from.
 
 // QuotaSample is one recorded quota-window reading.
 type QuotaSample struct {
@@ -85,6 +85,39 @@ WHERE NOT EXISTS (
 		}
 	}
 	return inserted, nil
+}
+
+// QuotaUsage is what one provider's requests used over a span of a quota
+// window.
+type QuotaUsage struct {
+	// Tokens is uncached input, cache writes and output.
+	Tokens int64
+	// CacheReadTokens is kept apart: it dwarfs the rest, and how a cache read
+	// counts against a quota is not published.
+	CacheReadTokens int64
+}
+
+// QuotaUsageBetween sums provider's tokens over requests recorded in
+// [from, to), of every kind: a classifier call uses up the quota too.
+//
+// from and to are samples' ObservedAt. A request's row is normally written
+// after the quota reading that came with its reply, so this span holds the request
+// behind the first sample and not the one behind the last.
+func (r *Reader) QuotaUsageBetween(ctx context.Context, provider string, from, to time.Time) (QuotaUsage, error) {
+	// ts is text and Record stamps it in UTC, so the bounds must be UTC too.
+	where, args := Window{Since: from.UTC(), Until: to.UTC()}.tsClause("ts")
+	q := `
+SELECT CAST(COALESCE(SUM(` + uncachedInputSQL + ` + cache_write_tokens + output_tokens), 0) AS INTEGER),
+       CAST(COALESCE(SUM(cache_read_tokens), 0) AS INTEGER)
+FROM requests
+WHERE provider = ? AND ` + where
+	var u QuotaUsage
+	err := r.db.QueryRowContext(ctx, q, append([]interface{}{provider}, args...)...).
+		Scan(&u.Tokens, &u.CacheReadTokens)
+	if err != nil {
+		return QuotaUsage{}, fmt.Errorf("quota usage of provider %q: %w", provider, err)
+	}
+	return u, nil
 }
 
 // QuotaSampleHistory returns the recorded samples observed at or after since,

@@ -1532,7 +1532,7 @@ tr.more-row > td { padding: 12px 1rem; text-align: center; }
 .quota-row { display: flex; gap: 18px; align-items: baseline; padding: 3px 0; flex-wrap: wrap; }
 .quota-row.stale { opacity: 0.7; }
 .quota-row .q-who { font-weight: 700; min-width: 8em; }
-.quota-row .q-cred, .quota-row .q-asof, .quota-row .q-reset, .quota-row .q-none { color: var(--text-faint); font-weight: 400; }
+.quota-row .q-cred, .quota-row .q-asof, .quota-row .q-reset, .quota-row .q-tokens, .quota-row .q-none { color: var(--text-faint); font-weight: 400; }
 .quota-row .q-pct { font-family: var(--mono); font-weight: 700; }
 .quota-row .q-win.ok .q-pct { color: var(--ok); }
 .quota-row .q-win.warn .q-pct { color: var(--warn); }

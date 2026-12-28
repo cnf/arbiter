@@ -3,6 +3,8 @@ package ui
 import (
 	"context"
 	"fmt"
+	"math"
+	"strconv"
 	"strings"
 	"time"
 
@@ -42,6 +44,81 @@ type quotaWindow struct {
 	// when fewer than two samples exist. SparkTitle is its tooltip.
 	Spark      string
 	SparkTitle string
+	// Tokens is the implied size of the window in tokens and what is left of
+	// it (#133), "" when there is too little to estimate from. TokensTitle
+	// says what it was measured on.
+	Tokens      string
+	TokensTitle string
+}
+
+// quotaMinRise is how far a window must have filled between its first and
+// last sample before its size is estimated. Upstreams report whole percents,
+// so over a smaller rise the result is mostly rounding.
+const quotaMinRise = 0.05
+
+// quotaUsageFunc returns what a provider's requests used in [from, to);
+// ok=false when it could not be read.
+type quotaUsageFunc func(provider string, from, to time.Time) (u store.QuotaUsage, ok bool)
+
+// quotaTokens estimates how many tokens a full window holds, from the tokens
+// used while its utilization rose from the first sample to the last, and what
+// is left at the current utilization. It assumes all of the provider's traffic
+// counts against this credential, and that nothing else does.
+func quotaTokens(samples []store.QuotaSample, used float64, usage quotaUsageFunc) (text, title string, ok bool) {
+	if len(samples) < 2 || usage == nil {
+		return "", "", false
+	}
+	first, last := samples[0], samples[len(samples)-1]
+	rise := last.Utilization - first.Utilization
+	if rise < quotaMinRise-1e-9 { // 0.22-0.17 is a hair under 0.05
+		return "", "", false
+	}
+	u, ok := usage(first.Provider, first.ObservedAt, last.ObservedAt)
+	if !ok || u.Tokens <= 0 {
+		return "", "", false
+	}
+	size := float64(u.Tokens) / rise
+	left := size * max(0, 1-used)
+	text = fmt.Sprintf("≈ %s tokens per window, ≈ %s left", fmtTokensApprox(size), fmtTokensApprox(left))
+	title = fmt.Sprintf("Estimate: %s tokens (input, cache writes, output) went through Arbiter while use rose %.0f%% → %.0f%%. "+
+		"Cache reads in that time, not counted: %s. "+
+		"Holds for a similar mix of models, and reads low when the subscription is also used outside Arbiter.",
+		fmtTokens(u.Tokens), first.Utilization*100, last.Utilization*100, fmtTokens(u.CacheReadTokens))
+	return text, title, true
+}
+
+// fmtTokensApprox is an estimated token count, to two significant digits: more
+// would claim a precision the estimate does not have.
+func fmtTokensApprox(v float64) string {
+	if v < 1 {
+		return "0"
+	}
+	unit, suffix := 1.0, ""
+	switch {
+	case v >= 995_000:
+		unit, suffix = 1_000_000, "M"
+	case v >= 995:
+		unit, suffix = 1_000, "k"
+	}
+	step := math.Pow(10, math.Floor(math.Log10(v))-1)
+	return strconv.FormatFloat(math.Round(v/step)*step/unit, 'f', -1, 64) + suffix
+}
+
+// soleCredential reports that credential is the only one seen behind provider,
+// now or in the recorded samples. A request row does not say which credential
+// served it, so with several the usage cannot be matched to a window.
+func soleCredential(snaps []quota.Snapshot, samples []store.QuotaSample, provider, credential string) bool {
+	for _, s := range snaps {
+		if s.Provider == provider && s.Credential != credential {
+			return false
+		}
+	}
+	for _, s := range samples {
+		if s.Provider == provider && s.Credential != credential {
+			return false
+		}
+	}
+	return true
 }
 
 // quotaSparkSVG builds a sparkline path for one window's samples, in a 64x16
@@ -88,14 +165,23 @@ func quotaSparkSVG(samples []store.QuotaSample, resetAt time.Time) (path, title 
 
 // quotaRows builds the Overview's quota card rows from the live snapshots and
 // the recorded sample history (#133). With no reader (store disabled) the card
-// renders without sparklines. A history read failure is logged and does not
-// take the card down: the live numbers are still worth showing.
+// renders without sparklines or token estimates. A failed read is logged and
+// does not take the card down: the live numbers are still worth showing.
 func (h *Handler) quotaRows(ctx context.Context, now time.Time) []quotaRow {
 	if h.quota == nil {
 		return nil
 	}
 	var samples []store.QuotaSample
+	var usage quotaUsageFunc
 	if h.reader != nil {
+		usage = func(provider string, from, to time.Time) (store.QuotaUsage, bool) {
+			u, err := h.reader.QuotaUsageBetween(ctx, provider, from, to)
+			if err != nil {
+				h.logger.LogError(ctx, "warn", err,
+					map[string]interface{}{"phase": "admin_ui_quota_usage"})
+			}
+			return u, err == nil
+		}
 		s, err := h.reader.QuotaSampleHistory(ctx, now.Add(-quotaSampleLookback))
 		if err != nil {
 			h.logger.LogError(ctx, "warn", err,
@@ -104,7 +190,7 @@ func (h *Handler) quotaRows(ctx context.Context, now time.Time) []quotaRow {
 			samples = s
 		}
 	}
-	return quotaRows(h.quota.Snapshots(), samples, now)
+	return quotaRows(h.quota.Snapshots(), samples, usage, now)
 }
 
 // quotaSampleLookback bounds the sample history read behind the Overview's
@@ -130,7 +216,7 @@ func quotaRowSamples(all []store.QuotaSample, provider, credential, window strin
 	return out
 }
 
-func quotaRows(snaps []quota.Snapshot, samples []store.QuotaSample, now time.Time) []quotaRow {
+func quotaRows(snaps []quota.Snapshot, samples []store.QuotaSample, usage quotaUsageFunc, now time.Time) []quotaRow {
 	rows := make([]quotaRow, 0, len(snaps))
 	for _, s := range snaps {
 		row := quotaRow{Provider: s.Provider, Upstream: upstreamName(s.Upstream), Credential: s.Credential, Err: s.Err, Metered: s.Metered}
@@ -157,6 +243,7 @@ func quotaRows(snaps []quota.Snapshot, samples []store.QuotaSample, now time.Tim
 			}
 			row.Stale = age > time.Hour
 		}
+		sole := soleCredential(snaps, samples, s.Provider, s.Credential)
 		for _, w := range s.Windows {
 			qw := quotaWindow{Name: w.Name, Limiting: w.Name == s.Limiting}
 			if w.Expired(now) {
@@ -178,8 +265,16 @@ func quotaRows(snaps []quota.Snapshot, samples []store.QuotaSample, now time.Tim
 				// that share its reset instant. A window already reset shows
 				// no percentage, so a curve of the old window would sit next to
 				// nothing.
-				if sp, title, ok := quotaSparkSVG(quotaRowSamples(samples, s.Provider, s.Credential, w.Name, w.ResetAt), w.ResetAt); ok {
+				current := quotaRowSamples(samples, s.Provider, s.Credential, w.Name, w.ResetAt)
+				if sp, title, ok := quotaSparkSVG(current, w.ResetAt); ok {
 					qw.Spark, qw.SparkTitle = sp, title
+				}
+				// Without a reset instant the samples may span several
+				// windows, so there is no one rise to measure.
+				if sole && !w.ResetAt.IsZero() {
+					if text, title, ok := quotaTokens(current, w.Utilization, usage); ok {
+						qw.Tokens, qw.TokensTitle = text, title
+					}
 				}
 			}
 			row.Windows = append(row.Windows, qw)

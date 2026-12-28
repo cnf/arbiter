@@ -59,6 +59,9 @@ type fastestMemberView struct {
 	Target  string // provider/model, with "via <alias>" when it names one
 	TTFT    *latencyCell
 	Latency *latencyCell
+	// OverQuota says why the member is left out for its quota now; "" when it
+	// is not.
+	OverQuota string
 }
 
 // latencyCell is one median as shown: the median, the sample count, and
@@ -121,7 +124,7 @@ func fastestViews(groups []router.FastestGroup, cfg *config.Config) []fastestGro
 
 		gv := fastestGroupView{Name: g.Name}
 		for i, m := range g.Members {
-			row := fastestMemberView{Target: m.Provider + "/" + m.Model}
+			row := fastestMemberView{Target: m.Provider + "/" + m.Model, OverQuota: m.OverQuota}
 			if m.Alias != "" {
 				row.Target += " via " + m.Alias
 			}

@@ -77,12 +77,14 @@ func latencySamples(rows []store.LatencyMedian) map[[2]string]router.LatencySamp
 
 // fastestGroups is the Models page's view of every `select: fastest` group
 // (#137), built from whatever config is live when the page renders, against
-// the same process-wide measurements routing uses.
-func fastestGroups(cfg *config.Config) []router.FastestGroup {
+// the same process-wide measurements and quota readings routing uses.
+func fastestGroups(cfg *config.Config, quota router.QuotaLookup) []router.FastestGroup {
 	// Resolution only checks that a provider exists, so names are enough.
 	providers := make(map[string]types.ProviderConfig, len(cfg.Providers))
 	for n := range cfg.Providers {
 		providers[n] = types.ProviderConfig{Name: n}
 	}
-	return buildAliasResolver(cfg.Aliases, providers, modelCostEntries(cfg.ModelCatalog)).FastestGroups()
+	resolver := buildAliasResolver(cfg.Aliases, providers, modelCostEntries(cfg.ModelCatalog))
+	resolver.SetQuota(quota)
+	return resolver.FastestGroups()
 }

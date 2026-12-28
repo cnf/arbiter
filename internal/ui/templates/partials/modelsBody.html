@@ -50,7 +50,7 @@ to card. The fastest groups card has fewer, and spans them. */}}
         {{range $g := .Fastest}}{{range $i, $m := $g.Members}}
         <tr>
           <td class="mono">{{if not $i}}{{$g.Name}}{{end}}</td>
-          <td class="mono" colspan="5">{{$m.Target}}</td>
+          <td class="mono" colspan="5">{{$m.Target}}{{with $m.OverQuota}} <span class="models-overquota" title="{{.}}: at or over quota_used_below, so this member is neither picked nor a fallback until the window resets">over quota limit</span>{{end}}</td>
           {{with $m.TTFT}}{{template "fastest-cell" .}}{{else}}<td class="num models-measuring" colspan="4" title="no streamed requests in this group">—</td>{{end}}
           {{with $m.Latency}}{{template "fastest-cell" .}}{{else}}<td class="num models-measuring" colspan="4" title="only streamed requests in this group">—</td>{{end}}
         </tr>

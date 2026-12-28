@@ -440,7 +440,11 @@ func buildAliasResolver(aliasesCfg map[string]config.AliasConfig, providers map[
 			NoPin:            a.NoPin,
 		}
 		for _, m := range a.Members {
-			alias.Members = append(alias.Members, router.AliasMember{Provider: m.Provider, Model: m.Model})
+			member := router.AliasMember{Provider: m.Provider, Model: m.Model}
+			if len(m.QuotaUsedBelow) > 0 {
+				member.Guard = &router.QuotaGuard{UsedBelow: m.QuotaUsedBelow}
+			}
+			alias.Members = append(alias.Members, member)
 		}
 		aliases[name] = alias
 	}

@@ -1,0 +1,56 @@
+# Group member quota limits: use a subscription first, but stop sending it new
+# conversations while its quota window is nearly used up.
+#
+# `quota_used_below` on a group member maps a window name to a used fraction,
+# above 0 and at most 1 (0.9 = 90% used). At or over it, the member is skipped
+# for the whole request: neither picked nor used as a fallback.
+#
+#   - Window names come from the provider's quota source: `5h` and `7d` for
+#     Claude, `5h`, `weekly` and `monthly` for OpenCode Go.
+#   - The provider needs a `quota:` block (see
+#     docs/examples/provider-billing-quota.yaml). Without a reading the member
+#     is never skipped.
+#   - When every member is over, the limits are ignored.
+#   - Conversations already pinned to the member stay on it.
+#   - Not allowed on a member naming another group: set it on that group's own
+#     members.
+#
+# See "Skipping a member while its quota is nearly used up" in docs/routing.md.
+#
+# Load this file directly to see it work:
+#   go run ./cmd/arbiter --config docs/examples/router-group-quota.yaml
+
+version: "1.0"
+
+providers:
+  claude:
+    type: "anthropic"
+    endpoint: "http://localhost:8317"   # CLIProxyAPI in front of a subscription
+    key: "${ANTHROPIC_API_KEY}"
+    models: ["claude-sonnet-4-5"]
+    billing: subscription
+    quota:
+      cliproxyapi:
+        url: "http://localhost:8317"
+        management_key: "${CPA_MANAGEMENT_KEY}"
+  openrouter:
+    type: "openai-chat"
+    endpoint: "https://openrouter.ai/api/v1"
+    key: "${OPENROUTER_API_KEY}"
+    models: ["deepseek/deepseek-chat"]
+
+aliases:
+  coding:
+    type: "group"
+    select: "ordered"
+    members:
+      - provider: "claude"
+        model: "claude-sonnet-4-5"
+        quota_used_below: { "5h": 0.9, "7d": 0.95 }   # either one skips it
+      - { provider: "openrouter", model: "deepseek/deepseek-chat" }
+
+routers:
+  - name: "primary"
+    type: "simple"
+    config:
+      default_provider: "openrouter"

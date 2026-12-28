@@ -61,6 +61,7 @@ func buildPipeline(cfg *config.Config, logger logging.Logger, writer store.Write
 
 	catalog := modelCostEntries(cfg.ModelCatalog)
 	resolver := buildAliasResolver(cfg.Aliases, providers, catalog)
+	resolver.SetQuota(quotaLookup)
 
 	// The catalog also answers the pipeline's cost computation: when an
 	// upstream reports no cost (plain Anthropic/OpenAI), the pipeline prices

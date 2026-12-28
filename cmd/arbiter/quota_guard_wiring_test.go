@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -41,6 +42,26 @@ func fakeCPAAt(t *testing.T, utilization string) *httptest.Server {
 // the tracker to see that reading, and returns the traced route's provider.
 func quotaGuardTrace(t *testing.T, utilization string) string {
 	t.Helper()
+	// An empty model reaches rule matching: a declared model would route
+	// literally and bypass the policy router — by design.
+	return quotaTrace(t, utilization, "", `
+routers:
+  - name: "primary"
+    type: "policy"
+    config:
+      rules:
+        - when: { quota_used_below: { "5h": 0.9 } }
+          provider: "sub"
+        - when: {}
+          provider: "metered"
+`).Provider
+}
+
+// quotaTrace is the route a request for model gets from the real pipeline, with
+// the providers sub (its 5h window at utilization) and metered, and routing as
+// the rest of the config.
+func quotaTrace(t *testing.T, utilization, model, routing string) types.Route {
+	t.Helper()
 	cpa := fakeCPAAt(t, utilization)
 	defer cpa.Close()
 
@@ -61,16 +82,7 @@ providers:
     type: "openai"
     endpoint: "http://localhost:2/v1"
     models: ["metered-model"]
-routers:
-  - name: "primary"
-    type: "policy"
-    config:
-      rules:
-        - when: { quota_used_below: { "5h": 0.9 } }
-          provider: "sub"
-        - when: {}
-          provider: "metered"
-`
+` + routing + "\n"
 	if err := os.WriteFile(cfgPath, []byte(yaml), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -100,13 +112,11 @@ routers:
 	if err != nil {
 		t.Fatalf("buildPipeline: %v", err)
 	}
-	// An empty model reaches rule matching: a declared model would route
-	// literally and bypass the policy router — by design.
-	tr := p.Trace(context.Background(), &types.NormalizedRequest{Model: ""})
+	tr := p.Trace(context.Background(), &types.NormalizedRequest{Model: model})
 	if tr.Err != nil {
 		t.Fatalf("Trace: %v", tr.Err)
 	}
-	return tr.Route.Provider
+	return tr.Route
 }
 
 // #90 phase 3 end to end, through the real wiring: the tracker polls a fake
@@ -124,5 +134,36 @@ func TestQuotaGuardWiringTakesTrafficOffAFullSubscription(t *testing.T) {
 	}
 	if got := quotaGuardTrace(t, "0.90"); got != "metered" {
 		t.Errorf("at exactly the 0.9 threshold: provider = %q, want metered (at the threshold is not below it)", got)
+	}
+}
+
+// #157 end to end: a group member's quota_used_below, whether the client names
+// the group or a rule targets it. Over the threshold the member is no fallback
+// either.
+func TestMemberQuotaGuardWiring(t *testing.T) {
+	const routing = `
+aliases:
+  coding:
+    type: "group"
+    select: "ordered"
+    members:
+      - { provider: "sub", model: "sub-model", quota_used_below: { "5h": 0.9 } }
+      - { provider: "metered", model: "metered-model" }
+routers:
+  - name: "primary"
+    type: "policy"
+    config:
+      rules:
+        - when: {}
+          target: "coding"
+`
+	for _, model := range []string{"coding", ""} {
+		if r := quotaTrace(t, "0.50", model, routing); r.Provider != "sub" || len(r.Fallbacks) != 1 || strings.Contains(r.Rationale, "quota") {
+			t.Errorf("model %q at 50%% used: %s with %d fallbacks (%s), want sub with 1 and no quota note", model, r.Provider, len(r.Fallbacks), r.Rationale)
+		}
+		if r := quotaTrace(t, "0.95", model, routing); r.Provider != "metered" || len(r.Fallbacks) != 0 ||
+			!strings.HasSuffix(r.Rationale, "metered/metered-model (skipped, over quota limit: sub/sub-model 5h 95% used)") {
+			t.Errorf("model %q at 95%% used: %s with %d fallbacks (%s), want metered with none and sub named as skipped", model, r.Provider, len(r.Fallbacks), r.Rationale)
+		}
 	}
 }

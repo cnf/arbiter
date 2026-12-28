@@ -434,7 +434,9 @@ records the list price as virtual cost.
 
 New conversations therefore keep going to the subscription until its provider
 answers 429 and cools down. The other members are then tried in the order they
-are listed, not by price, so list the metered ones cheapest first.
+are listed, not by price, so list the metered ones cheapest first. To move new
+conversations off it before that point, give the member a
+[quota limit](#skipping-a-member-while-its-quota-is-nearly-used-up).
 
 The catalog can be written inline, pulled from a generated file, or both.
 `model_catalog_file:` names a second catalog (same `model_catalog:` shape),
@@ -453,6 +455,52 @@ inline row replaces the file's row entirely — fields are never mixed between
 the two. That's deliberate because `0` is a meaningful cost (a free model), so
 a field-by-field override could not tell "unset" from "free". Duplicate rows
 *within* one source are a config error.
+
+### Skipping a member while its quota is nearly used up
+
+A member can set `quota_used_below`, so that new conversations stop going to a
+subscription before it runs out:
+
+```yaml
+aliases:
+  coding:
+    type: "group"
+    select: "ordered"
+    members:
+      - provider: "claude"
+        model: "claude-sonnet-4-5"
+        quota_used_below: { "5h": 0.9 }   # skipped from 90% used
+      - { provider: "openrouter", model: "deepseek/deepseek-chat" }
+```
+
+A complete, loadable config is in
+**[docs/examples/router-group-quota.yaml](examples/router-group-quota.yaml)**.
+
+The windows, the thresholds and the `quota:` block the provider needs are the
+same as for a rule (see [Routing on quota windows](#routing-on-quota-windows)).
+With several windows listed, one at its threshold is enough to skip the member.
+
+- A skipped member is left out for the whole request: `select:` does not
+  consider it, and it is not a fallback either. This holds for clients naming
+  the group, rules targeting it and classifiers using it.
+- **An unknown reading never skips a member**, as with a rule.
+- **When every member is over, the limits are ignored** and the group picks as
+  usual, so a full window never refuses a request by itself.
+- **Pinned conversations do not move.** One already on the subscription stays
+  there, and one that started on another member stays on that after the window
+  resets, for as long as its pin lasts.
+- On a member naming a `pinned` or `latest` alias, the limit applies to that
+  alias's provider. On a member naming a group it is rejected at config load:
+  set it on that group's own members. A nested group whose members are all over
+  is itself skipped.
+- `routing.fallback_providers` is a separate list and ignores these limits. A
+  provider listed there can still be tried after every group member failed.
+- The dry run does not read quota, so it shows the pick without these limits.
+
+A request that skipped a member says so in its routing reason, with the window
+that did it: `(skipped, over quota limit: claude/claude-sonnet-4-5 5h 93% used)`.
+When the limits were ignored, it says that instead. The Models page marks a
+skipped member of a `fastest` group with "over quota limit".
 
 ### Capabilities
 

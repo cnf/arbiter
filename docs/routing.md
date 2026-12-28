@@ -1282,6 +1282,11 @@ is a **config-load error**, because the alternative is sending a
 `state`/`questions` body to `/chat/completions` and failing at request
 time.
 
+The reverse is refused too. A group mixing decision models with chat, embedding
+or rerank models, directly or through a group inside it, is a config-load
+error, and a chat request naming an alias for a decision model gets a 400. A
+model listed under both `models:` and `decisions:` fits either kind of group.
+
 **`escape` is sent under its own name.** It is already one of the `labels`, so
 the operator's own wording is what the model sees — declare
 `none: "none of the other categories apply."` and that is the option sent.

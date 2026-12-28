@@ -115,8 +115,25 @@ func TestWrongModeTargetRerank(t *testing.T) {
 	if WrongModeTarget(cfg, "embed", RequestKindRerank) == "" || WrongModeTarget(cfg, "rr", RequestKindEmbedding) == "" {
 		t.Error("embedding and rerank models must not serve each other")
 	}
-	if why := WrongModeTarget(cfg, "rr", ""); !strings.Contains(why, "a rerank model") {
+	if why := WrongModeTarget(cfg, "rr", ""); !strings.Contains(why, "a rerank model; use it with /v1/rerank") {
 		t.Errorf("chat on a rerank model: %q", why)
+	}
+}
+
+// A decision-only model serves neither chat nor a one-shot endpoint (#162); one
+// also listed for chat serves chat.
+func TestWrongModeTargetDecisions(t *testing.T) {
+	cfg := ProviderConfig{Name: "p", Models: []string{"chat", "both"}, Decisions: []string{"dec", "both"}}
+	if why := WrongModeTarget(cfg, "dec", ""); !strings.Contains(why, "a decision model") {
+		t.Errorf("chat on a decision model: %q", why)
+	}
+	if WrongModeTarget(cfg, "dec", RequestKindEmbedding) == "" {
+		t.Error("a decision model must not serve embeddings")
+	}
+	for _, m := range []string{"both", "chat", "unlisted", ""} {
+		if why := WrongModeTarget(cfg, m, ""); why != "" {
+			t.Errorf("chat on %q refused: %s", m, why)
+		}
 	}
 }
 

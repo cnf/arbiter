@@ -218,6 +218,24 @@ func TestChatRefusesEmbeddingOnlyAlias(t *testing.T) {
 	}
 }
 
+// Nor one whose target only answers decision calls (#162).
+func TestChatRefusesDecisionOnlyAlias(t *testing.T) {
+	aliases := map[string]router.Alias{
+		"decider": {Name: "decider", Type: "pinned", Provider: "a-openai", Model: "jev"},
+	}
+	p, _, _ := newEmbedPipeline(t, nil, aliases, nil)
+	cfg := p.providers["a-openai"]
+	cfg.Decisions = []string{"jev"}
+	p.providers["a-openai"] = cfg
+	p.normalizer = fakeNormalizer{model: "decider"}
+	p.denormalizer = fakeDenormalizer{}
+	_, err := p.Execute(context.Background(), []byte("hello there, chat"), "openai", "t", "")
+	var ue *arbitererrors.UnknownModelError
+	if !errors.As(err, &ue) || !strings.Contains(err.Error(), "is a decision model") {
+		t.Fatalf("err = %v, want refusal", err)
+	}
+}
+
 // With no model, the router decides on request_kind "embedding": a rule
 // matching it routes; a rule that matches but names a chat model is skipped.
 func TestEmbeddingsRouterRule(t *testing.T) {

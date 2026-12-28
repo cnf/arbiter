@@ -76,7 +76,7 @@ func TestModelsPageListsDeclaredModels(t *testing.T) {
 	body := rec.Body.String()
 
 	sonnet := rowFor(t, body, "claude-sonnet-5")
-	for _, want := range []string{"200k", "64k", "$3 / $15", "$0.3 / —", "text, image", "2.0s", "¤0.25"} {
+	for _, want := range []string{"200k", "64k", "text, image", "2.0s", "¤0.25"} {
 		if !strings.Contains(sonnet, want) {
 			t.Errorf("sonnet row missing %q:\n%s", want, sonnet)
 		}
@@ -113,6 +113,44 @@ func TestModelsPageListsDeclaredModels(t *testing.T) {
 	}
 	if !strings.Contains(body, `href="/admin/ui/models" class="on"`) {
 		t.Error("Models nav entry not marked active")
+	}
+}
+
+// Under a subscription the list price is not paid, so both price columns say
+// "—" and why (#160). The same catalog row on a metered provider shows it.
+func TestModelsPageSubscriptionPrices(t *testing.T) {
+	const why = "covered by the plan"
+	prices := []string{"$3 / $15", "$0.3 / —"}
+	row := func(billing string) string {
+		cfg := modelsTestConfig()
+		p := cfg.Providers["claude"]
+		p.Billing = billing
+		cfg.Providers["claude"] = p
+		h := newTestHandler()
+		h.SetConfig(cfg)
+		return rowFor(t, serve(t, h, "GET", "/admin/ui/models", false).Body.String(), "claude-sonnet-5")
+	}
+
+	plan := row("subscription")
+	if n := strings.Count(plan, why); n != 2 {
+		t.Errorf("%d price cells explain the plan, want 2:\n%s", n, plan)
+	}
+	for _, want := range []string{"200k", "64k", "text, image"} {
+		if !strings.Contains(plan, want) {
+			t.Errorf("subscription row lost %q:\n%s", want, plan)
+		}
+	}
+	metered := row("")
+	if strings.Contains(metered, why) {
+		t.Errorf("metered row says it is covered by a plan:\n%s", metered)
+	}
+	for _, price := range prices {
+		if strings.Contains(plan, price) {
+			t.Errorf("subscription row shows the list price %q:\n%s", price, plan)
+		}
+		if !strings.Contains(metered, price) {
+			t.Errorf("metered row lacks %q:\n%s", price, metered)
+		}
 	}
 }
 

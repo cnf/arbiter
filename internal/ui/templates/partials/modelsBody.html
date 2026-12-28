@@ -3,7 +3,8 @@
 
 One card per provider, one row per declared model in config order. Catalog
 columns read "—" when the model has no model_catalog row (or the row leaves
-the field unset): unknown, never zero. */}}
+the field unset): unknown, never zero. A subscription provider's price columns
+read "—" too (#160): the list price is not what the plan costs. */}}
 {{define "models-body"}}
 <div id="models-body" class="models-body">
   <form class="toolbar" method="get" action="{{base}}/admin/ui/models">
@@ -90,11 +91,16 @@ the field unset): unknown, never zero. */}}
           {{with .Catalog}}
           <td class="num">{{tokenLimit .MaxInputTokens}}</td>
           <td class="num">{{tokenLimit .MaxOutputTokens}}</td>
-          <td class="num">{{perMTok .InputCostPerMTok}} / {{perMTok .OutputCostPerMTok}}</td>
           {{else}}
-          <td class="num">—</td><td class="num">—</td><td class="num">—</td>
+          <td class="num">—</td><td class="num">—</td>
           {{end}}
+          {{if eq $billing "subscription"}}
+          <td class="num" title="covered by the plan; the list price is only used for virtual cost">—</td>
+          <td class="num" title="covered by the plan; the list price is only used for virtual cost">—</td>
+          {{else}}
+          <td class="num">{{with .Catalog}}{{perMTok .InputCostPerMTok}} / {{perMTok .OutputCostPerMTok}}{{else}}—{{end}}</td>
           <td class="num">{{.CachePrices}}</td>
+          {{end}}
           <td>{{.Inputs}}</td>
           {{$row := .}}
           {{with .Usage}}

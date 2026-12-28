@@ -1,9 +1,13 @@
 package pipeline
 
 import (
+	"context"
+	"math"
 	"testing"
+	"time"
 
 	"github.com/cnf/arbiter/internal/router"
+	"github.com/cnf/arbiter/internal/store"
 	"github.com/cnf/arbiter/pkg/types"
 )
 
@@ -78,6 +82,36 @@ func TestComputeCostLeavesProviderReportedCostAlone(t *testing.T) {
 	got := p.computeCost("openrouter", "x", usage)
 	if got != 0.0042 {
 		t.Errorf("computeCost = %v, want 0.0042 (provider-reported cost must win)", got)
+	}
+}
+
+// A subscription request with no reported cost is recorded at the list price,
+// with its billing (#160): together they are the virtual cost. The Models page
+// no longer shows that price, but the catalog row is still what prices it.
+func TestSubscriptionRequestKeepsListPrice(t *testing.T) {
+	providers := testProviders()
+	plan := types.ProviderConfig{Name: "plan", Type: "openai", Models: []string{"m"}, Billing: store.BillingSubscription}
+	providers["plan"] = plan
+	catalog := router.NewStaticCatalog([]types.ModelCost{{Provider: "plan", Model: "m", InputCostPerMTok: 2, OutputCostPerMTok: 10}})
+	w := &capturingWriter{}
+	p := NewPipeline(
+		nil, fakeNormalizer{model: ""}, fakeDenormalizer{},
+		nil, &fakeRouter{route: types.Route{Provider: "plan", Model: "m", Config: plan}},
+		&fakeUpstream{resp: &types.NormalizedResponse{Usage: types.Usage{InputTokens: 1000, OutputTokens: 100}}},
+		providers, nil, nil, nil,
+		fakeLogger{}, time.Minute, nil, w, catalog, nil, nil)
+	if _, err := p.Execute(context.Background(), []byte("hello"), "openai", "t1", "chat-1"); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	ev, ok := w.last()
+	if !ok {
+		t.Fatal("no event recorded")
+	}
+	if ev.Billing != store.BillingSubscription {
+		t.Errorf("Billing = %q, want %q", ev.Billing, store.BillingSubscription)
+	}
+	if want := 0.003; math.Abs(ev.Usage.CostUSD-want) > 1e-9 {
+		t.Errorf("CostUSD = %v, want the list price %v", ev.Usage.CostUSD, want)
 	}
 }
 

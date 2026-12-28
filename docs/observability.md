@@ -684,8 +684,10 @@ in two tiers, tried in order:
    without it.
 
 **`/admin/ui/models`** lists every model declared in the config — idle ones
-included — with its catalog data (context, max out, prices, hand-entered
-`p50`) beside what the store recorded for it over `?since=`. A provider in a
+included — with its catalog data (context, max out, prices, inputs) beside what
+the store recorded for it over `?since=`. Under `billing: subscription` the
+price columns show `—`: the plan covers the model, and its list price is only
+used for virtual cost. A provider in a
 429 cooldown shows `cooling until HH:MM` on its card; the cooldown is read
 when the page loads, and the marker greys out once the deadline passes. The
 marker is per **provider**, because that is how cooldowns are keyed. A provider

@@ -247,8 +247,9 @@ first: `everyday` tries Claude, then `deepseek` on OpenRouter, then on OpenCode.
 When the outer group picks the inner one, the rest of the inner group is tried
 before the outer group's other members. A model reached twice is tried once.
 
-- `fastest` ranks an inner group by the member it picks. It has no price of its
-  own, so the `cheapest_*` strategies rank it last.
+- `cheapest_*` and `fastest` rank an inner group by the member it picks: that
+  member's price, 0 for a subscription, or its measured latency. An inner group
+  that does not pick its cheapest member is not ranked by its cheapest price.
 - A `model` next to the inner group's name replaces the models inside it.
   Providers that do not list that model are left out.
 - A member that cannot be resolved is skipped; the request fails only when no

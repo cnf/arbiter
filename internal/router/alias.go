@@ -358,15 +358,16 @@ func mayServe(pc types.ProviderConfig, model string) bool {
 }
 
 // pickFrom applies the group's strategy and returns the picked position in
-// members. `fastest` ranks each member by its pick: measurements are recorded
-// under concrete provider/model pairs, so an alias name would never count as
-// measured, would always rank first, and would keep its siblings from ever
-// being picked.
+// members. The strategies that rank on data see each member as its pick:
+// prices and measurements are kept under concrete provider/model pairs, so an
+// alias name would never have a price (always ranked last by `cheapest_*`) or
+// count as measured (always tried first by `fastest`).
 func (r *AliasResolver) pickFrom(members []resolvedMember, selectName string, lookup CostLatencyLookup) int {
 	candidates := make([]AliasMember, len(members))
 	for i, m := range members {
 		candidates[i] = m.written
-		if selectName == "fastest" {
+		switch selectName {
+		case "cheapest_input", "cheapest_output", "fastest":
 			candidates[i] = m.chain[0]
 		}
 	}

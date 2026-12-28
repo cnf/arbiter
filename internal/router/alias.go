@@ -81,6 +81,17 @@ type AliasMember struct {
 	// Via is the pinned alias this member was written as, "" when it named
 	// its provider directly. For display only.
 	Via string
+	// Guard leaves the member out while its provider's quota is nearly used
+	// up; nil for none. A pointer, because members are compared with ==.
+	Guard *QuotaGuard
+}
+
+// QuotaGuard is a group member's `quota_used_below` (#157): window name to the
+// used fraction at which the member is left out of the group, both as the pick
+// and as a fallback. As with the rule condition, only a reading at or over the
+// threshold counts; an unknown window never leaves a member out.
+type QuotaGuard struct {
+	UsedBelow map[string]float64
 }
 
 // AliasResolver resolves alias names against the configured alias set and
@@ -97,7 +108,14 @@ type AliasResolver struct {
 	// strategies. nil means none configured; those strategies then degrade
 	// to first-listed.
 	catalog CostLatencyLookup
+	// quota answers the members' quota guards; nil means nothing is known, so
+	// no guard applies.
+	quota QuotaLookup
 }
+
+// SetQuota gives the resolver the readings its members' quota guards are
+// checked against. Call it before the resolver is used.
+func (r *AliasResolver) SetQuota(quota QuotaLookup) { r.quota = quota }
 
 // NewAliasResolver builds a resolver. A nil pick defaults to the built-in
 // strategy dispatch (random, cheapest_input, cheapest_output, fastest).
@@ -130,7 +148,7 @@ func expandMembers(aliases map[string]Alias, providers map[string]types.Provider
 			if _, ok := providers[inner.Provider]; !ok || model == "" {
 				continue
 			}
-			members[i] = AliasMember{Provider: inner.Provider, Model: model, Via: m.Provider}
+			members[i] = AliasMember{Provider: inner.Provider, Model: model, Via: m.Provider, Guard: m.Guard}
 		}
 		a.Members = members
 		out[name] = a
@@ -216,7 +234,7 @@ func (r *AliasResolver) NoPin(name string) bool {
 // calls on time to first token, and the others, which have none, on the time
 // to their whole reply (#146). A classifier's own call is never streamed.
 func (r *AliasResolver) Resolve(name string, stream bool) (routes []types.Route, ok bool, err error) {
-	chain, ok, err := r.chain(name, 0, forCall(r.catalog, kindOf(stream)))
+	chain, ok, err := r.chain(name, 0, forCall(r.catalog, kindOf(stream)), r.quota)
 	if err != nil || !ok {
 		return nil, ok, err
 	}
@@ -241,7 +259,9 @@ func (r *AliasResolver) Resolve(name string, stream bool) (routes []types.Route,
 // For a group that is the picked member, then the others in declared order. A
 // member naming another group stands for that group's own chain, so its pick
 // comes first and the rest of it follows before the next member.
-func (r *AliasResolver) chain(name string, depth int, lookup CostLatencyLookup) ([]AliasMember, bool, error) {
+//
+// quota is what member guards are checked against; nil ignores them.
+func (r *AliasResolver) chain(name string, depth int, lookup CostLatencyLookup, quota QuotaLookup) ([]AliasMember, bool, error) {
 	a, ok := r.aliases[name]
 	if !ok {
 		return nil, false, nil
@@ -265,7 +285,7 @@ func (r *AliasResolver) chain(name string, depth int, lookup CostLatencyLookup) 
 		return []AliasMember{{Provider: a.Provider, Model: a.Model}}, true, nil
 
 	case a.Type == "group":
-		members, err := r.resolveMembers(name, a, depth, lookup)
+		members, err := r.resolveMembers(name, a, depth, lookup, quota)
 		if err != nil {
 			return nil, true, err
 		}
@@ -298,23 +318,39 @@ type resolvedMember struct {
 // resolveMembers resolves each member of group a once. A member that cannot be
 // resolved is left out, so it does not fail a request its siblings can serve;
 // the first such error is returned when no member is left.
-func (r *AliasResolver) resolveMembers(name string, a Alias, depth int, lookup CostLatencyLookup) ([]resolvedMember, error) {
+//
+// A member over its quota guard is left out the same way. When that leaves the
+// outermost group empty, it is resolved again with every guard ignored: a full
+// window is no reason to refuse the request. A nested group does not do so, so
+// that the outer group moves on to its other members first (#157).
+func (r *AliasResolver) resolveMembers(name string, a Alias, depth int, lookup CostLatencyLookup, quota QuotaLookup) ([]resolvedMember, error) {
 	if len(a.Members) == 0 {
 		return nil, fmt.Errorf("alias %q: group has no members", name)
 	}
 	var out []resolvedMember
 	var firstErr error
 	for i, m := range a.Members {
-		chain, err := r.memberChain(name, m, depth, lookup)
+		chain, err := r.memberChain(name, m, depth, lookup, quota)
 		if err != nil {
 			if firstErr == nil {
 				firstErr = err
 			}
 			continue
 		}
+		// Load refuses a guard on a nested group, so chain[0] is the
+		// member's one provider.
+		if m.Guard != nil && overQuota(quota, chain[0].Provider, m.Guard.UsedBelow) {
+			if firstErr == nil {
+				firstErr = fmt.Errorf("alias %q: member provider %q is over its quota_used_below", name, chain[0].Provider)
+			}
+			continue
+		}
 		out = append(out, resolvedMember{index: i, written: m, chain: chain})
 	}
 	if len(out) == 0 {
+		if depth == 0 && quota != nil {
+			return r.resolveMembers(name, a, depth, lookup, nil)
+		}
 		return nil, firstErr
 	}
 	return out, nil
@@ -323,8 +359,8 @@ func (r *AliasResolver) resolveMembers(name string, a Alias, depth int, lookup C
 // memberChain is what one member of group stands for. A model on a member
 // naming another alias replaces the inner models, and providers that do not
 // list that model are left out: their refusal would end the whole request.
-func (r *AliasResolver) memberChain(group string, m AliasMember, depth int, lookup CostLatencyLookup) ([]AliasMember, error) {
-	inner, isAlias, err := r.chain(m.Provider, depth+1, lookup)
+func (r *AliasResolver) memberChain(group string, m AliasMember, depth int, lookup CostLatencyLookup, quota QuotaLookup) ([]AliasMember, error) {
+	inner, isAlias, err := r.chain(m.Provider, depth+1, lookup, quota)
 	if err != nil {
 		return nil, err
 	}

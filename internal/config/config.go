@@ -743,6 +743,15 @@ type AliasMemberConfig struct {
 	Provider string `yaml:"provider"`
 	// The model on provider.
 	Model string `yaml:"model,omitempty"`
+	// Leave this candidate out, also as a fallback, unless its provider's
+	// quota windows are below these used fractions (0..1): { "5h": 0.9 }
+	// means it is used only while the 5-hour window is under 90% used. A
+	// window with no reading does not leave it out. If no candidate of the
+	// group is left, these limits are ignored. Conversations already pinned
+	// to the candidate stay on it. Not allowed on a candidate naming a group.
+	//
+	// #157.
+	QuotaUsedBelow map[string]float64 `yaml:"quota_used_below,omitempty"`
 }
 
 // RouterConfig is one router.

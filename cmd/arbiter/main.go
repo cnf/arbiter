@@ -28,6 +28,7 @@ import (
 	arbiterhttp "github.com/cnf/arbiter/internal/http"
 	"github.com/cnf/arbiter/internal/logging"
 	"github.com/cnf/arbiter/internal/pipeline"
+	"github.com/cnf/arbiter/internal/router"
 	"github.com/cnf/arbiter/internal/store"
 	"github.com/cnf/arbiter/internal/ui"
 )
@@ -138,7 +139,9 @@ func main() {
 	// from whatever config is live when it runs; see dryRun.
 	adminUI.SetTracer(dryRun)
 	// The Models page shows how each `select: fastest` group ranks (#137).
-	adminUI.SetFastest(fastestGroups)
+	adminUI.SetFastest(func(cfg *config.Config) []router.FastestGroup {
+		return fastestGroups(cfg, quotas)
+	})
 	adminUI.SetQuota(quotas)
 	// 429 cooldowns, shown on the Models page (#134). The store outlives
 	// reloads, so the page reflects the same backoff the pipeline honours.

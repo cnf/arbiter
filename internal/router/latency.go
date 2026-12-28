@@ -268,8 +268,8 @@ func (r *AliasResolver) FastestGroups() []FastestGroup {
 		g := FastestGroup{Name: name}
 		// With no member resolvable these are empty: the members are shown as
 		// written and the picks stay 0.
-		streamed, _ := r.resolveMembers(name, a, 0, forCall(r.catalog, streamedCall))
-		whole, _ := r.resolveMembers(name, a, 0, forCall(r.catalog, wholeCall))
+		streamed, _ := r.resolveMembers(name, a, 0, forCall(r.catalog, streamedCall), r.quota)
+		whole, _ := r.resolveMembers(name, a, 0, forCall(r.catalog, wholeCall), r.quota)
 		targets := make(map[int]AliasMember, len(streamed))
 		for _, m := range streamed {
 			targets[m.index] = m.chain[0]

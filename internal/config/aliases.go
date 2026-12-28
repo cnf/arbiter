@@ -211,6 +211,9 @@ func (c *Config) validateAliases() error {
 				if err := c.validateAliasMember(name, m); err != nil {
 					return err
 				}
+				if err := c.validateMemberQuota(name, m); err != nil {
+					return err
+				}
 			}
 			if err := c.validateEmbeddingGroup(name, a.Members); err != nil {
 				return err
@@ -458,6 +461,25 @@ func (c *Config) validateAliasMember(aliasName string, m AliasMemberConfig) erro
 	}
 	if m.Model != "" && len(pc.Models)+len(pc.Embeddings)+len(pc.Rerank)+len(pc.Decisions) > 0 && !pc.declaresAny(m.Model) {
 		return arbitererrors.NewConfigError(fmt.Sprintf("alias %q: member model %q is not declared for provider %q", aliasName, m.Model, m.Provider), nil)
+	}
+	return nil
+}
+
+// validateMemberQuota checks a group member's quota_used_below (#157), with the
+// same bounds as the rule condition. A member naming a group is refused: which
+// provider it lands on is only known per request.
+func (c *Config) validateMemberQuota(aliasName string, m AliasMemberConfig) error {
+	if len(m.QuotaUsedBelow) == 0 {
+		return nil
+	}
+	if c.Aliases[m.Provider].Type == "group" {
+		return arbitererrors.NewConfigError(fmt.Sprintf("alias %q: member %q is a group alias, which has no quota of its own; put quota_used_below on the members of %q instead", aliasName, m.Provider, m.Provider), nil)
+	}
+	for window, f := range m.QuotaUsedBelow {
+		// Written so that NaN fails too.
+		if !(f > 0 && f <= 1) {
+			return arbitererrors.NewConfigError(fmt.Sprintf("alias %q: member %q: `quota_used_below.%s` = %v is not a used fraction: give a number above 0 and at most 1 (0.9 = 90%% used)", aliasName, m.Provider, window, f), nil)
+		}
 	}
 	return nil
 }

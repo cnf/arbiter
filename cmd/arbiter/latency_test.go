@@ -23,7 +23,7 @@ func TestFastestGroupsFromConfig(t *testing.T) {
 			"rand":  {Type: "group", Members: []config.AliasMemberConfig{{Provider: "b", Model: "y"}}},
 		},
 	}
-	got := fastestGroups(cfg)
+	got := fastestGroups(cfg, nil)
 	if len(got) != 1 || got[0].Name != "quick" || len(got[0].Members) != 2 {
 		t.Fatalf("got %+v, want one group quick with 2 members", got)
 	}

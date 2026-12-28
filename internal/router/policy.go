@@ -439,11 +439,19 @@ func (pr *PolicyRouter) unmetModalities(when PolicyCondition, route types.Route)
 // and stops at 0.9, so the number an operator reads in the config is the
 // number the window stops at.
 func (pr *PolicyRouter) quotaMiss(when PolicyCondition, route types.Route) bool {
-	if len(when.QuotaUsedBelow) == 0 || pr.quota == nil {
+	return overQuota(pr.quota, route.Provider, when.QuotaUsedBelow)
+}
+
+// overQuota reports whether any of provider's windows has a reading at or over
+// its threshold in usedBelow. It is the one test behind both the rule guard
+// (quotaMiss) and the group member guard (QuotaGuard); a nil quota knows
+// nothing, so nothing is over.
+func overQuota(quota QuotaLookup, provider string, usedBelow map[string]float64) bool {
+	if quota == nil {
 		return false
 	}
-	for window, threshold := range when.QuotaUsedBelow {
-		used, ok := pr.quota.WindowUtilization(route.Provider, window)
+	for window, threshold := range usedBelow {
+		used, ok := quota.WindowUtilization(provider, window)
 		if ok && used >= threshold {
 			return true
 		}

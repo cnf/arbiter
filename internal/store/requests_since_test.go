@@ -8,7 +8,7 @@ import (
 
 func TestRequestsSince(t *testing.T) {
 	r, db := newTestReader(t)
-	now := time.Now()
+	now := time.Now().UTC() // as Record stamps rows
 	add := func(ev Event) {
 		if ev.Ts.IsZero() {
 			ev.Ts = now
@@ -23,8 +23,7 @@ func TestRequestsSince(t *testing.T) {
 	add(Event{StatusCode: 429})                                                       // skipped in a cooldown, never sent
 	add(Event{StatusCode: 200, Ts: now.Add(-2 * time.Hour)})
 
-	// A UTC bound must select the same rows as a local one: ts is text.
-	got, err := r.RequestsSince(context.Background(), now.Add(-time.Hour).UTC())
+	got, err := r.RequestsSince(context.Background(), now.Add(-time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -10,7 +10,7 @@ import (
 
 func TestSpendSince(t *testing.T) {
 	r, db := newTestReader(t)
-	now := time.Now()
+	now := time.Now().UTC() // as Record stamps rows
 	cost := func(v float64) types.Usage { return types.Usage{CostUSD: v} }
 	insertRow(t, db, Event{Ts: now, Provider: "a", Billing: "metered", Usage: cost(1)})
 	insertRow(t, db, Event{Ts: now, Provider: "a", Kind: "classifier", Billing: "metered", Usage: cost(0.5)})

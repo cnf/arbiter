@@ -150,8 +150,27 @@ numbers and adds nothing). The current window's samples are drawn on the
 Overview as a sparkline beside its percentage, with the sample count and the
 first → last utilization in the tooltip. Metered credit and OpenCode
 Go's windows are not sampled: they are read live each poll, so their history
-would be the poll log rather than the window's fill. The samples are what an implied "tokens per window"
-figure would later be measured from.
+would be the poll log rather than the window's fill.
+
+Once a window has filled by at least 5 points between its first and last
+sample, the Overview also shows about how many tokens the whole window holds
+and how many are left. The estimate is the tokens recorded for the provider in
+that time (uncached input, cache writes and output, classifier calls included)
+divided by the rise. Cache reads are only given in the tooltip: they would swamp
+the total, and how they count against the quota is not published. It is a
+planning number, not a limit:
+
+- It holds for a similar mix of models.
+- It reads low when the subscription is also used outside Arbiter, or through a
+  second Arbiter provider.
+- It reads high when the provider also serves models that the subscription does
+  not pay for.
+- It is not shown when more than one credential has been seen behind the
+  provider in the last 8 days, because a request does not record which one
+  served it.
+
+CLIProxyAPI's `model_quotas` is not read: it repeats these same shared windows
+as of each model's last request, and holds no per-model usage.
 
 ### OpenRouter credit (#97)
 

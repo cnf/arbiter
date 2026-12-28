@@ -15,9 +15,9 @@ func TestCountSinceRespectsTheBound(t *testing.T) {
 	r, db := newTestReader(t)
 	ctx := context.Background()
 
-	insertRow(t, db, Event{TraceID: "old", Ts: time.Now().Add(-2 * time.Hour)})
-	insertRow(t, db, Event{TraceID: "new1", Ts: time.Now().Add(-time.Minute)})
-	insertRow(t, db, Event{TraceID: "new2", Ts: time.Now()})
+	insertRow(t, db, Event{TraceID: "old", Ts: time.Now().UTC().Add(-2 * time.Hour)})
+	insertRow(t, db, Event{TraceID: "new1", Ts: time.Now().UTC().Add(-time.Minute)})
+	insertRow(t, db, Event{TraceID: "new2", Ts: time.Now().UTC()})
 
 	n, err := r.CountSince(ctx, time.Now().Add(-30*time.Minute))
 	if err != nil {
@@ -36,8 +36,8 @@ func TestCountSinceIncludesInternalKinds(t *testing.T) {
 	r, db := newTestReader(t)
 	ctx := context.Background()
 
-	insertRow(t, db, Event{TraceID: "c1", Ts: time.Now(), Kind: "client"})
-	insertRow(t, db, Event{TraceID: "c2", Ts: time.Now(), Kind: "classifier"})
+	insertRow(t, db, Event{TraceID: "c1", Ts: time.Now().UTC(), Kind: "client"})
+	insertRow(t, db, Event{TraceID: "c2", Ts: time.Now().UTC(), Kind: "classifier"})
 
 	n, err := r.CountSince(ctx, time.Now().Add(-time.Minute))
 	if err != nil {
@@ -65,9 +65,9 @@ func TestCountSinceByProvider(t *testing.T) {
 	r, db := newTestReader(t)
 	ctx := context.Background()
 
-	insertRow(t, db, Event{TraceID: "a", Provider: "primary", Ts: time.Now()})
-	insertRow(t, db, Event{TraceID: "b", Provider: "primary", Ts: time.Now()})
-	insertRow(t, db, Event{TraceID: "c", Provider: "other", Ts: time.Now()})
+	insertRow(t, db, Event{TraceID: "a", Provider: "primary", Ts: time.Now().UTC()})
+	insertRow(t, db, Event{TraceID: "b", Provider: "primary", Ts: time.Now().UTC()})
+	insertRow(t, db, Event{TraceID: "c", Provider: "other", Ts: time.Now().UTC()})
 
 	n, err := r.CountSinceByProvider(ctx, "primary", time.Now().Add(-time.Minute))
 	if err != nil {

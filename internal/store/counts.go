@@ -20,20 +20,17 @@ import (
 // aggregates exists to keep classifier cost out of the operator's own traffic
 // figures, which is a different question from "how many requests has this
 // upstream received".
-// ts is stored as TEXT in the writer's own layout, which includes the LOCAL
-// offset ("2026-09-18T22:44:28+02:00"). The comparison is therefore lexicographic
-// on that string, so the bound must be formatted the SAME way — binding a UTC
-// instant produces "20:15:00+00:00", which sorts before a local "22:15:00+02:00"
-// and silently matches rows outside the window. That is not a subtle off-by-one;
-// it made a 30-minute window include everything from the last two hours.
 //
-// Both callers format through tsText so the two cannot drift apart.
+// ts is text, so SQLite compares it as a string, and Record stamps it in UTC.
+// The bound must be UTC as well: a local one is off by the zone's offset
+// (#158). Each query here converts it, so callers may pass any zone. It is
+// bound as a time, so the driver writes it in the same layout as the column.
 func (r *Reader) CountSince(ctx context.Context, since time.Time) (int, error) {
 	var n int
 	err := r.db.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM requests WHERE ts >= ?`, tsText(since)).Scan(&n)
+		`SELECT COUNT(*) FROM requests WHERE ts >= ?`, since.UTC()).Scan(&n)
 	if err != nil {
-		return 0, fmt.Errorf("count requests since %s: %w", tsText(since), err)
+		return 0, fmt.Errorf("count requests since %s: %w", since, err)
 	}
 	return n, nil
 }
@@ -45,10 +42,10 @@ func (r *Reader) CountSinceByProvider(ctx context.Context, provider string, sinc
 	var n int
 	err := r.db.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM requests WHERE provider = ? AND ts >= ?`,
-		provider, tsText(since)).Scan(&n)
+		provider, since.UTC()).Scan(&n)
 	if err != nil {
 		return 0, fmt.Errorf("count requests for provider %q since %s: %w",
-			provider, tsText(since), err)
+			provider, since, err)
 	}
 	return n, nil
 }
@@ -59,9 +56,9 @@ func (r *Reader) CountSinceByProvider(ctx context.Context, provider string, sinc
 func (r *Reader) SpendSince(ctx context.Context, since time.Time) (map[string]float64, error) {
 	rows, err := r.db.QueryContext(ctx,
 		`SELECT provider, COALESCE(SUM(`+realCostSQL+`), 0) FROM requests WHERE ts >= ? GROUP BY provider`,
-		tsText(since))
+		since.UTC())
 	if err != nil {
-		return nil, fmt.Errorf("spend since %s: %w", tsText(since), err)
+		return nil, fmt.Errorf("spend since %s: %w", since, err)
 	}
 	defer func() { _ = rows.Close() }()
 
@@ -87,9 +84,9 @@ func (r *Reader) RequestsSince(ctx context.Context, since time.Time) (map[string
 SELECT provider, model, COUNT(*) FROM requests
 WHERE ts >= ? AND provider <> ''
   AND (kind <> 'client' OR status_code < 400 OR reply_headers_json IS NOT NULL)
-GROUP BY provider, model`, tsText(since.Local()))
+GROUP BY provider, model`, since.UTC())
 	if err != nil {
-		return nil, fmt.Errorf("requests since %s: %w", tsText(since), err)
+		return nil, fmt.Errorf("requests since %s: %w", since, err)
 	}
 	defer func() { _ = rows.Close() }()
 
@@ -106,15 +103,4 @@ GROUP BY provider, model`, tsText(since.Local()))
 		out[provider][model] = n
 	}
 	return out, rows.Err()
-}
-
-// tsText renders a time the way the writer stores it, so a comparison against the
-// ts column is like-for-like.
-//
-// This must match how insertRequestTx binds ev.Ts exactly. The driver formats a
-// time.Time in its own local layout, and the column is TEXT, so the comparison is
-// a string comparison — formatting the bound differently (e.g. .UTC()) silently
-// changes which rows match rather than failing.
-func tsText(t time.Time) string {
-	return t.Format("2006-01-02 15:04:05.999999999-07:00")
 }

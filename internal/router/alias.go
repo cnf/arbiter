@@ -74,7 +74,7 @@ type Alias struct {
 // AliasMember is one candidate within a group alias. Provider may itself be
 // another alias name: one naming a pinned alias is replaced by its target when
 // the resolver is built (see expandMembers), a nested group is resolved
-// recursively per request.
+// recursively per request (see chain).
 type AliasMember struct {
 	Provider string
 	Model    string
@@ -202,26 +202,52 @@ func (r *AliasResolver) NoPin(name string) bool {
 	return r.aliases[name].NoPin
 }
 
-// Resolve expands an alias name into a concrete provider/model. ok is false
-// when name isn't a configured alias — the caller then treats it as a
-// literal provider/model reference or errors. Alias→alias references are
-// followed up to maxAliasDepth; exceeding it is an error, since it means a
-// cycle that config validation should have caught.
+// Resolve expands an alias name into the routes to try, in order: the picked
+// provider/model first, then its fallbacks. A pinned alias has no fallbacks; a
+// group's are its other members, with a nested group's members in its place
+// (see chain). ok is false when name isn't a configured alias — the caller
+// then treats it as a literal provider/model reference or errors. With ok true
+// and no error there is always at least one route.
+//
+// The whole chain comes from one call because each nested group is picked from
+// once per request: asking again could give another answer (#159).
 //
 // stream says whether the call is streamed: a `fastest` group ranks streamed
 // calls on time to first token, and the others, which have none, on the time
 // to their whole reply (#146). A classifier's own call is never streamed.
-func (r *AliasResolver) Resolve(name string, stream bool) (provider, model string, ok bool, err error) {
-	return r.resolve(name, 0, forCall(r.catalog, kindOf(stream)))
+func (r *AliasResolver) Resolve(name string, stream bool) (routes []types.Route, ok bool, err error) {
+	chain, ok, err := r.chain(name, 0, forCall(r.catalog, kindOf(stream)))
+	if err != nil || !ok {
+		return nil, ok, err
+	}
+	for i, m := range chain {
+		route := types.Route{Provider: m.Provider, Model: m.Model, Config: r.providers[m.Provider]}
+		if i > 0 {
+			// Tried only after the selected member failed, so it is a fallback.
+			// Without a rationale, a row served here recorded an empty reason.
+			route.Rationale = fmt.Sprintf("group alias %q member, after the selected member failed", name)
+			route.Source = "fallback"
+		}
+		routes = append(routes, route)
+	}
+	return routes, true, nil
 }
 
-func (r *AliasResolver) resolve(name string, depth int, lookup CostLatencyLookup) (string, string, bool, error) {
+// chain lists the concrete provider/models alias name stands for, the pick
+// first and each only once. Alias→alias references are followed up to
+// maxAliasDepth; exceeding it is an error, since it means a cycle that config
+// validation should have caught.
+//
+// For a group that is the picked member, then the others in declared order. A
+// member naming another group stands for that group's own chain, so its pick
+// comes first and the rest of it follows before the next member.
+func (r *AliasResolver) chain(name string, depth int, lookup CostLatencyLookup) ([]AliasMember, bool, error) {
 	a, ok := r.aliases[name]
 	if !ok {
-		return "", "", false, nil
+		return nil, false, nil
 	}
 	if depth > maxAliasDepth {
-		return "", "", true, fmt.Errorf("alias %q: resolution exceeded %d levels (cycle?)", name, maxAliasDepth)
+		return nil, true, fmt.Errorf("alias %q: resolution exceeded %d levels (cycle?)", name, maxAliasDepth)
 	}
 
 	switch {
@@ -230,72 +256,122 @@ func (r *AliasResolver) resolve(name string, depth int, lookup CostLatencyLookup
 		// matching then runs on. Reaching here means something targeted it as
 		// a concrete model, which is a config error rather than something to
 		// guess at (a client naming it simply proceeds to classify+rules).
-		return "", "", true, fmt.Errorf("alias %q is a force-alias and selects no provider/model; rules must target a pinned or group alias", name)
+		return nil, true, fmt.Errorf("alias %q is a force-alias and selects no provider/model; rules must target a pinned or group alias", name)
 
 	case a.Type == "pinned":
 		if _, ok := r.providers[a.Provider]; !ok {
-			return "", "", true, fmt.Errorf("alias %q: provider %q is not configured", name, a.Provider)
+			return nil, true, fmt.Errorf("alias %q: provider %q is not configured", name, a.Provider)
 		}
-		return a.Provider, a.Model, true, nil
+		return []AliasMember{{Provider: a.Provider, Model: a.Model}}, true, nil
 
 	case a.Type == "group":
-		if len(a.Members) == 0 {
-			return "", "", true, fmt.Errorf("alias %q: group has no members", name)
-		}
-		pickLookup := lookup
-		if a.Select == "fastest" {
-			pickLookup = memberLatency{r: r, lookup: lookup, depth: depth}
-		}
-		member := r.pick(a.Members, a.Select, pickLookup)
-		// A member's Provider may itself be an alias name.
-		innerProvider, innerModel, isAlias, err := r.resolve(member.Provider, depth+1, lookup)
+		members, err := r.resolveMembers(name, a, depth, lookup)
 		if err != nil {
-			return "", "", true, err
+			return nil, true, err
 		}
-		if !isAlias {
-			if _, ok := r.providers[member.Provider]; !ok {
-				return "", "", true, fmt.Errorf("alias %q: member provider %q is not configured", name, member.Provider)
+		picked := r.pickFrom(members, a.Select, lookup)
+		out := slices.Clone(members[picked].chain)
+		for i, m := range members {
+			if i == picked {
+				continue
 			}
-			return member.Provider, member.Model, true, nil
+			for _, c := range m.chain {
+				if !slices.Contains(out, c) {
+					out = append(out, c)
+				}
+			}
 		}
-		// Member pointed at another alias: prefer the alias's model, but a
-		// member that names its own model overrides it.
-		model := innerModel
-		if member.Model != "" {
-			model = member.Model
-		}
-		return innerProvider, model, true, nil
+		return out, true, nil
 
 	default:
-		return "", "", true, fmt.Errorf("alias %q: unknown type %q (want \"pinned\", \"group\", or a force block)", name, a.Type)
+		return nil, true, fmt.Errorf("alias %q: unknown type %q (want \"pinned\", \"group\", or a force block)", name, a.Type)
 	}
 }
 
-// GroupFallbacks returns the non-selected members of a group alias as
-// candidate routes, in declared order, so the selected member's siblings
-// form its fallback chain. A non-group or unknown name yields nothing — the
-// caller falls back to the global provider list.
-func (r *AliasResolver) GroupFallbacks(name string, selected AliasMember) []types.Route {
-	a, ok := r.aliases[name]
-	if !ok || a.Type != "group" {
-		return nil
+// resolvedMember is one group member and what it stands for.
+type resolvedMember struct {
+	index   int           // in the group's Members
+	written AliasMember   // as the group lists it
+	chain   []AliasMember // concrete provider/models, never empty; [0] is its pick
+}
+
+// resolveMembers resolves each member of group a once. A member that cannot be
+// resolved is left out, so it does not fail a request its siblings can serve;
+// the first such error is returned when no member is left.
+func (r *AliasResolver) resolveMembers(name string, a Alias, depth int, lookup CostLatencyLookup) ([]resolvedMember, error) {
+	if len(a.Members) == 0 {
+		return nil, fmt.Errorf("alias %q: group has no members", name)
 	}
-	routes := make([]types.Route, 0, len(a.Members))
-	for _, m := range a.Members {
-		if m.Provider == selected.Provider && m.Model == selected.Model {
+	var out []resolvedMember
+	var firstErr error
+	for i, m := range a.Members {
+		chain, err := r.memberChain(name, m, depth, lookup)
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
 			continue
 		}
-		cfg, ok := r.providers[m.Provider]
-		if !ok {
-			continue // nested group or unconfigured; resolved elsewhere
-		}
-		// Tried only after the selected member failed, so it is a fallback.
-		// Without a rationale, a row served here recorded an empty reason.
-		routes = append(routes, types.Route{Provider: m.Provider, Model: m.Model, Config: cfg,
-			Rationale: fmt.Sprintf("group alias %q member, after the selected member failed", name),
-			Source:    "fallback"})
+		out = append(out, resolvedMember{index: i, written: m, chain: chain})
 	}
-	return routes
+	if len(out) == 0 {
+		return nil, firstErr
+	}
+	return out, nil
+}
+
+// memberChain is what one member of group stands for. A model on a member
+// naming another alias replaces the inner models, and providers that do not
+// list that model are left out: their refusal would end the whole request.
+func (r *AliasResolver) memberChain(group string, m AliasMember, depth int, lookup CostLatencyLookup) ([]AliasMember, error) {
+	inner, isAlias, err := r.chain(m.Provider, depth+1, lookup)
+	if err != nil {
+		return nil, err
+	}
+	if !isAlias {
+		if _, ok := r.providers[m.Provider]; !ok {
+			return nil, fmt.Errorf("alias %q: member provider %q is not configured", group, m.Provider)
+		}
+		return []AliasMember{{Provider: m.Provider, Model: m.Model}}, nil
+	}
+	if m.Model == "" {
+		return inner, nil
+	}
+	var out []AliasMember
+	for _, c := range inner {
+		c.Model = m.Model
+		if mayServe(r.providers[c.Provider], m.Model) && !slices.Contains(out, c) {
+			out = append(out, c)
+		}
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("alias %q: no provider of member %q lists model %q", group, m.Provider, m.Model)
+	}
+	return out, nil
+}
+
+// mayServe reports whether pc lists model, or lists no models at all, which
+// config load accepts as "any".
+func mayServe(pc types.ProviderConfig, model string) bool {
+	all := slices.Concat(pc.Models, pc.Embeddings, pc.Rerank, pc.Decisions)
+	return len(all) == 0 || types.ModelDeclaredIn(all, model)
+}
+
+// pickFrom applies the group's strategy and returns the picked position in
+// members. The strategies that rank on data see each member as its pick:
+// prices and measurements are kept under concrete provider/model pairs, so an
+// alias name would never have a price (always ranked last by `cheapest_*`) or
+// count as measured (always tried first by `fastest`).
+func (r *AliasResolver) pickFrom(members []resolvedMember, selectName string, lookup CostLatencyLookup) int {
+	candidates := make([]AliasMember, len(members))
+	for i, m := range members {
+		candidates[i] = m.written
+		switch selectName {
+		case "cheapest_input", "cheapest_output", "fastest":
+			candidates[i] = m.chain[0]
+		}
+	}
+	return indexOf(candidates, r.pick(candidates, selectName, lookup))
 }
 
 func randomPick(members []AliasMember) AliasMember {

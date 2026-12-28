@@ -512,7 +512,7 @@ func (pr *PolicyRouter) routeViaAlias(rule PolicyRule, req *types.NormalizedRequ
 		return types.Route{}, fmt.Errorf("target %q names an alias, but no aliases are configured", rule.Target)
 	}
 
-	provider, model, ok, err := pr.resolver.Resolve(rule.Target, req.Stream)
+	chain, ok, err := pr.resolver.Resolve(rule.Target, req.Stream)
 	if err != nil {
 		return types.Route{}, err
 	}
@@ -520,6 +520,7 @@ func (pr *PolicyRouter) routeViaAlias(rule PolicyRule, req *types.NormalizedRequ
 		return types.Route{}, fmt.Errorf("target %q is not a configured alias", rule.Target)
 	}
 
+	provider, model := chain[0].Provider, chain[0].Model
 	cfg, ok := pr.providerConfig[provider]
 	if !ok {
 		return types.Route{}, fmt.Errorf("alias %q resolved to provider %q, which is not configured", rule.Target, provider)
@@ -530,15 +531,14 @@ func (pr *PolicyRouter) routeViaAlias(rule PolicyRule, req *types.NormalizedRequ
 		}
 	}
 
-	route := types.Route{
+	return types.Route{
 		Provider:  provider,
 		Model:     model,
 		Config:    cfg,
 		Rationale: fmt.Sprintf("policy router %q: %s -> alias %q -> %s/%s", pr.name, rule.When, rule.Target, provider, model),
 		Source:    "rule",
-	}
-	route.Fallbacks = pr.resolver.GroupFallbacks(rule.Target, AliasMember{Provider: provider, Model: model})
-	return route, nil
+		Fallbacks: chain[1:],
+	}, nil
 }
 
 // signalsDescription renders the signal axes routing matches on, for log

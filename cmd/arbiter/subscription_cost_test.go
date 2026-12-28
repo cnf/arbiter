@@ -30,9 +30,9 @@ func TestAliasResolverRanksSubscriptionFirst(t *testing.T) {
 	for name, rows := range map[string][]types.ModelCost{"catalog": catalog, "no catalog": nil} {
 		r := buildAliasResolver(aliases, providers, rows)
 		for _, alias := range []string{"direct", "via-pinned"} {
-			provider, model, _, err := r.Resolve(alias, true)
-			if err != nil || provider != "plan" || model != "large" {
-				t.Errorf("%s, %s: resolved to %s/%s (%v), want plan/large", name, alias, provider, model, err)
+			routes, _, err := r.Resolve(alias, true)
+			if err != nil || routes[0].Provider != "plan" || routes[0].Model != "large" {
+				t.Errorf("%s, %s: resolved to %+v (%v), want plan/large", name, alias, routes, err)
 			}
 		}
 	}

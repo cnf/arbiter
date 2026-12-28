@@ -294,21 +294,14 @@ func oneShotLists(pc ProviderConfig) map[string][]string {
 // path segment, see types.EmbeddingModelKey). A group mixing one-shot and
 // chat members, or embedding and rerank members, is refused too: it would
 // send a request to the wrong endpoint depending on which member is picked.
+// The members of a nested group count as the outer group's own (#159).
 func (c *Config) validateEmbeddingGroup(aliasName string, members []AliasMemberConfig) error {
 	var kind, modelKey, first string
 	chat := false
-	for _, m := range members {
-		// A member naming a pinned alias counts as its target, which is how
-		// the router treats it (router.expandMembers).
-		if inner, ok := c.Aliases[m.Provider]; ok && inner.Type == "pinned" {
-			if m.Model == "" {
-				m.Model = inner.Model
-			}
-			m.Provider = inner.Provider
-		}
+	for _, m := range c.leafMembers(members, []string{aliasName}) {
 		pc, ok := c.Providers[m.Provider]
 		if !ok || m.Model == "" {
-			continue // nested group, or the provider's default model: chat
+			continue // unresolvable, or the provider's default model: chat
 		}
 		if modelDeclaredIn(pc.Models, m.Model) {
 			chat = true
@@ -338,6 +331,45 @@ func (c *Config) validateEmbeddingGroup(aliasName string, members []AliasMemberC
 		return arbitererrors.NewConfigError(fmt.Sprintf("alias %q: group mixes the %s model %s with chat members; use separate aliases", aliasName, kind, first), nil)
 	}
 	return nil
+}
+
+// leafMembers returns members with every one that names a pinned alias replaced
+// by its target, which is how the router treats it (router.expandMembers), and
+// every one that names a group replaced by that group's own members. A model on
+// the naming member overrides the inner ones; an inner provider that does not
+// declare that model is left out.
+//
+// path holds the groups being expanded. This runs before detectAliasCycles, so
+// a group already on it is skipped here and the cycle is reported there.
+func (c *Config) leafMembers(members []AliasMemberConfig, path []string) []AliasMemberConfig {
+	var out []AliasMemberConfig
+	for _, m := range members {
+		inner, ok := c.Aliases[m.Provider]
+		switch {
+		case ok && inner.Type == "pinned":
+			if m.Model == "" {
+				m.Model = inner.Model
+			}
+			m.Provider = inner.Provider
+			out = append(out, m)
+		case ok && inner.Type == "group":
+			if slices.Contains(path, m.Provider) {
+				continue
+			}
+			for _, leaf := range c.leafMembers(inner.Members, append(slices.Clone(path), m.Provider)) {
+				if m.Model != "" {
+					if !c.Providers[leaf.Provider].declaresAny(m.Model) {
+						continue
+					}
+					leaf.Model = m.Model
+				}
+				out = append(out, leaf)
+			}
+		default:
+			out = append(out, m)
+		}
+	}
+	return out
 }
 
 // validateAliasMember checks one pinned/group member: its Provider must be

@@ -156,7 +156,7 @@ tried again only on the same model at another provider, matched by the last
 segment of its name (`openai/text-embedding-3-small` on OpenRouter is
 `text-embedding-3-small` on OpenAI). `routing.fallback_providers` is not used,
 and a group alias may hold only one embedding model, on as many providers as
-you like.
+you like. The members of a group named inside it count too.
 
 None of the chat pipeline's conversation features apply: no session key, no
 affinity pin, no guardrails, and the input and vectors are not captured even
@@ -202,7 +202,7 @@ target is not a rerank model is skipped, and **the model never changes on a
 fallback** — scores from two rerankers are on different scales, so a
 client's `relevance_score > 0.5` threshold would silently mean something
 else. A group alias may hold one rerank model, and may not mix rerank with
-embedding or chat members.
+embedding or chat members, including those of a group named inside it.
 
 ```yaml
 providers:

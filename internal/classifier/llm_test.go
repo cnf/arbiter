@@ -490,6 +490,24 @@ func TestLLMClassifierRanksOnWholeReply(t *testing.T) {
 	}
 }
 
+// A classifier whose group names another group falls back to that group's
+// members (#159).
+func TestLLMClassifierFallsBackIntoNestedGroup(t *testing.T) {
+	resolver := router.NewAliasResolver(map[string]router.Alias{
+		"inner":    {Name: "inner", Type: "group", Select: "ordered", Members: []router.AliasMember{{Provider: "fallback", Model: "m-fallback"}}},
+		"classify": {Name: "classify", Type: "group", Select: "ordered", Members: []router.AliasMember{{Provider: "primary", Model: "m-primary"}, {Provider: "inner"}}},
+	}, testProviders(), nil, nil)
+	u := &fakeUpstream{
+		errs:      map[string]error{"primary": arbitererrors.NewUpstreamError("primary", 503, "down", nil)},
+		responses: map[string]*types.NormalizedResponse{"fallback": reply("chat")},
+	}
+	c := NewLLMClassifier("t", AxisDomain, resolver, &Target{Alias: "classify"}, u, testProviders(), bareLabels, "", "", fakeHeuristic{domain: "code_generation"}, time.Second)
+	sig, err := c.Classify(context.Background(), testReq())
+	if err != nil || sig.Domain != "chat" || strings.Join(u.calls, ",") != "primary,fallback" {
+		t.Errorf("domain %q after calls %v (%v), want chat from primary, then fallback", sig.Domain, u.calls, err)
+	}
+}
+
 // A reply that names no label is marked unusable, so the ranking can tell it
 // from an answer (#144); a failed call and a real answer are not.
 func TestLLMClassifierMarksUnusableReply(t *testing.T) {

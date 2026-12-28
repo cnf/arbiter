@@ -1,6 +1,7 @@
 package router
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/cnf/arbiter/pkg/types"
@@ -12,6 +13,35 @@ func aliasProviders() map[string]types.ProviderConfig {
 		"gpt4":   {Name: "gpt4", Type: "openai", Models: []string{"gpt-4o"}},
 		"local":  {Name: "local", Type: "ollama", Models: []string{"llama2"}},
 	}
+}
+
+// pickOf resolves name to its picked provider/model, without the fallbacks.
+func pickOf(r *AliasResolver, name string, stream bool) (provider, model string, ok bool, err error) {
+	routes, ok, err := r.Resolve(name, stream)
+	if len(routes) == 0 {
+		return "", "", ok, err
+	}
+	return routes[0].Provider, routes[0].Model, ok, err
+}
+
+// chainOf is every route name resolves to, as "provider/model" in order.
+func chainOf(t *testing.T, r *AliasResolver, name string) []string {
+	t.Helper()
+	routes, ok, err := r.Resolve(name, true)
+	if err != nil || !ok {
+		t.Fatalf("resolve %s: ok=%v err=%v", name, ok, err)
+	}
+	var out []string
+	for i, rt := range routes {
+		if rt.Config.Name != rt.Provider {
+			t.Errorf("%s: route %d carries the config of %q, want %q", name, i, rt.Config.Name, rt.Provider)
+		}
+		if i > 0 && (rt.Source != "fallback" || rt.Rationale == "") {
+			t.Errorf("%s: fallback %d has source %q, rationale %q", name, i, rt.Source, rt.Rationale)
+		}
+		out = append(out, rt.Provider+"/"+rt.Model)
+	}
+	return out
 }
 
 func TestAliasResolverForce(t *testing.T) {
@@ -43,7 +73,7 @@ func TestAliasResolverResolvePinned(t *testing.T) {
 	}
 	r := NewAliasResolver(aliases, aliasProviders(), nil, nil)
 
-	provider, model, ok, err := r.Resolve("cheap-claude", true)
+	provider, model, ok, err := pickOf(r, "cheap-claude", true)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -74,7 +104,7 @@ func TestAliasResolverResolveGroup(t *testing.T) {
 	}
 	r := NewAliasResolver(aliases, aliasProviders(), pick, nil)
 
-	provider, model, ok, err := r.Resolve("free-search", true)
+	provider, model, ok, err := pickOf(r, "free-search", true)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -92,7 +122,7 @@ func TestAliasResolverResolveGroup(t *testing.T) {
 func TestAliasResolverResolveUnknownNameOK(t *testing.T) {
 	r := NewAliasResolver(nil, aliasProviders(), nil, nil)
 
-	_, _, ok, err := r.Resolve("not-an-alias", true)
+	_, _, ok, err := pickOf(r, "not-an-alias", true)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -109,7 +139,7 @@ func TestAliasResolverResolveAliasToAlias(t *testing.T) {
 	pick := func(members []AliasMember, _ string, _ CostLatencyLookup) AliasMember { return members[0] }
 	r := NewAliasResolver(aliases, aliasProviders(), pick, nil)
 
-	provider, model, ok, err := r.Resolve("outer", true)
+	provider, model, ok, err := pickOf(r, "outer", true)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -130,7 +160,7 @@ func TestAliasResolverResolveAliasToAliasModelOverride(t *testing.T) {
 	pick := func(members []AliasMember, _ string, _ CostLatencyLookup) AliasMember { return members[0] }
 	r := NewAliasResolver(aliases, aliasProviders(), pick, nil)
 
-	provider, model, ok, err := r.Resolve("outer", true)
+	provider, model, ok, err := pickOf(r, "outer", true)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -150,7 +180,7 @@ func TestAliasResolverResolveCycleErrors(t *testing.T) {
 	pick := func(members []AliasMember, _ string, _ CostLatencyLookup) AliasMember { return members[0] }
 	r := NewAliasResolver(aliases, aliasProviders(), pick, nil)
 
-	_, _, ok, err := r.Resolve("a", true)
+	_, _, ok, err := pickOf(r, "a", true)
 	if err == nil {
 		t.Fatal("expected an error resolving a cycle, got nil")
 	}
@@ -165,7 +195,7 @@ func TestAliasResolverForceAliasCannotBeATarget(t *testing.T) {
 	}
 	r := NewAliasResolver(aliases, aliasProviders(), nil, nil)
 
-	_, _, ok, err := r.Resolve("coding", true)
+	_, _, ok, err := pickOf(r, "coding", true)
 	if err == nil {
 		t.Fatal("expected an error resolving a force-alias as a target")
 	}
@@ -190,7 +220,7 @@ func TestAliasResolverForceEmptyIsStillAForceAlias(t *testing.T) {
 	if len(force) != 0 {
 		t.Errorf("force = %v, want empty", force)
 	}
-	if _, _, _, err := r.Resolve("auto", true); err == nil {
+	if _, _, _, err := pickOf(r, "auto", true); err == nil {
 		t.Error("resolving a force alias as a concrete target should error")
 	}
 }
@@ -213,7 +243,7 @@ func TestAliasResolverGroupSelectCheapest(t *testing.T) {
 	})
 	r := NewAliasResolver(aliases, aliasProviders(), nil, cat)
 
-	_, model, ok, err := r.Resolve("budget", true)
+	_, model, ok, err := pickOf(r, "budget", true)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -235,20 +265,16 @@ func TestAliasResolverGroupFallbacks(t *testing.T) {
 				{Provider: "local", Model: "llama2"},
 			},
 		},
+		"pinned": {Name: "pinned", Type: "pinned", Provider: "gpt4", Model: "gpt-4o"},
 	}
-	r := NewAliasResolver(aliases, aliasProviders(), nil, nil)
+	last := func(members []AliasMember, _ string, _ CostLatencyLookup) AliasMember { return members[len(members)-1] }
+	r := NewAliasResolver(aliases, aliasProviders(), last, nil)
 
-	fallbacks := r.GroupFallbacks("free-search", AliasMember{Provider: "gpt4", Model: "gpt-4o"})
-	if len(fallbacks) != 1 {
-		t.Fatalf("expected 1 fallback (the non-selected member), got %d", len(fallbacks))
+	if got, want := chainOf(t, r, "free-search"), []string{"local/llama2", "gpt4/gpt-4o"}; !slices.Equal(got, want) {
+		t.Errorf("chain = %v, want %v (the pick, then the other member)", got, want)
 	}
-	if fallbacks[0].Provider != "local" || fallbacks[0].Model != "llama2" {
-		t.Errorf("fallback = %+v, want provider=local model=llama2", fallbacks[0])
-	}
-
-	// A non-group name yields nothing.
-	if got := r.GroupFallbacks("nonexistent", AliasMember{}); got != nil {
-		t.Errorf("expected nil fallbacks for unknown name, got %v", got)
+	if got, want := chainOf(t, r, "pinned"), []string{"gpt4/gpt-4o"}; !slices.Equal(got, want) {
+		t.Errorf("pinned chain = %v, want only %v", got, want)
 	}
 }
 
@@ -271,31 +297,10 @@ func TestAliasResolverGroupOrderedDegradesInDeclaredOrder(t *testing.T) {
 	}
 	r := NewAliasResolver(aliases, aliasProviders(), nil, nil)
 
-	provider, model, ok, err := r.Resolve("tiered", true)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if !ok {
-		t.Fatal("expected tiered to resolve")
-	}
-	if provider != "gpt4" || model != "gpt-4o" {
-		t.Fatalf("ordered primary = %s/%s, want gpt4/gpt-4o (first-listed)", provider, model)
-	}
-
-	// The degradation path must be the remaining members, in declared order.
-	fallbacks := r.GroupFallbacks("tiered", AliasMember{Provider: provider, Model: model})
-	if len(fallbacks) != 2 {
-		t.Fatalf("expected 2 fallbacks, got %d: %+v", len(fallbacks), fallbacks)
-	}
-	want := []AliasMember{
-		{Provider: "local", Model: "llama2"},
-		{Provider: "claude", Model: "claude-3-haiku-20250307"},
-	}
-	for i, w := range want {
-		if fallbacks[i].Provider != w.Provider || fallbacks[i].Model != w.Model {
-			t.Errorf("fallback[%d] = %s/%s, want %s/%s (declared order)",
-				i, fallbacks[i].Provider, fallbacks[i].Model, w.Provider, w.Model)
-		}
+	// The pick, then the remaining members in declared order.
+	want := []string{"gpt4/gpt-4o", "local/llama2", "claude/claude-3-haiku-20250307"}
+	if got := chainOf(t, r, "tiered"); !slices.Equal(got, want) {
+		t.Errorf("chain = %v, want %v", got, want)
 	}
 }
 
@@ -318,13 +323,8 @@ func TestAliasMemberNamingPinnedAliasIsAFallback(t *testing.T) {
 		{"best", "gpt4/gpt-4o", "claude/claude-3-opus-20250219"},
 		{"opus-first", "claude/claude-3-opus-20250219", "gpt4/gpt-4o"},
 	} {
-		p, m, _, err := r.Resolve(tc.group, true)
-		if err != nil || p+"/"+m != tc.primary {
-			t.Errorf("%s: primary = %s/%s (%v), want %s", tc.group, p, m, err, tc.primary)
-		}
-		fbs := r.GroupFallbacks(tc.group, AliasMember{Provider: p, Model: m})
-		if len(fbs) != 1 || fbs[0].Provider+"/"+fbs[0].Model != tc.fallback {
-			t.Errorf("%s: fallbacks = %+v, want only %s", tc.group, fbs, tc.fallback)
+		if got, want := chainOf(t, r, tc.group), []string{tc.primary, tc.fallback}; !slices.Equal(got, want) {
+			t.Errorf("%s: chain = %v, want %v", tc.group, got, want)
 		}
 	}
 	if got := aliases["best"].Members[1]; got != (AliasMember{Provider: "opus"}) {
@@ -355,7 +355,7 @@ func TestAliasMemberNamingPinnedAliasIsPriced(t *testing.T) {
 					{Provider: "gpt4", Model: "gpt-4o"}, tc.member,
 				}},
 			}, aliasProviders(), nil, catalog)
-			if _, m, _, err := r.Resolve("cheap", true); err != nil || m != tc.want {
+			if _, m, _, err := pickOf(r, "cheap", true); err != nil || m != tc.want {
 				t.Errorf("picked %q (%v), want %q", m, err, tc.want)
 			}
 		})

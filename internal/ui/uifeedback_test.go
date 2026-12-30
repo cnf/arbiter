@@ -35,6 +35,10 @@ func TestTurnDotFollowsSessionsScheme(t *testing.T) {
 		{429, "title", false, "warn"},
 		{200, "title", true, "title"},
 		{200, "subagent", false, "subagent"},
+		{200, "specialist", true, "specialist"},
+		{200, "assistant", true, "assistant"},
+		{503, "assistant", true, "err"},
+		{200, "other", true, "user"},
 		{200, "", true, "user"},
 		{200, "", false, "ok"},
 	} {

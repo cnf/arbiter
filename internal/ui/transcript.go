@@ -818,9 +818,10 @@ func streamSpanFor(row store.RequestRow) *streamSpanView {
 
 // turnDot picks a transcript row's dot. Failure outranks everything (5xx red,
 // 4xx orange, as statusClass colours them on the Sessions page); then an
-// internal call's kind (title teal, subagent pink, as there); then a turn that
-// carries a user message gets the user colour so the user's own lines are easy
-// to find; anything else is a plain ok.
+// internal call's kind (title teal, subagent pink, specialist magenta,
+// assistant lime, as there); then a turn that carries a user message gets the
+// user colour so the user's own lines are easy to find; anything else is a
+// plain ok.
 func turnDot(status int64, requestKind string, hasUser bool) string {
 	switch {
 	case status == store.StatusClientClosed:
@@ -829,9 +830,12 @@ func turnDot(status int64, requestKind string, hasUser bool) string {
 		return "err"
 	case status >= 400:
 		return "warn"
-	case requestKind == "title" || requestKind == "subagent":
+	}
+	switch requestKind {
+	case "title", "subagent", "specialist", "assistant":
 		return requestKind
-	case hasUser:
+	}
+	if hasUser {
 		return "user"
 	}
 	return "ok"

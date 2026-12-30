@@ -39,6 +39,10 @@ colors:
   kind-title-light: "#0EA5A5"
   kind-subagent: "#E58BCB"
   kind-subagent-light: "#C2419C"
+  kind-specialist: "#D946EF"
+  kind-specialist-light: "#A800C8"
+  kind-assistant: "#C6E03A"
+  kind-assistant-light: "#5F8000"
   tool: "#E0B34A"
   tool-light: "#B8860B"
 typography:
@@ -194,8 +198,9 @@ fully-specified alternate, not a stub.
 - **Status (ok/warn/err/note):** Request-outcome semantics only. Reused
   nowhere else, so a glance down a status column is never ambiguous with a
   glance down an accent.
-- **Kind (classifier/title/subagent):** A third independent channel, for
-  `request_kind` only. Purple/teal/pink are chosen to sit visually apart
+- **Kind (classifier/title/subagent/specialist/assistant):** A third
+  independent channel, for `request_kind` only.
+  Purple/teal/pink/magenta/lime are chosen to sit visually apart
   from both brand (orange/blue) and status (green/amber/red) — the eye can
   hunt for "which kind of request is this" without colliding with "is this
   an error" or "is this the primary action."

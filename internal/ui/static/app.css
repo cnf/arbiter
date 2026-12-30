@@ -66,6 +66,8 @@
   --purple: #a996ff; /* classifier */
   --kind-title: #5fd4d4;
   --kind-subagent: #e58bcb;
+  --kind-specialist: #d946ef;
+  --kind-assistant: #c6e03a;
   --tool: #e0b34a;
   /* user: mid blue — nothing else in the status/kind palette is blue-ish
    * except the selection accent, which is a bar, never a dot */
@@ -129,6 +131,8 @@ html[data-theme="light"] {
   --purple: #7c5cfc;
   --kind-title: #0ea5a5;
   --kind-subagent: #c2419c;
+  --kind-specialist: #a800c8;
+  --kind-assistant: #5f8000;
   --tool: #8a6215;
   --user: #1a6fc4;
   --user-dim: #e6f2fd;
@@ -524,6 +528,8 @@ header.top .themebtn svg {
 .lane-thread .thread-label { font-size: 13px; font-family: var(--mono, monospace); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-left: 2px solid var(--border-strong); padding-left: 6px; }
 .lane-thread .thread-label.rk-title { border-left-color: var(--kind-title); }
 .lane-thread .thread-label.rk-subagent { border-left-color: var(--kind-subagent); }
+.lane-thread .thread-label.rk-specialist { border-left-color: var(--kind-specialist); }
+.lane-thread .thread-label.rk-assistant { border-left-color: var(--kind-assistant); }
 .lane-thread .thread-meta { font-size: 12.5px; color: var(--text-faint); white-space: nowrap; }
 .lane-thread .thread-meta b { color: var(--text-dim); font-weight: 600; }
 .lane-thread .thread-meta .err { color: var(--err); }
@@ -583,15 +589,21 @@ header.top .themebtn svg {
 }
 .node.client.s-err.is-selected { background: var(--err); }
 .node.client.s-warn.is-selected { background: var(--warn); }
-/* Title/subagent calls on the main line take their kind's colour. A failed
+/* Title/subagent/specialist/assistant calls on the main line take their kind's colour. A failed
  * one keeps the error/warn colour: status outranks kind, since a broken
  * call is the thing to notice. */
 .node.client.rk-title:not(.s-err):not(.s-warn) { border-color: var(--kind-title); }
 .node.client.rk-subagent:not(.s-err):not(.s-warn) { border-color: var(--kind-subagent); }
+.node.client.rk-specialist:not(.s-err):not(.s-warn) { border-color: var(--kind-specialist); }
+.node.client.rk-assistant:not(.s-err):not(.s-warn) { border-color: var(--kind-assistant); }
 .node.client.rk-title:not(.s-err):not(.s-warn).is-selected { background: var(--kind-title); }
 .node.client.rk-subagent:not(.s-err):not(.s-warn).is-selected { background: var(--kind-subagent); }
+.node.client.rk-specialist:not(.s-err):not(.s-warn).is-selected { background: var(--kind-specialist); }
+.node.client.rk-assistant:not(.s-err):not(.s-warn).is-selected { background: var(--kind-assistant); }
 .node.stack.rk-title { border-color: var(--kind-title); }
 .node.stack.rk-subagent { border-color: var(--kind-subagent); }
+.node.stack.rk-specialist { border-color: var(--kind-specialist); }
+.node.stack.rk-assistant { border-color: var(--kind-assistant); }
 /* #88: a request whose reasoning (effort/thinking) Arbiter changed on the way
  * upstream gets a small warn-coloured mark at its top-right. A mark rather
  * than a border colour, so status and kind keep their own colours. */
@@ -623,6 +635,8 @@ header.top .themebtn svg {
 .node.sat.classifier { border-color: var(--purple); }
 .node.sat.title { border-color: var(--kind-title); }
 .node.sat.subagent { border-color: var(--kind-subagent); }
+.node.sat.specialist { border-color: var(--kind-specialist); }
+.node.sat.assistant { border-color: var(--kind-assistant); }
 .node.sat.is-selected { background: currentColor; }
 .node.stack {
   width: auto; min-width: 34px; height: 22px;
@@ -701,6 +715,8 @@ header.top .themebtn svg {
 .legend .dot.classifier { border-color: var(--purple); }
 .legend .dot.title { border-color: var(--kind-title); }
 .legend .dot.subagent { border-color: var(--kind-subagent); }
+.legend .dot.specialist { border-color: var(--kind-specialist); }
+.legend .dot.assistant { border-color: var(--kind-assistant); }
 
 .empty { color: var(--text-dim); padding: 1.2rem 1.6rem; margin: 0; font-size: 15px; }
 .capped { color: var(--text-faint); padding: 0 1.6rem 0.6rem; margin: 0; font-size: 13px; }
@@ -866,7 +882,7 @@ header.top .themebtn svg {
 .entry .row .graph .dot { width: 10px; height: 10px; }
 .entry .child-row .graph .dot { width: 8px; height: 8px; }
 /* .dot's own status colors are a fill here (the Sessions scheme: ok/warn/err,
- * title/subagent, plus user), distinct
+ * title/subagent/specialist/assistant, plus user), distinct
  * from the outlined-ring convention statusClass's s-* classes use elsewhere
  * — the two read differently on purpose: a swimlane node is a status ring
  * around empty space, a list row's dot is a small solid status light. */
@@ -878,6 +894,8 @@ header.top .themebtn svg {
 .entry .row .dot.cancel { background: var(--text-faint); }
 .entry .row .dot.title { background: var(--kind-title); }
 .entry .row .dot.subagent { background: var(--kind-subagent); }
+.entry .row .dot.specialist { background: var(--kind-specialist); }
+.entry .row .dot.assistant { background: var(--kind-assistant); }
 /* Deliberately stacked (not the mockup's cascade-collision version — see
  * REDESIGN discussion): the mockup's own page-level `.main` sets
  * flex-direction: column and leaks it into `.row .main` by class-name
@@ -995,9 +1013,12 @@ tr.more-row > td { padding: 12px 1rem; text-align: center; }
 /* Kind chip: the same colour as that kind's dot in the transcript list
    (turnDot / .entry .row .dot.*, and the classifier child-row dot), so a kind
    reads the same in both places. A kind with no dot colour of its own (an
-   alias-declared kind other than title/subagent) stays neutral. */
+   alias-declared kind other than title/subagent/specialist/assistant)
+   stays neutral. */
 .f-head .chip.kind.k-title { border-color: var(--kind-title); color: var(--kind-title); }
 .f-head .chip.kind.k-subagent { border-color: var(--kind-subagent); color: var(--kind-subagent); }
+.f-head .chip.kind.k-specialist { border-color: var(--kind-specialist); color: var(--kind-specialist); }
+.f-head .chip.kind.k-assistant { border-color: var(--kind-assistant); color: var(--kind-assistant); }
 .f-head .chip.kind.k-classifier { border-color: var(--purple); color: var(--purple); }
 /* Inspector header: title + time line on the left, identifier stack on the
    right, as two columns so the taller stack cannot push the time line down.

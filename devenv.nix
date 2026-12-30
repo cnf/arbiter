@@ -23,6 +23,7 @@
     pkgs.golangci-lint
     pkgs.sqlite
     pkgs.logdy
+    pkgs.govulncheck
   ];
 
   languages.go = {
@@ -36,6 +37,7 @@
       enable = true;
       requirements = ''
         fakellm
+        lizard
       '';
     };
 };

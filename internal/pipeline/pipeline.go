@@ -85,7 +85,7 @@ type Pipeline struct {
 	upstream    upstream.Client
 
 	preGuardrails  []guardrail.Guardrail
-	postGuardrails []guardrail.Guardrail
+	postGuardrails []guardrail.PostGuardrail
 
 	fallbacks []string // ordered fallback provider names, tried on 429/5xx
 	// maxRetryWait caps how long a retry of an explicit model waits out the
@@ -184,7 +184,7 @@ func NewPipeline(
 	u upstream.Client,
 	providers map[string]types.ProviderConfig,
 	fallbacks []string,
-	preG, postG []guardrail.Guardrail,
+	preG []guardrail.Guardrail, postG []guardrail.PostGuardrail,
 	l logging.Logger,
 	cacheTTL time.Duration,
 	aliasResolver *router.AliasResolver,

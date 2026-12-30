@@ -62,6 +62,22 @@ func buildGuardrail(gc config.GuardrailConfig, counts guardrail.CountSource) (gu
 	}
 }
 
+// buildPostGuardrail builds one guardrails.post entry.
+func buildPostGuardrail(gc config.GuardrailConfig) (guardrail.PostGuardrail, error) {
+	switch gc.Type {
+	case "response_rewrite":
+		match, _ := gc.Config["match"].(string)
+		mode, _ := gc.Config["mode"].(string)
+		action, _ := gc.Config["action"].(string)
+		replacement, _ := gc.Config["replacement"].(string)
+		paragraphBoundary, _ := gc.Config["paragraph_boundary"].(string)
+		return guardrail.NewResponseRewriteGuardrail(
+			gc.Name, match, mode, action, replacement, paragraphBoundary, intFromConfig(gc.Config, "block_status"))
+	default:
+		return nil, fmt.Errorf("unknown post guardrail type %q", gc.Type)
+	}
+}
+
 // stringList pulls an optional list-of-strings out of a guardrail config block.
 func stringList(cfg map[string]interface{}, key string) ([]string, error) {
 	raw, ok := cfg[key]

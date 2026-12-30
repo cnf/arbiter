@@ -158,6 +158,3 @@ func (g *orderGuardrail) ApplyPre(_ context.Context, req *types.NormalizedReques
 	*g.order = append(*g.order, "guardrail")
 	return req, nil
 }
-func (g *orderGuardrail) ApplyPost(_ context.Context, resp *types.NormalizedResponse, _ types.Route) (*types.NormalizedResponse, error) {
-	return resp, nil
-}

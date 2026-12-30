@@ -1,8 +1,8 @@
 # Guardrails
 
-Guardrails are pre/post hooks that run on every request: pre-hooks on the
-`NormalizedRequest` before routing and the upstream call, post-hooks on the
-`NormalizedResponse` after it. Everything from prompt injection to rate limiting
+Guardrails are hooks that run on every chat request: `pre` on the request before
+routing and the upstream call, `post` on the model's reply before the client gets
+it. Everything from prompt injection to rate limiting
 is a guardrail — there is no special-cased path for any of it, and a new
 behaviour is a new type rather than a branch in the pipeline.
 
@@ -30,6 +30,10 @@ Types, in the order you are likely to reach for them:
 | `rate_limit` | per-minute / per-day request caps |
 | `prompt_rewrite` | matches client-injected prompt text and strips, replaces or blocks it (see Prompt rewriting) |
 | `unpin` | clears this conversation's session-affinity pin when the request's **last message** carries a marker, so it re-classifies and re-routes (see Unpinning a conversation) |
+| `response_rewrite` | matches text in the model's **reply** and strips, replaces or blocks it (see Rewriting replies) |
+
+`response_rewrite` goes under `post`, all other types under `pre`. A type in the
+wrong list is a config-load error, because it would never do anything there.
 
 A typo'd `type` is caught at build time by a test that reads this table out of
 this file and asks the real `buildGuardrail` to construct each one, so the table
@@ -193,3 +197,30 @@ pin", which is a pre-request mutation of the same kind `system_prompt` and
 `prompt_rewrite` perform. Anything that produces routing *signals* belongs to a
 classifier; the `match` block on a classifier ([routing.md](routing.md)) is how
 a marker forces an axis.
+
+## Rewriting replies
+
+`response_rewrite` goes under `guardrails.post` and works on the text of the
+model's reply. A complete, loadable config is in
+**[docs/examples/guardrail-response-rewrite.yaml](examples/guardrail-response-rewrite.yaml)**.
+
+It takes the same `match`, `mode`, `action`, `replacement`, `paragraph_boundary`
+and `block_status` as `prompt_rewrite`, with these differences:
+
+- There is no `where`. Only the reply's text is searched, not its reasoning and
+  not its tool calls.
+- Every match is rewritten, not only the first. `exact` and `prefix` still
+  anchor to the start of a text block, so they match at most once per block.
+
+**Streamed replies are held back.** Text that was already sent cannot be taken
+back, so while `guardrails.post` has any entry, Arbiter collects each streamed
+reply completely, checks it, and then sends it. The client sees nothing until the
+model is done, and a client with a short timeout may give up on a long reply.
+With `post: []` streaming is unchanged.
+
+**A blocked reply is an error, not an empty answer.** The client gets
+`block_status` (default 403), streamed or not. The model was called and paid for,
+so the request is recorded with its tokens and cost, the error, and, with content
+capture on, the reply the model gave. For a rewritten reply the stored text is
+what the client received. If a held stream breaks off, the client gets an error
+instead of the partial reply.

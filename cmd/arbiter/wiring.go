@@ -117,9 +117,9 @@ func buildPipeline(cfg *config.Config, logger logging.Logger, writer store.Write
 			pinClearers = append(pinClearers, c)
 		}
 	}
-	postGuardrails := make([]guardrail.Guardrail, 0, len(cfg.Guardrails.Post))
+	postGuardrails := make([]guardrail.PostGuardrail, 0, len(cfg.Guardrails.Post))
 	for _, gc := range cfg.Guardrails.Post {
-		g, err := buildGuardrail(gc, countSource(reader))
+		g, err := buildPostGuardrail(gc)
 		if err != nil {
 			return nil, fmt.Errorf("guardrail %q: %w", gc.Name, err)
 		}

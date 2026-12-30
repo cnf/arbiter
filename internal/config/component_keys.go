@@ -24,11 +24,15 @@ var (
 		"policy": reflect.TypeOf(PolicyRouterOptions{}),
 	}
 	guardrailOptions = map[string]reflect.Type{
-		"system_prompt":  reflect.TypeOf(SystemPromptOptions{}),
-		"rate_limit":     reflect.TypeOf(RateLimitOptions{}),
-		"prompt_rewrite": reflect.TypeOf(PromptRewriteOptions{}),
-		"unpin":          reflect.TypeOf(UnpinOptions{}),
+		"system_prompt":    reflect.TypeOf(SystemPromptOptions{}),
+		"rate_limit":       reflect.TypeOf(RateLimitOptions{}),
+		"prompt_rewrite":   reflect.TypeOf(PromptRewriteOptions{}),
+		"unpin":            reflect.TypeOf(UnpinOptions{}),
+		"response_rewrite": reflect.TypeOf(ResponseRewriteOptions{}),
 	}
+	// postGuardrailTypes are the guardrail types that act on the reply. They
+	// go under guardrails.post, all others under guardrails.pre.
+	postGuardrailTypes = map[string]bool{"response_rewrite": true}
 )
 
 // ComponentOptions returns, per component kind ("classifier", "router",
@@ -91,11 +95,19 @@ func (c *Config) checkComponentKeys() error {
 			return arbitererrors.NewConfigError(fmt.Sprintf("router %q: %v", rc.Name, err), nil)
 		}
 	}
-	for _, gcs := range [][]GuardrailConfig{c.Guardrails.Pre, c.Guardrails.Post} {
+	for stage, gcs := range [][]GuardrailConfig{c.Guardrails.Pre, c.Guardrails.Post} {
 		for _, gc := range gcs {
 			t, ok := guardrailOptions[gc.Type]
 			if !ok {
 				continue
+			}
+			// In the wrong list it would never do anything (#152).
+			if isPost := stage == 1; postGuardrailTypes[gc.Type] != isPost {
+				acts, list := "requests", "pre"
+				if !isPost {
+					acts, list = "replies", "post"
+				}
+				return arbitererrors.NewConfigError(fmt.Sprintf("guardrail %q: type %q acts on %s, so it belongs under guardrails.%s", gc.Name, gc.Type, acts, list), nil)
 			}
 			if err := checkKeys(gc.Config, t, "config"); err != nil {
 				return arbitererrors.NewConfigError(fmt.Sprintf("guardrail %q: %v", gc.Name, err), nil)

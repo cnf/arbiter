@@ -187,6 +187,43 @@ func (m *TextMatcher) Find(text string) []int {
 	}
 }
 
+// FindAll returns the byte offsets of every non-empty match in text, in order.
+// exact and prefix anchor to the whole text, so they match at most once.
+func (m *TextMatcher) FindAll(text string) [][]int {
+	if text == "" || m == nil {
+		return nil
+	}
+	var spans []textSpan
+	part := &TextMatcher{Pattern: m.Pattern}
+	switch m.Mode {
+	case MatchRegex:
+		var out [][]int
+		for _, loc := range m.re.FindAllStringIndex(text, -1) {
+			if loc[1] > loc[0] {
+				out = append(out, loc)
+			}
+		}
+		return out
+	case MatchLineExact:
+		spans, part.Mode = lineSpans(text), MatchExact
+	case MatchLinePrefix:
+		spans, part.Mode = lineSpans(text), MatchPrefix
+	case MatchParagraphExact:
+		spans, part.Mode = paragraphSpans(text), MatchExact
+	case MatchParagraphPrefix:
+		spans, part.Mode = paragraphSpans(text), MatchPrefix
+	default:
+		spans, part.Mode = []textSpan{{0, len(text)}}, m.Mode
+	}
+	var out [][]int
+	for _, s := range spans {
+		if loc := part.Find(text[s.start:s.end]); loc != nil {
+			out = append(out, []int{s.start + loc[0], s.start + loc[1]})
+		}
+	}
+	return out
+}
+
 // textSpan is a half-open byte range [start, end) into a piece of text.
 type textSpan struct{ start, end int }
 

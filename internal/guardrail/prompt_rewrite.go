@@ -109,18 +109,28 @@ func NewPromptRewriteGuardrail(
 	blockStatus int,
 	where []string,
 ) (*PromptRewriteGuardrail, error) {
+	return newRewrite("prompt_rewrite", name, match, mode, action, replacement, paragraphBoundary, blockStatus, where)
+}
+
+// newRewrite validates the options prompt_rewrite and response_rewrite share.
+// kind is the type name used in error messages.
+func newRewrite(
+	kind, name, match, mode, action, replacement, paragraphBoundary string,
+	blockStatus int,
+	where []string,
+) (*PromptRewriteGuardrail, error) {
 	if name == "" {
-		return nil, fmt.Errorf("prompt_rewrite guardrail needs a name")
+		return nil, fmt.Errorf("%s guardrail needs a name", kind)
 	}
 	if match == "" {
-		return nil, fmt.Errorf("prompt_rewrite guardrail %q: match is required (an empty pattern would match everything)", name)
+		return nil, fmt.Errorf("%s guardrail %q: match is required (an empty pattern would match everything)", kind, name)
 	}
 
 	// Compiled by the shared matcher, so an empty pattern or an invalid regex
 	// is rejected on the same terms a classifier's would be.
 	matcher, err := types.NewTextMatcher(match, matchMode(mode))
 	if err != nil {
-		return nil, fmt.Errorf("prompt_rewrite guardrail %q: %w", name, err)
+		return nil, fmt.Errorf("%s guardrail %q: %w", kind, name, err)
 	}
 
 	g := &PromptRewriteGuardrail{
@@ -136,10 +146,10 @@ func NewPromptRewriteGuardrail(
 		g.action = actionStrip
 	}
 	if !contains(validActions, g.action) {
-		return nil, fmt.Errorf("prompt_rewrite guardrail %q: unknown action %q (want one of %s)", name, action, joinActions(validActions))
+		return nil, fmt.Errorf("%s guardrail %q: unknown action %q (want one of %s)", kind, name, action, joinActions(validActions))
 	}
 	if g.action == actionReplace && g.replacement == "" {
-		return nil, fmt.Errorf("prompt_rewrite guardrail %q: action replace needs a replacement (use strip to remove instead)", name)
+		return nil, fmt.Errorf("%s guardrail %q: action replace needs a replacement (use strip to remove instead)", kind, name)
 	}
 	if g.paragraphBoundary == "" {
 		g.paragraphBoundary = "\n"
@@ -150,7 +160,7 @@ func NewPromptRewriteGuardrail(
 
 	targets, err := types.ParseMatchTargets(where)
 	if err != nil {
-		return nil, fmt.Errorf("prompt_rewrite guardrail %q: %w", name, err)
+		return nil, fmt.Errorf("%s guardrail %q: %w", kind, name, err)
 	}
 	g.where = targets
 	return g, nil
@@ -211,12 +221,6 @@ func (g *PromptRewriteGuardrail) ApplyPre(ctx context.Context, req *types.Normal
 	return req, nil
 }
 
-func (g *PromptRewriteGuardrail) ApplyPost(ctx context.Context, resp *types.NormalizedResponse, route types.Route) (*types.NormalizedResponse, error) {
-	// No-op for post — this guardrail only shapes outbound requests. A response
-	// guardrail is a different concern.
-	return resp, nil
-}
-
 func (g *PromptRewriteGuardrail) searches(t matchTarget) bool {
 	return types.Searches(g.where, t)
 }
@@ -270,21 +274,25 @@ func (g *PromptRewriteGuardrail) stripParagraph(text string) string {
 	if loc == nil {
 		return text
 	}
+	start, end := g.enclosingParagraph(text, loc)
+	return tidySeam(text[:start], text[end:])
+}
 
-	start := strings.LastIndex(text[:loc[0]], g.paragraphBoundary)
+// enclosingParagraph widens a match to the paragraph(s) it lies in.
+func (g *PromptRewriteGuardrail) enclosingParagraph(text string, loc []int) (start, end int) {
+	start = strings.LastIndex(text[:loc[0]], g.paragraphBoundary)
 	if start < 0 {
 		start = 0
 	} else {
 		start += len(g.paragraphBoundary)
 	}
-	end := strings.Index(text[loc[1]:], g.paragraphBoundary)
+	end = strings.Index(text[loc[1]:], g.paragraphBoundary)
 	if end < 0 {
 		end = len(text)
 	} else {
 		end += loc[1]
 	}
-
-	return tidySeam(text[:start], text[end:])
+	return start, end
 }
 
 // tidySeam joins the text on either side of a removed paragraph without leaving

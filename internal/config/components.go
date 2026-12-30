@@ -266,3 +266,23 @@ type UnpinOptions struct {
 	// When true, the marker is removed from the message before it is sent.
 	Strip bool `yaml:"strip,omitempty"`
 }
+
+// ResponseRewriteOptions is the config of a "response_rewrite" guardrail: find
+// text in the model's reply and strip, replace or block it. Goes under
+// guardrails.post.
+type ResponseRewriteOptions struct {
+	// The text to look for in the reply. Required.
+	Match string `yaml:"match,omitempty"`
+	// How match is compared: exact, prefix (default), line_exact,
+	// line_prefix, paragraph_exact, paragraph_prefix or regex.
+	Mode string `yaml:"mode,omitempty"`
+	// What to do with every match: strip (default), replace, block or
+	// strip_paragraph.
+	Action string `yaml:"action,omitempty"`
+	// The text a replace action puts in place of each match.
+	Replacement string `yaml:"replacement,omitempty"`
+	// The paragraph separator strip_paragraph uses (default a newline, "\n").
+	ParagraphBoundary string `yaml:"paragraph_boundary,omitempty"`
+	// HTTP status the client gets instead of a blocked reply (default 403).
+	BlockStatus int `yaml:"block_status,omitempty"`
+}

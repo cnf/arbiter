@@ -769,7 +769,8 @@ type RouterConfig struct {
 type GuardrailsConfig struct {
 	// Applied to each request before it is classified and routed, in order.
 	Pre []GuardrailConfig `yaml:"pre"`
-	// Applied to each response before it is returned, in order.
+	// Applied to each response before it is returned, in order. While any is
+	// set, streamed replies are held back until complete, then sent.
 	Post []GuardrailConfig `yaml:"post"`
 }
 
@@ -777,7 +778,8 @@ type GuardrailsConfig struct {
 type GuardrailConfig struct {
 	// Unique name; shown in logs and the UI.
 	Name string `yaml:"name"`
-	// system_prompt, rate_limit, prompt_rewrite or unpin.
+	// Under pre: system_prompt, rate_limit, prompt_rewrite or unpin. Under
+	// post: response_rewrite.
 	Type string `yaml:"type"`
 	// Settings for this guardrail's type. The valid keys depend on type.
 	Config map[string]interface{} `yaml:"config"`

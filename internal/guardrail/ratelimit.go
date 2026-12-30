@@ -155,11 +155,6 @@ func (rlg *RateLimitGuardrail) seed(ctx context.Context, now time.Time) {
 	}
 }
 
-func (rlg *RateLimitGuardrail) ApplyPost(ctx context.Context, resp *types.NormalizedResponse, route types.Route) (*types.NormalizedResponse, error) {
-	// No-op for post — counting happens on the way in, not the way out.
-	return resp, nil
-}
-
 func (rlg *RateLimitGuardrail) ShouldRun(req *types.NormalizedRequest) bool {
 	return true
 }

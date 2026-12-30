@@ -50,9 +50,6 @@ func (rewritingGuardrail) ApplyPre(_ context.Context, req *types.NormalizedReque
 	req.SystemPrompt = "ARBITER INJECTED PROMPT"
 	return req, nil
 }
-func (rewritingGuardrail) ApplyPost(_ context.Context, resp *types.NormalizedResponse, _ types.Route) (*types.NormalizedResponse, error) {
-	return resp, nil
-}
 
 // TestCaptureHappensBeforePreGuardrails is the correctness claim that matters
 // most in this feature: if capture ran after a pre-guardrail, the store would
@@ -320,9 +317,6 @@ func (rejectingGuardrail) Name() string                            { return "rej
 func (rejectingGuardrail) ShouldRun(*types.NormalizedRequest) bool { return true }
 func (rejectingGuardrail) ApplyPre(context.Context, *types.NormalizedRequest) (*types.NormalizedRequest, error) {
 	return nil, errors.New("refused by guardrail")
-}
-func (rejectingGuardrail) ApplyPost(_ context.Context, resp *types.NormalizedResponse, _ types.Route) (*types.NormalizedResponse, error) {
-	return resp, nil
 }
 
 func lastEvent(w *capturingRecorder) (store.Event, bool) {

@@ -439,6 +439,25 @@
           "if": {
             "properties": {
               "type": {
+                "const": "response_rewrite"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "config": {
+                "$ref": "#/definitions/ResponseRewriteOptions"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
                 "const": "system_prompt"
               }
             },
@@ -485,10 +504,11 @@
           "type": "string"
         },
         "type": {
-          "description": "system_prompt, rate_limit, prompt_rewrite or unpin.",
+          "description": "Under pre: system_prompt, rate_limit, prompt_rewrite or unpin. Under post: response_rewrite.",
           "enum": [
             "prompt_rewrite",
             "rate_limit",
+            "response_rewrite",
             "system_prompt",
             "unpin"
           ],
@@ -502,7 +522,7 @@
       "description": "Defines pre/post guardrails.",
       "properties": {
         "post": {
-          "description": "Applied to each response before it is returned, in order.",
+          "description": "Applied to each response before it is returned, in order. While any is set, streamed replies are held back until complete, then sent.",
           "items": {
             "$ref": "#/definitions/GuardrailConfig"
           },
@@ -1067,6 +1087,37 @@
         "per_minute": {
           "description": "Most requests in any 60 seconds. Omitted or 0 means no such limit.",
           "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "ResponseRewriteOptions": {
+      "additionalProperties": false,
+      "description": "The config of a \"response_rewrite\" guardrail: find text in the model's reply and strip, replace or block it. Goes under guardrails.post.",
+      "properties": {
+        "action": {
+          "description": "What to do with every match: strip (default), replace, block or strip_paragraph.",
+          "type": "string"
+        },
+        "block_status": {
+          "description": "HTTP status the client gets instead of a blocked reply (default 403).",
+          "type": "integer"
+        },
+        "match": {
+          "description": "The text to look for in the reply. Required.",
+          "type": "string"
+        },
+        "mode": {
+          "description": "How match is compared: exact, prefix (default), line_exact, line_prefix, paragraph_exact, paragraph_prefix or regex.",
+          "type": "string"
+        },
+        "paragraph_boundary": {
+          "description": "The paragraph separator strip_paragraph uses (default a newline, \"\\n\").",
+          "type": "string"
+        },
+        "replacement": {
+          "description": "The text a replace action puts in place of each match.",
+          "type": "string"
         }
       },
       "type": "object"

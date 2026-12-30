@@ -145,6 +145,7 @@ func TestStreamIsNotHeldWithoutPostGuardrails(t *testing.T) {
 	u := &openStream{events: make(chan *types.NormalizedStreamEvent, 1), errs: make(chan error, 1)}
 	u.events <- &types.NormalizedStreamEvent{Type: "message_start"}
 	p := postPipeline(streamingNormalizer{model: "m-primary"}, u, &capturingRecorder{})
+	p.SetReplyFlaggers(phraseFlagger(t)) // only looks, so it must not hold either
 	out, err := p.Execute(context.Background(), []byte("q"), "openai", "t1", "")
 	if err != nil {
 		t.Fatal(err)
@@ -170,4 +171,43 @@ type openStream struct {
 
 func (u *openStream) SendStream(context.Context, types.Route, *types.NormalizedRequest) (<-chan *types.NormalizedStreamEvent, <-chan error, error) {
 	return u.events, u.errs, nil
+}
+
+func phraseFlagger(t *testing.T) guardrail.ReplyFlagger {
+	t.Helper()
+	f, err := guardrail.NewResponseFlagGuardrail("own", []string{"secret"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+// #165: the flags are on the row and describe what the model said, also when a
+// post-guardrail then removes it. The excerpt follows content capture.
+func TestReplyFlagsAreRecorded(t *testing.T) {
+	for _, stream := range []bool{false, true} {
+		for _, capture := range []bool{false, true} {
+			w := &capturingRecorder{}
+			var n translator.Normalizer = streamingNormalizer{model: "m-primary"}
+			var u upstream.Client = secretStream()
+			if !stream {
+				n = fakeNormalizer{model: "m-primary"}
+				u = &fakeUpstream{resp: &types.NormalizedResponse{Content: []types.ContentBlock{
+					{Type: "thinking", Text: "secret plan"}, types.TextBlock("the secret is out")}}}
+			}
+			p := postPipeline(n, u, w, postRule(t, "secret", "strip", ""))
+			p.SetReplyFlaggers(phraseFlagger(t))
+			p.SetCaptureContent(capture)
+			if _, err := p.Execute(context.Background(), []byte("q"), "openai", "t1", ""); err != nil {
+				t.Fatal(err)
+			}
+			flags := w.events[0].Flags
+			if len(flags) != 2 || flags[0].Place != "reasoning" || flags[1].Place != "text" {
+				t.Fatalf("stream %v: flags = %+v, want reasoning and text", stream, flags)
+			}
+			if got := flags[1].Excerpt != ""; got != capture {
+				t.Errorf("stream %v, capture %v: excerpt = %q", stream, capture, flags[1].Excerpt)
+			}
+		}
+	}
 }

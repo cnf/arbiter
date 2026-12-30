@@ -327,6 +327,12 @@ WHERE hash IN (
 			return 0, 0, fmt.Errorf("expire content refs: %w", err)
 		}
 		refs, _ = res.RowsAffected()
+		// A flag's excerpt is a piece of the reply, so it expires with it.
+		if _, err := tx.ExecContext(ctx, `
+UPDATE reply_flags SET excerpt = NULL
+WHERE excerpt IS NOT NULL AND request_id IN (SELECT id FROM requests WHERE ts < ?)`, cutoff); err != nil {
+			return 0, 0, fmt.Errorf("expire reply flag excerpts: %w", err)
+		}
 	}
 
 	res, err := tx.ExecContext(ctx, `
@@ -359,6 +365,9 @@ func (r *Reader) ForgetRequests(ctx context.Context, ids []int64) (int64, error)
 	for _, id := range ids {
 		if _, err := tx.ExecContext(ctx,
 			`DELETE FROM content_refs WHERE owner_kind = 'request' AND owner_id = ?`, id); err != nil {
+			return 0, fmt.Errorf("forget request %d: %w", id, err)
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE reply_flags SET excerpt = NULL WHERE request_id = ?`, id); err != nil {
 			return 0, fmt.Errorf("forget request %d: %w", id, err)
 		}
 	}

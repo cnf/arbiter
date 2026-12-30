@@ -110,6 +110,17 @@ CREATE TABLE IF NOT EXISTS failed_attempts (
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS idx_failed_attempts_ts ON failed_attempts(ts);
 
+-- Phrases a response_flag guardrail found in a model's reply (#165).
+CREATE TABLE IF NOT EXISTS reply_flags (
+    request_id  INTEGER NOT NULL,  -- requests.id
+    position    INTEGER NOT NULL,  -- order they were found in
+    guardrail   TEXT    NOT NULL,  -- the guardrail's name
+    phrase      TEXT    NOT NULL,  -- as configured
+    place       TEXT    NOT NULL,  -- reasoning | text | tool call <name>
+    excerpt     TEXT,              -- the text around it. Reply content: NULL when capture was off, and cleared when the content expires
+    PRIMARY KEY (request_id, position)
+) WITHOUT ROWID;
+
 -- ---------------------------------------------------------------------------
 -- Content store (prompt/response bodies)
 -- ---------------------------------------------------------------------------

@@ -116,7 +116,7 @@ sit on. Licence and the modification note: static/THIRD_PARTY.md. */}}
     <span class="graph" title="#{{.Seq}}"><span class="dot {{.Dot}}"></span></span>
     <span class="main">
       {{if .UserPreview}}<span class="u-preview">{{template "icon-sent"}}{{.UserPreview}}</span>{{end}}
-      <span class="badge-line">{{if .RequestKind}}<span class="badge kind">{{.RequestKind}}</span>{{else}}<span class="badge">{{.Badge}}</span>{{end}}{{if .ReasoningShaped}} <span class="hc shaped-glyph" tabindex="0" aria-label="reasoning changed by a rule">↯<span class="hc-body" role="tooltip"><span class="hc-k">reasoning changed</span>{{.ReasoningNote}}</span></span>{{end}}</span><span class="summary">{{if .SummaryIsReply}}{{template "icon-received"}}{{end}}{{.Summary}}</span>
+      <span class="badge-line">{{if .RequestKind}}<span class="badge kind">{{.RequestKind}}</span>{{else}}<span class="badge">{{.Badge}}</span>{{end}}{{if .ReasoningShaped}} <span class="hc shaped-glyph" tabindex="0" aria-label="reasoning changed by a rule">↯<span class="hc-body" role="tooltip"><span class="hc-k">reasoning changed</span>{{.ReasoningNote}}</span></span>{{end}}{{with .Inspector.Flags}} <span class="hc flag-glyph" tabindex="0" aria-label="flagged phrase in the reply">⚑<span class="hc-body" role="tooltip"><span class="hc-k">flagged in the reply</span>{{range $i, $f := .}}{{if $i}}, {{end}}&quot;{{$f.Phrase}}&quot; in {{$f.Place}}{{end}}</span></span>{{end}}</span><span class="summary">{{if .SummaryIsReply}}{{template "icon-received"}}{{end}}{{.Summary}}</span>
       {{template "row-error" .}}
     </span>
     <span class="side"><span title="{{cost .CostUSD .RealCostUSD}}">{{costCents .CostUSD .RealCostUSD}}</span><span>{{dur .LatencyMs}}</span></span>

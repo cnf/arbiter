@@ -574,9 +574,10 @@ guardrails:
         mode: "prefix"
         strip: false
 
-  # Checks on the model's reply (type: response_rewrite). While there is any
-  # entry here, streamed replies are held back until complete, then sent. See
-  # docs/examples/guardrail-response-rewrite.yaml.
+  # Checks on the model's reply. response_rewrite strips, replaces or blocks
+  # text; while there is one, streamed replies are held back until complete.
+  # response_flag only marks the request in the UI. See
+  # docs/examples/guardrail-response-rewrite.yaml and guardrail-response-flag.yaml.
   post: []
 
 # Session affinity: once a request is routed, the conversation is pinned to

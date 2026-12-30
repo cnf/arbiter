@@ -439,6 +439,25 @@
           "if": {
             "properties": {
               "type": {
+                "const": "response_flag"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "config": {
+                "$ref": "#/definitions/ResponseFlagOptions"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
                 "const": "response_rewrite"
               }
             },
@@ -504,10 +523,11 @@
           "type": "string"
         },
         "type": {
-          "description": "Under pre: system_prompt, rate_limit, prompt_rewrite or unpin. Under post: response_rewrite.",
+          "description": "Under pre: system_prompt, rate_limit, prompt_rewrite or unpin. Under post: response_rewrite or response_flag.",
           "enum": [
             "prompt_rewrite",
             "rate_limit",
+            "response_flag",
             "response_rewrite",
             "system_prompt",
             "unpin"
@@ -522,7 +542,7 @@
       "description": "Defines pre/post guardrails.",
       "properties": {
         "post": {
-          "description": "Applied to each response before it is returned, in order. While any is set, streamed replies are held back until complete, then sent.",
+          "description": "Applied to each response before it is returned, in order. While a response_rewrite is set, streamed replies are held back until complete, then sent.",
           "items": {
             "$ref": "#/definitions/GuardrailConfig"
           },
@@ -1087,6 +1107,27 @@
         "per_minute": {
           "description": "Most requests in any 60 seconds. Omitted or 0 means no such limit.",
           "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "ResponseFlagOptions": {
+      "additionalProperties": false,
+      "description": "The config of a \"response_flag\" guardrail: mark a request in the UI when the model's reply contains one of these phrases. The reply itself is not changed or held back. Goes under guardrails.post.",
+      "properties": {
+        "phrases": {
+          "description": "The phrases to look for, ignoring case, as whole words. A phrase ending in * accepts any word ending: \"circumvent*\" also finds \"circumventing\". Required.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "where": {
+          "description": "To look: reasoning, text and tool_calls (the arguments, which include the instructions given to subagents). Default: all three.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         }
       },
       "type": "object"

@@ -296,3 +296,14 @@ type FailedAttempt struct {
 	// says nothing against the model, so it does not count as failing.
 	TooLong bool
 }
+
+// ReplyFlag is one phrase a response_flag guardrail found in a model's reply
+// (#165). It marks the request for the operator; the reply is not changed.
+type ReplyFlag struct {
+	Guardrail string
+	Phrase    string // as configured
+	Place     string // "reasoning", "text" or "tool call <name>"
+	// Excerpt is the text around the hit. It is reply content, so it is empty
+	// when content capture is off or the content has expired.
+	Excerpt string
+}

@@ -445,6 +445,11 @@ func (p *Pipeline) executeStream(ctx context.Context, traceID string, route type
 
 		usage.CostUSD = p.computeCost(served.Provider, served.Model, usage)
 
+		var flags []types.ReplyFlag
+		if len(p.replyFlaggers) > 0 {
+			flags = p.flagReply(ctx, contentCapture.contentBlocks())
+		}
+
 		// replyErr is what a held reply's client gets instead of the reply.
 		var replyErr error
 		switch {
@@ -500,6 +505,7 @@ func (p *Pipeline) executeStream(ctx context.Context, traceID string, route type
 			Stream:           true,
 			Content:          contentOrNil(respContent),
 			StopReason:       stopReason,
+			Flags:            flags,
 			ToolCalls:        streamedToolCallNames(contentCapture.toolCalls),
 			Headers:          headers,
 			ReplyHeaders:     upstream.ReplyHeadersFrom(ctx).Get(),

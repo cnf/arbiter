@@ -61,6 +61,17 @@ trip (transcript.js moves the full text into the content modal). */}}
 
   {{if .Error}}<div class="error-block{{if eq .StatusCode 499}} cancel{{end}}"><b>{{or (outcome .StatusCode .Error .ErrorOrigin) "request-level error"}}</b><br>{{.Error}}</div>{{end}}
 
+  {{with .Inspector.Flags}}
+  <div class="f-section reply-flags">
+    <div class="label"><span class="flag-glyph">⚑</span> flagged in the reply</div>
+    {{range .}}
+    <div class="reply-flag"><b>{{.Phrase}}</b> <span class="sub">in {{.Place}} · {{.Guardrail}}</span>
+      <div class="{{if .Excerpt}}excerpt{{else}}sub{{end}}">{{or .Excerpt "(text not stored)"}}</div>
+    </div>
+    {{end}}
+  </div>
+  {{end}}
+
   {{/* ShowSignals and Signals are both derived once in buildTurn (see
   signalStateFor) rather than re-derived here from the row's fields. */}}
   {{if .Inspector.ShowSignals}}

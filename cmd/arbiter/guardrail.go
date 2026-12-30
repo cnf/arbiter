@@ -62,8 +62,9 @@ func buildGuardrail(gc config.GuardrailConfig, counts guardrail.CountSource) (gu
 	}
 }
 
-// buildPostGuardrail builds one guardrails.post entry.
-func buildPostGuardrail(gc config.GuardrailConfig) (guardrail.PostGuardrail, error) {
+// buildPostGuardrail builds one guardrails.post entry: a guardrail that may
+// change or refuse the reply, or one that only flags it. The other is nil.
+func buildPostGuardrail(gc config.GuardrailConfig) (guardrail.PostGuardrail, guardrail.ReplyFlagger, error) {
 	switch gc.Type {
 	case "response_rewrite":
 		match, _ := gc.Config["match"].(string)
@@ -71,10 +72,28 @@ func buildPostGuardrail(gc config.GuardrailConfig) (guardrail.PostGuardrail, err
 		action, _ := gc.Config["action"].(string)
 		replacement, _ := gc.Config["replacement"].(string)
 		paragraphBoundary, _ := gc.Config["paragraph_boundary"].(string)
-		return guardrail.NewResponseRewriteGuardrail(
+		g, err := guardrail.NewResponseRewriteGuardrail(
 			gc.Name, match, mode, action, replacement, paragraphBoundary, intFromConfig(gc.Config, "block_status"))
+		if err != nil {
+			return nil, nil, err
+		}
+		return g, nil, nil
+	case "response_flag":
+		phrases, err := stringList(gc.Config, "phrases")
+		if err != nil {
+			return nil, nil, err
+		}
+		where, err := stringList(gc.Config, "where")
+		if err != nil {
+			return nil, nil, err
+		}
+		f, err := guardrail.NewResponseFlagGuardrail(gc.Name, phrases, where)
+		if err != nil {
+			return nil, nil, err
+		}
+		return nil, f, nil
 	default:
-		return nil, fmt.Errorf("unknown post guardrail type %q", gc.Type)
+		return nil, nil, fmt.Errorf("unknown post guardrail type %q", gc.Type)
 	}
 }
 

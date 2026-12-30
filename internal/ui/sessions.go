@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/cnf/arbiter/internal/store"
+	"github.com/cnf/arbiter/pkg/types"
 )
 
 // defaultWindow is the sessions index's default window. It matches the JSON
@@ -147,6 +148,10 @@ type laneRow struct {
 	// exists today (attachTraceChildren does not recurse), so this is a
 	// flat sum of each top-level line's Children.
 	SatelliteCount int
+
+	// Flagged is how many of the lane's requests have a flagged reply (#165),
+	// child threads included: those are collapsed, so the lane has to say it.
+	Flagged int
 
 	// Preview is the opening client message of the session (its earliest
 	// kind="client" row's first user-role request block), truncated to
@@ -443,10 +448,20 @@ func (h *Handler) buildLane(ctx context.Context, s store.SessionSummary, pinExpi
 		}
 	}
 
+	ids := make([]int64, len(rows))
+	for i, row := range rows {
+		ids[i] = row.ID
+	}
+	flags, err := h.reader.ReplyFlags(ctx, ids)
+	if err != nil {
+		h.logger.LogError(ctx, "warn", err, map[string]interface{}{"phase": "admin_ui_sessions_flags"})
+	}
+	lane.Flagged = len(flags)
+
 	mainRows, threads, byThread := splitThreads(rows)
-	lane.Lines = h.laneLines(s.Key, lane.ShortKey, mainRows)
+	lane.Lines = h.laneLines(s.Key, lane.ShortKey, mainRows, flags)
 	for i := range threads {
-		threads[i].Lines = h.laneLines(s.Key, lane.ShortKey, byThread[threads[i].Key])
+		threads[i].Lines = h.laneLines(s.Key, lane.ShortKey, byThread[threads[i].Key], flags)
 	}
 	lane.Threads = threads
 	for _, line := range lane.Lines {
@@ -458,10 +473,10 @@ func (h *Handler) buildLane(ctx context.Context, s store.SessionSummary, pinExpi
 // laneLines folds and nests one timeline's rows (the main thread or one child
 // thread) exactly as the requests page computes them, with each node's
 // open-in-transcript link filled in.
-func (h *Handler) laneLines(sessionKey, shortKey string, rows []store.RequestRow) []requestLineView {
+func (h *Handler) laneLines(sessionKey, shortKey string, rows []store.RequestRow, flags map[int64][]types.ReplyFlag) []requestLineView {
 	views := make([]requestRowView, 0, len(rows))
 	for _, row := range rows {
-		views = append(views, requestRowView{RequestRow: row, ShortSession: shortKey})
+		views = append(views, requestRowView{RequestRow: row, ShortSession: shortKey, Flags: flags[row.ID]})
 	}
 	lines := attachTraceChildren(foldRequestLines(views))
 	for i := range lines {

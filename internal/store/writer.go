@@ -150,8 +150,11 @@ type Event struct {
 	// failed (#145), stored in their own table. Client requests only: each
 	// classifier call has its own row.
 	FailedAttempts []types.FailedAttempt
-	Stream         bool
-	ToolCalls      []string
+	// Flags are the phrases response_flag guardrails found in the reply
+	// (#165), stored in their own table.
+	Flags     []types.ReplyFlag
+	Stream    bool
+	ToolCalls []string
 	// StopReason is the normalized upstream completion reason. Empty (stored
 	// NULL) when the upstream sent no terminal reason.
 	StopReason string
@@ -535,7 +538,7 @@ func (w *SQLiteWriter) run() {
 // a single transaction, so a request can never be half-stored (row without
 // bodies, or bodies without the row that references them).
 func writeEvent(ctx context.Context, db *sql.DB, ev Event) error {
-	if (ev.Content == nil || ev.Content.Empty()) && len(ev.FailedAttempts) == 0 {
+	if (ev.Content == nil || ev.Content.Empty()) && len(ev.FailedAttempts) == 0 && len(ev.Flags) == 0 {
 		// The common path: metadata only, no transaction needed.
 		return insertRequest(ctx, db, ev)
 	}
@@ -551,6 +554,9 @@ func writeEvent(ctx context.Context, db *sql.DB, ev Event) error {
 		return err
 	}
 	if err := insertFailedAttempts(ctx, tx, id, ev); err != nil {
+		return err
+	}
+	if err := insertReplyFlags(ctx, tx, id, ev.Flags); err != nil {
 		return err
 	}
 	if ev.Content != nil && !ev.Content.Empty() {

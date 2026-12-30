@@ -29,10 +29,11 @@ var (
 		"prompt_rewrite":   reflect.TypeOf(PromptRewriteOptions{}),
 		"unpin":            reflect.TypeOf(UnpinOptions{}),
 		"response_rewrite": reflect.TypeOf(ResponseRewriteOptions{}),
+		"response_flag":    reflect.TypeOf(ResponseFlagOptions{}),
 	}
 	// postGuardrailTypes are the guardrail types that act on the reply. They
 	// go under guardrails.post, all others under guardrails.pre.
-	postGuardrailTypes = map[string]bool{"response_rewrite": true}
+	postGuardrailTypes = map[string]bool{"response_rewrite": true, "response_flag": true}
 )
 
 // ComponentOptions returns, per component kind ("classifier", "router",

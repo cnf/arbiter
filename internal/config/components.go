@@ -286,3 +286,16 @@ type ResponseRewriteOptions struct {
 	// HTTP status the client gets instead of a blocked reply (default 403).
 	BlockStatus int `yaml:"block_status,omitempty"`
 }
+
+// ResponseFlagOptions is the config of a "response_flag" guardrail: mark a
+// request in the UI when the model's reply contains one of these phrases. The
+// reply itself is not changed or held back. Goes under guardrails.post.
+type ResponseFlagOptions struct {
+	// The phrases to look for, ignoring case, as whole words. A phrase ending
+	// in * accepts any word ending: "circumvent*" also finds "circumventing".
+	// Required.
+	Phrases []string `yaml:"phrases,omitempty"`
+	// Where to look: reasoning, text and tool_calls (the arguments, which
+	// include the instructions given to subagents). Default: all three.
+	Where []string `yaml:"where,omitempty"`
+}

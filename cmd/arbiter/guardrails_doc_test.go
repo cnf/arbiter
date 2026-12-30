@@ -46,6 +46,7 @@ func TestGuardrailDocTypesAreBuildable(t *testing.T) {
 		"unpin":          {"match": "#reclassify"},
 
 		"response_rewrite": {"match": "test"},
+		"response_flag":    {"phrases": []interface{}{"test"}},
 	}
 
 	for _, m := range matches {
@@ -59,7 +60,7 @@ func TestGuardrailDocTypesAreBuildable(t *testing.T) {
 			gc := config.GuardrailConfig{Name: "doc-" + typeName, Type: typeName, Config: cfg}
 			_, err := buildGuardrail(gc, nil)
 			if err != nil {
-				_, err = buildPostGuardrail(gc)
+				_, _, err = buildPostGuardrail(gc)
 			}
 			if err != nil {
 				t.Errorf("docs/guardrails.md documents guardrail type %q but it does not build: %v", typeName, err)

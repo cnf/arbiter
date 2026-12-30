@@ -206,6 +206,8 @@ func (p *Pipeline) Execute(ctx context.Context, payload []byte, format string, t
 	stopReason := resp.StopReason
 	resp.TraceID = traceID
 
+	flags := p.flagReply(ctx, resp.Content)
+
 	// A refused reply was still made and paid for, so it is recorded below
 	// like any other, with the refusal as its outcome (#152). The same goes
 	// for a reply that cannot be put in the client's format.
@@ -269,6 +271,7 @@ func (p *Pipeline) Execute(ctx context.Context, payload []byte, format string, t
 		ErrorOrigin:          errOrigin,
 		ToolCalls:            toolCallNames(resp.Content),
 		StopReason:           stopReason,
+		Flags:                flags,
 		Headers:              headers,
 		ReplyHeaders:         upstream.ReplyHeadersFrom(ctx).Get(),
 	})

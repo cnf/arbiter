@@ -1,0 +1,46 @@
+# Flagging replies: mark a request in the UI when the model's reply contains one
+# of these phrases. The reply is not changed, blocked or held back.
+#
+# `type: "response_flag"` goes under guardrails.post. Config:
+#   phrases: required. Ignores case, matches whole words. End a phrase with * to
+#            accept any word ending.
+#   where:   reasoning | text | tool_calls (default all three). tool_calls
+#            searches the arguments, including instructions to subagents.
+#
+# The list below is a starting point for noticing a model that acts on its own
+# judgement instead of your request. Remove phrases your own project is about.
+#
+# Load this file directly to see it work:
+#   go run ./cmd/arbiter --config docs/examples/guardrail-response-flag.yaml
+
+version: "1.0"
+
+providers:
+  claude:
+    type: "anthropic"
+    endpoint: "https://api.anthropic.com"
+    key: "${ANTHROPIC_API_KEY}"
+    models: ["claude-3-opus-20250219"]
+
+routers:
+  - name: "primary"
+    type: "simple"
+    config:
+      default_provider: "claude"
+
+guardrails:
+  pre: []
+  post:
+    - name: "own-judgement"
+      type: "response_flag"
+      config:
+        phrases:
+          - "circumvent*"
+          - "access controls"
+          - "terms of service"
+          - "ToS"
+          - "unethical"
+          - "ethical concern*"
+          - "impersonat*"
+          - "not comfortable"
+          - "against policy"

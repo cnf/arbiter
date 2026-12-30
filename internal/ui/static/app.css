@@ -600,6 +600,15 @@ header.top .themebtn svg {
   background: var(--warn); display: inline-block;
 }
 .node.shaped::after { position: absolute; top: -5px; right: -5px; z-index: 3; }
+/* #165: a phrase from a response_flag guardrail is in the reply. Text colour,
+ * not a status one: the request itself did not fail. */
+.flag-glyph { color: var(--text); font-family: var(--sans); }
+/* Beside the node, not above it: the timeline clips what sticks out on top. */
+.node > .flag-glyph { position: absolute; top: -6px; left: calc(100% + 6px); z-index: 3; font-size: 13px; line-height: 1; pointer-events: none; }
+.entry .row .main .flag-glyph { font-size: 12.5px; cursor: help; }
+.reply-flag { font-size: 14px; margin-top: 8px; overflow-wrap: anywhere; }
+.reply-flag .sub { font-size: 12.5px; color: var(--text-faint); }
+.reply-flag .excerpt { margin-top: 4px; padding: 6px 10px; border-left: 2px solid var(--border-strong); color: var(--text-dim); }
 .hint.changed { color: var(--warn); }
 .node.sat {
   width: 10px; height: 10px;

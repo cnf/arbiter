@@ -135,6 +135,12 @@ func guardrailSummary(g config.GuardrailConfig) string {
 		return orDefault(s("action"), "?") + " text matching"
 	case "response_rewrite":
 		return orDefault(s("action"), "strip") + " reply text matching"
+	case "response_flag":
+		n := 0
+		if l, ok := g.Config["phrases"].([]interface{}); ok {
+			n = len(l)
+		}
+		return fmt.Sprintf("flags replies containing any of %d phrases", n)
 	case "unpin":
 		return "re-route the conversation when the last message matches"
 	}

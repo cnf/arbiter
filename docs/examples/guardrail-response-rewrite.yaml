@@ -6,7 +6,7 @@
 # match in the reply's text is rewritten; reasoning and tool calls are not
 # searched.
 #
-# While guardrails.post has any entry, streamed replies are held back until the
+# While guardrails.post has a response_rewrite, streamed replies are held back until the
 # model is done, then checked and sent.
 #
 # Load this file directly to see it work:

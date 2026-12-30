@@ -277,6 +277,9 @@ type transcriptInspector struct {
 	// capture" are different answers and the store keeps them apart.
 	CaptureOff bool
 
+	// Flags are the phrases found in this request's reply (#165).
+	Flags []types.ReplyFlag
+
 	// ContentLoaded records that a content read was attempted, so a turn whose
 	// read failed is not presented as a turn with no content.
 	ContentLoaded bool
@@ -681,6 +684,12 @@ func (h *Handler) buildTurns(r *http.Request, rows []store.RequestRow, offset in
 	} else {
 		page.attempts = attempts
 	}
+	if flags, err := h.reader.ReplyFlags(ctx, ids); err != nil {
+		h.logger.LogError(ctx, "warn", err,
+			map[string]interface{}{"phase": "admin_ui_transcript_flags"})
+	} else {
+		page.flags = flags
+	}
 
 	// The parent's turn number is needed by each child's "back to parent"
 	// link, so numbering happens before the children are built.
@@ -755,6 +764,7 @@ type transcriptPageContent struct {
 	extras         map[int64]store.RequestExtra
 	usage          map[int64][]store.ContextPart
 	attempts       map[int64][]types.FailedAttempt
+	flags          map[int64][]types.ReplyFlag
 	contentLoaded  bool
 }
 
@@ -866,6 +876,7 @@ func (h *Handler) buildTurn(r *http.Request, row store.RequestRow, seq int, page
 	extra := page.extras[row.ID]
 	turn.Inspector.Confidence = extra.Confidence
 	turn.Inspector.Headers = extra.Headers
+	turn.Inspector.Flags = page.flags[row.ID]
 	turn.Inspector.ReplyHeaders = extra.ReplyHeaders
 	turn.Inspector.Stream = streamSpanFor(row)
 	turn.Inspector.ContextUsage = buildContextUsage(page.usage[row.ID],

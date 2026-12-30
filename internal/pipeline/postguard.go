@@ -8,6 +8,25 @@ import (
 	"github.com/cnf/arbiter/pkg/types"
 )
 
+// flagReply runs the response_flag guardrails on what the model said, so call
+// it before a post-guardrail changes the reply.
+func (p *Pipeline) flagReply(ctx context.Context, reply []types.ContentBlock) []types.ReplyFlag {
+	var out []types.ReplyFlag
+	for _, f := range p.replyFlaggers {
+		flags := f.Flag(reply)
+		if len(flags) > 0 {
+			p.logger.LogGuardrail(ctx, f.Name(), "flagged", false)
+		}
+		out = append(out, flags...)
+	}
+	if !p.captureContent {
+		for i := range out {
+			out[i].Excerpt = ""
+		}
+	}
+	return out
+}
+
 // applyPostGuardrails runs guardrails.post on a complete reply, in order. An
 // error is a refusal: the client must not get the reply.
 func (p *Pipeline) applyPostGuardrails(ctx context.Context, resp *types.NormalizedResponse, served types.Route) (*types.NormalizedResponse, error) {

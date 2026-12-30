@@ -31,8 +31,9 @@ Types, in the order you are likely to reach for them:
 | `prompt_rewrite` | matches client-injected prompt text and strips, replaces or blocks it (see Prompt rewriting) |
 | `unpin` | clears this conversation's session-affinity pin when the request's **last message** carries a marker, so it re-classifies and re-routes (see Unpinning a conversation) |
 | `response_rewrite` | matches text in the model's **reply** and strips, replaces or blocks it (see Rewriting replies) |
+| `response_flag` | marks the request in the UI when the model's reply contains one of your phrases (see Flagging replies) |
 
-`response_rewrite` goes under `post`, all other types under `pre`. A type in the
+The two `response_` types go under `post`, all other types under `pre`. A type in the
 wrong list is a config-load error, because it would never do anything there.
 
 A typo'd `type` is caught at build time by a test that reads this table out of
@@ -213,10 +214,10 @@ and `block_status` as `prompt_rewrite`, with these differences:
   anchor to the start of a text block, so they match at most once per block.
 
 **Streamed replies are held back.** Text that was already sent cannot be taken
-back, so while `guardrails.post` has any entry, Arbiter collects each streamed
+back, so while `guardrails.post` has a `response_rewrite`, Arbiter collects each streamed
 reply completely, checks it, and then sends it. The client sees nothing until the
 model is done, and a client with a short timeout may give up on a long reply.
-With `post: []` streaming is unchanged.
+Without one, streaming is unchanged.
 
 **A blocked reply is an error, not an empty answer.** The client gets
 `block_status` (default 403), streamed or not. The model was called and paid for,
@@ -224,3 +225,39 @@ so the request is recorded with its tokens and cost, the error, and, with conten
 capture on, the reply the model gave. For a rewritten reply the stored text is
 what the client received. If a held stream breaks off, the client gets an error
 instead of the partial reply.
+
+## Flagging replies
+
+`response_flag` goes under `guardrails.post`. It looks for phrases in the
+model's reply and marks the request when it finds one. It is meant for noticing a
+model that acts on its own judgement instead of your request, for example one
+that removes working code because it considers it unethical. A complete, loadable
+config with a list of phrases to start from is in
+**[docs/examples/guardrail-response-flag.yaml](examples/guardrail-response-flag.yaml)**.
+
+```yaml
+guardrails:
+  post:
+    - name: "own-judgement"
+      type: "response_flag"
+      config:
+        phrases: ["terms of service", "unethical", "circumvent*"]
+```
+
+- **It only marks.** The reply is not changed, blocked or held back, streamed or
+  not. The marks come after the fact: the client may already have run the tool
+  calls.
+- **`phrases`** ignore case and match whole words. End one with `*` to accept any
+  word ending.
+- **`where`** limits the search to `reasoning`, `text` or `tool_calls`. The
+  default is all three. Tool calls are searched in their arguments, which include
+  the instructions a model gives its subagents.
+
+A flagged request has a ⚑ on the Sessions page and in the transcript, where the
+inspector shows each phrase with the text around it. That text is only stored
+with `storage.capture_content` on, and is removed with the rest of the content.
+It is taken from what the model said, before a `response_rewrite` changes it.
+
+It has two limits. It finds words, not intentions, so a project that is about one
+of these topics gives false alarms. And a model that does not say why it does
+something is not found, nor is one whose provider does not return its reasoning.

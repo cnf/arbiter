@@ -502,7 +502,7 @@
         },
         {
           "name": "type",
-          "doc": "Under pre: system_prompt, rate_limit, prompt_rewrite or unpin. Under post: response_rewrite.",
+          "doc": "Under pre: system_prompt, rate_limit, prompt_rewrite or unpin. Under post: response_rewrite or response_flag.",
           "value": {
             "kind": "string"
           }
@@ -521,6 +521,7 @@
             "options": {
               "prompt_rewrite": "PromptRewriteOptions",
               "rate_limit": "RateLimitOptions",
+              "response_flag": "ResponseFlagOptions",
               "response_rewrite": "ResponseRewriteOptions",
               "system_prompt": "SystemPromptOptions",
               "unpin": "UnpinOptions"
@@ -546,7 +547,7 @@
         },
         {
           "name": "post",
-          "doc": "Applied to each response before it is returned, in order. While any is set, streamed replies are held back until complete, then sent.",
+          "doc": "Applied to each response before it is returned, in order. While a response_rewrite is set, streamed replies are held back until complete, then sent.",
           "value": {
             "kind": "list",
             "elem": {
@@ -1388,6 +1389,32 @@
           "doc": "Most requests per day, resetting at 00:00 UTC. Omitted or 0 means no such limit.",
           "value": {
             "kind": "int"
+          }
+        }
+      ]
+    },
+    "ResponseFlagOptions": {
+      "name": "ResponseFlagOptions",
+      "doc": "The config of a \"response_flag\" guardrail: mark a request in the UI when the model's reply contains one of these phrases. The reply itself is not changed or held back. Goes under guardrails.post.",
+      "fields": [
+        {
+          "name": "phrases",
+          "doc": "The phrases to look for, ignoring case, as whole words. A phrase ending in * accepts any word ending: \"circumvent*\" also finds \"circumventing\". Required.",
+          "value": {
+            "kind": "list",
+            "elem": {
+              "kind": "string"
+            }
+          }
+        },
+        {
+          "name": "where",
+          "doc": "To look: reasoning, text and tool_calls (the arguments, which include the instructions given to subagents). Default: all three.",
+          "value": {
+            "kind": "list",
+            "elem": {
+              "kind": "string"
+            }
           }
         }
       ]

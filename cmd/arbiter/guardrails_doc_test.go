@@ -44,6 +44,9 @@ func TestGuardrailDocTypesAreBuildable(t *testing.T) {
 		"rate_limit":     {"per_minute": 1},
 		"prompt_rewrite": {"match": "test", "mode": "prefix", "action": "strip"},
 		"unpin":          {"match": "#reclassify"},
+
+		"response_rewrite": {"match": "test"},
+		"response_flag":    {"phrases": []interface{}{"test"}},
 	}
 
 	for _, m := range matches {
@@ -55,7 +58,11 @@ func TestGuardrailDocTypesAreBuildable(t *testing.T) {
 					"if the type is real, add it here — if it is not, the docs are wrong", typeName)
 			}
 			gc := config.GuardrailConfig{Name: "doc-" + typeName, Type: typeName, Config: cfg}
-			if _, err := buildGuardrail(gc, nil); err != nil {
+			_, err := buildGuardrail(gc, nil)
+			if err != nil {
+				_, _, err = buildPostGuardrail(gc)
+			}
+			if err != nil {
 				t.Errorf("docs/guardrails.md documents guardrail type %q but it does not build: %v", typeName, err)
 			}
 		})
@@ -88,9 +95,13 @@ func TestGuardrailDocTypesCoverTheSwitch(t *testing.T) {
 		src.Write(b)
 		src.WriteString("\n")
 	}
-	body := regexp.MustCompile(`(?s)func buildGuardrail\(.*?\n\}\n`).FindString(src.String())
-	if body == "" {
-		t.Fatal("could not find buildGuardrail in the package sources")
+	var body string
+	for _, name := range []string{"buildGuardrail", "buildPostGuardrail"} {
+		fn := regexp.MustCompile(`(?s)func ` + name + `\(.*?\n\}\n`).FindString(src.String())
+		if fn == "" {
+			t.Fatalf("could not find %s in the package sources", name)
+		}
+		body += fn
 	}
 	cases := regexp.MustCompile(`(?m)^\tcase "([a-z_]+)":`).FindAllStringSubmatch(body, -1)
 	if len(cases) == 0 {

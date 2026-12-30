@@ -125,10 +125,10 @@ func TestJSONSchemaShape(t *testing.T) {
 		t.Errorf("field descriptions missing: %v", prov.Properties["timeout"])
 	}
 	gr := s.Definitions["GuardrailConfig"]
-	if len(gr.AllOf) != 4 {
-		t.Errorf("guardrail config: want one if/then per type (4), got %d", len(gr.AllOf))
+	if len(gr.AllOf) != 6 {
+		t.Errorf("guardrail config: want one if/then per type (6), got %d", len(gr.AllOf))
 	}
-	if enum, _ := gr.Properties["type"]["enum"].([]interface{}); len(enum) != 4 {
+	if enum, _ := gr.Properties["type"]["enum"].([]interface{}); len(enum) != 6 {
 		t.Errorf("guardrail type enum = %v", gr.Properties["type"]["enum"])
 	}
 	if !strings.Contains(string(gr.AllOf[0]), `"#/definitions/PromptRewriteOptions"`) {

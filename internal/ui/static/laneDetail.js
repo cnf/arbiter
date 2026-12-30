@@ -93,6 +93,7 @@
       // #88: Arbiter changed the reasoning sent upstream (a rule's set:, or a
       // wire-format mapping) — marked as a change, never as the client's own.
       (d.reasoning ? '<div class="hint changed">reasoning changed: ' + esc(d.reasoning) + "</div>" : "") +
+      (d.flags ? '<div class="hint">⚑ flagged in the reply: ' + esc(d.flags) + "</div>" : "") +
       openLink +
       "</div>";
   }

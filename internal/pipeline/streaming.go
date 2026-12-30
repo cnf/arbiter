@@ -10,6 +10,7 @@ import (
 	"github.com/cnf/arbiter/internal/store"
 	"github.com/cnf/arbiter/internal/translator"
 	"github.com/cnf/arbiter/internal/upstream"
+	arbitererrors "github.com/cnf/arbiter/pkg/errors"
 	"github.com/cnf/arbiter/pkg/types"
 )
 
@@ -326,9 +327,15 @@ func (p *Pipeline) executeStream(ctx context.Context, traceID string, route type
 	// the failure rather than an optimistic success. Recording happens after
 	// the event channel drains, where both usage and the terminal error are
 	// known.
+	//
+	// With post-guardrails configured the reply is held back whole instead:
+	// text already sent cannot be taken back (#152). relay then runs before
+	// this function returns, so a refused reply, or a stream that broke off,
+	// gets a real HTTP status rather than a 200 that ends early.
 	out := make(chan *types.NormalizedStreamEvent)
-	go func() {
-		defer close(out)
+	hold := len(p.postGuardrails) > 0
+	var held []*types.NormalizedStreamEvent
+	relay := func() error {
 		streamStart := time.Now()
 		var usage types.Usage
 		// actualModel captures the upstream's own reported model before the
@@ -415,7 +422,11 @@ func (p *Pipeline) executeStream(ctx context.Context, traceID string, route type
 			if evt.ToolCallID != "" || evt.ToolCallName != "" || evt.DeltaType == "tool_use_delta" {
 				contentCapture.appendToolCall(evt)
 			}
-			out <- evt
+			if hold {
+				held = append(held, evt)
+			} else {
+				out <- evt
+			}
 		}
 
 		// Drain-then-read: the contract SendStream documents. A nil error is
@@ -433,6 +444,25 @@ func (p *Pipeline) executeStream(ctx context.Context, traceID string, route type
 		}
 
 		usage.CostUSD = p.computeCost(served.Provider, served.Model, usage)
+
+		var flags []types.ReplyFlag
+		if len(p.replyFlaggers) > 0 {
+			flags = p.flagReply(ctx, contentCapture.contentBlocks())
+		}
+
+		// replyErr is what a held reply's client gets instead of the reply.
+		var replyErr error
+		switch {
+		case !hold:
+		case streamErr != nil:
+			replyErr = arbitererrors.NewUpstreamError(served.Provider, status, "the reply broke off before it was complete", streamErr)
+		default:
+			held, replyErr = p.guardHeldStream(ctx, held, contentCapture, stopReason, usage, served)
+			if replyErr != nil {
+				status, errMsg, errOrigin = arbitererrors.StatusFor(replyErr), replyErr.Error(), "arbiter"
+			}
+		}
+
 		// Content capture on the streaming path. The response half is rebuilt
 		// from the accumulated deltas, since the text arrives in fragments; the
 		// REQUEST half is the capture taken before pre-guardrails at the top of
@@ -475,11 +505,30 @@ func (p *Pipeline) executeStream(ctx context.Context, traceID string, route type
 			Stream:           true,
 			Content:          contentOrNil(respContent),
 			StopReason:       stopReason,
+			Flags:            flags,
 			ToolCalls:        streamedToolCallNames(contentCapture.toolCalls),
 			Headers:          headers,
 			ReplyHeaders:     upstream.ReplyHeadersFrom(ctx).Get(),
 		})
-	}()
+		return replyErr
+	}
+
+	if hold {
+		if err := relay(); err != nil {
+			return nil, err
+		}
+		// Room for every event, so nothing is left waiting if the client goes.
+		out = make(chan *types.NormalizedStreamEvent, len(held))
+		for _, evt := range held {
+			out <- evt
+		}
+		close(out)
+	} else {
+		go func() {
+			defer close(out)
+			_ = relay() // only a held reply has an error to return
+		}()
+	}
 
 	// The HTTP handler consumes this and flushes events as SSE.
 	return &upstream.StreamResponse{EventChan: out}, nil

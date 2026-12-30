@@ -14,13 +14,16 @@ package ui
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/gorilla/mux"
 
 	"github.com/cnf/arbiter/internal/store"
+	"github.com/cnf/arbiter/pkg/types"
 )
 
 // maxRequestRows is the page size for the two readers that need every row the
@@ -42,6 +45,7 @@ const maxRequestRows = 500
 type requestRowView struct {
 	store.RequestRow
 	ShortSession string
+	Flags        []types.ReplyFlag // #165
 }
 
 // RoutingChain collapses a request's routing facts into the fewest segments
@@ -166,6 +170,20 @@ type requestLineView struct {
 	// nested") only makes sense for a title line, and Children/IsChild alone
 	// already say everything a classifier line needs to say.
 	TitleParentState titleParentState
+}
+
+// FlagText says which phrases were flagged in this line's replies (#165), over
+// every request folded into it. Empty when none were.
+func (l requestLineView) FlagText() string {
+	var parts []string
+	for _, row := range l.Rows {
+		for _, f := range row.Flags {
+			if s := fmt.Sprintf("%q in %s", f.Phrase, f.Place); !slices.Contains(parts, s) {
+				parts = append(parts, s)
+			}
+		}
+	}
+	return strings.Join(parts, ", ")
 }
 
 // titleParentState is the three-way answer a title line needs and a

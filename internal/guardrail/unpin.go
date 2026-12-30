@@ -150,11 +150,6 @@ func (g *UnpinGuardrail) ApplyPre(ctx context.Context, req *types.NormalizedRequ
 	return req, nil
 }
 
-func (g *UnpinGuardrail) ApplyPost(ctx context.Context, resp *types.NormalizedResponse, route types.Route) (*types.NormalizedResponse, error) {
-	// No-op for post — clearing a pin is a pre-request concern.
-	return resp, nil
-}
-
 // lastMessageTextBlocks returns pointers to the text blocks of the request's
 // FINAL message, in order. Pointers so a caller (the strip path) can rewrite
 // the text in place. Non-text blocks are skipped: a tool_result or attachment

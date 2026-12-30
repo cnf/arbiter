@@ -1070,7 +1070,8 @@ shown" (#5) — a request Arbiter refused is not a separate, invisible class of
 traffic, so it appears in the requests list, `/admin/stats`, and every cost
 aggregate exactly like a served request. Cost is `0` when nothing reached a
 provider (the common case — a guardrail or routing refusal happens before any
-upstream call); a failure *after* an upstream call already went through the
+upstream call); a reply refused by a post-guardrail was already paid for, so
+its row has the provider, model, tokens and cost; a failure *after* an upstream call already went through the
 upstream-failure path, which records the real spend. A refusal this early has
 no resolved `provider`/`model` — those columns are blank, which reads as
 "never got that far" rather than a defect. (A translation failure — the

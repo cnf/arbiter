@@ -117,11 +117,16 @@ func buildPipeline(cfg *config.Config, logger logging.Logger, writer store.Write
 			pinClearers = append(pinClearers, c)
 		}
 	}
-	postGuardrails := make([]guardrail.Guardrail, 0, len(cfg.Guardrails.Post))
+	postGuardrails := make([]guardrail.PostGuardrail, 0, len(cfg.Guardrails.Post))
+	var flaggers []guardrail.ReplyFlagger
 	for _, gc := range cfg.Guardrails.Post {
-		g, err := buildGuardrail(gc, countSource(reader))
+		g, f, err := buildPostGuardrail(gc)
 		if err != nil {
 			return nil, fmt.Errorf("guardrail %q: %w", gc.Name, err)
+		}
+		if f != nil {
+			flaggers = append(flaggers, f)
+			continue
 		}
 		postGuardrails = append(postGuardrails, g)
 	}
@@ -164,6 +169,7 @@ func buildPipeline(cfg *config.Config, logger logging.Logger, writer store.Write
 	// store, which only exists once the pipeline is built — so it is handed
 	// over here, after construction, not through the guardrail constructors.
 	p.SetGuardrailPins(pinClearers...)
+	p.SetReplyFlaggers(flaggers...)
 	// Budget caps and request limits (#14). The ledger is shared across reloads like the
 	// cooldowns; classifiers pick their own provider, so they get the check.
 	p.SetLedger(ledger)

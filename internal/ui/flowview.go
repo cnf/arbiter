@@ -105,7 +105,7 @@ func guardrailItems(gs []config.GuardrailConfig, path string) []flowItem {
 	out := make([]flowItem, 0, len(gs))
 	for _, g := range gs {
 		item := flowItem{Name: g.Name, Type: g.Type, Anchor: path + "[]", Summary: guardrailSummary(g)}
-		if g.Type == "prompt_rewrite" || g.Type == "unpin" {
+		if g.Type == "prompt_rewrite" || g.Type == "response_rewrite" || g.Type == "unpin" {
 			m, _ := g.Config["match"].(string)
 			item.Pattern = clip(strings.ReplaceAll(m, "\n", "⏎"), 50)
 		}
@@ -133,6 +133,14 @@ func guardrailSummary(g config.GuardrailConfig) string {
 		return "limits requests to " + strings.Join(parts, ", ")
 	case "prompt_rewrite":
 		return orDefault(s("action"), "?") + " text matching"
+	case "response_rewrite":
+		return orDefault(s("action"), "strip") + " reply text matching"
+	case "response_flag":
+		n := 0
+		if l, ok := g.Config["phrases"].([]interface{}); ok {
+			n = len(l)
+		}
+		return fmt.Sprintf("flags replies containing any of %d phrases", n)
 	case "unpin":
 		return "re-route the conversation when the last message matches"
 	}

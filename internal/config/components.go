@@ -266,3 +266,36 @@ type UnpinOptions struct {
 	// When true, the marker is removed from the message before it is sent.
 	Strip bool `yaml:"strip,omitempty"`
 }
+
+// ResponseRewriteOptions is the config of a "response_rewrite" guardrail: find
+// text in the model's reply and strip, replace or block it. Goes under
+// guardrails.post.
+type ResponseRewriteOptions struct {
+	// The text to look for in the reply. Required.
+	Match string `yaml:"match,omitempty"`
+	// How match is compared: exact, prefix (default), line_exact,
+	// line_prefix, paragraph_exact, paragraph_prefix or regex.
+	Mode string `yaml:"mode,omitempty"`
+	// What to do with every match: strip (default), replace, block or
+	// strip_paragraph.
+	Action string `yaml:"action,omitempty"`
+	// The text a replace action puts in place of each match.
+	Replacement string `yaml:"replacement,omitempty"`
+	// The paragraph separator strip_paragraph uses (default a newline, "\n").
+	ParagraphBoundary string `yaml:"paragraph_boundary,omitempty"`
+	// HTTP status the client gets instead of a blocked reply (default 403).
+	BlockStatus int `yaml:"block_status,omitempty"`
+}
+
+// ResponseFlagOptions is the config of a "response_flag" guardrail: mark a
+// request in the UI when the model's reply contains one of these phrases. The
+// reply itself is not changed or held back. Goes under guardrails.post.
+type ResponseFlagOptions struct {
+	// The phrases to look for, ignoring case, as whole words. A phrase ending
+	// in * accepts any word ending: "circumvent*" also finds "circumventing".
+	// Required.
+	Phrases []string `yaml:"phrases,omitempty"`
+	// Where to look: reasoning, text and tool_calls (the arguments, which
+	// include the instructions given to subagents). Default: all three.
+	Where []string `yaml:"where,omitempty"`
+}

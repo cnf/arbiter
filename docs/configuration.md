@@ -151,7 +151,7 @@ routers:
 
 guardrails:
   pre: []                              # system_prompt, rate_limit, prompt_rewrite, unpin
-  post: []
+  post: []                             # response_rewrite (holds back streamed replies), response_flag
 
 routing:
   fallback_providers: ["gpt4"]         # tried in order on 429/5xx

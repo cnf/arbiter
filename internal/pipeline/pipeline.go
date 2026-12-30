@@ -85,7 +85,8 @@ type Pipeline struct {
 	upstream    upstream.Client
 
 	preGuardrails  []guardrail.Guardrail
-	postGuardrails []guardrail.Guardrail
+	postGuardrails []guardrail.PostGuardrail
+	replyFlaggers  []guardrail.ReplyFlagger
 
 	fallbacks []string // ordered fallback provider names, tried on 429/5xx
 	// maxRetryWait caps how long a retry of an explicit model waits out the
@@ -184,7 +185,7 @@ func NewPipeline(
 	u upstream.Client,
 	providers map[string]types.ProviderConfig,
 	fallbacks []string,
-	preG, postG []guardrail.Guardrail,
+	preG []guardrail.Guardrail, postG []guardrail.PostGuardrail,
 	l logging.Logger,
 	cacheTTL time.Duration,
 	aliasResolver *router.AliasResolver,
@@ -251,6 +252,12 @@ func NewPipeline(
 // SetMaxRetryWait sets routing.max_retry_wait (see Pipeline.maxRetryWait).
 func (p *Pipeline) SetMaxRetryWait(d time.Duration) {
 	p.maxRetryWait = d
+}
+
+// SetReplyFlaggers sets the guardrails that only flag a reply (#165). Called
+// once by the wiring code before the pipeline is published.
+func (p *Pipeline) SetReplyFlaggers(fs ...guardrail.ReplyFlagger) {
+	p.replyFlaggers = fs
 }
 
 // SetConfigEpoch records which resolved config built this pipeline, so every

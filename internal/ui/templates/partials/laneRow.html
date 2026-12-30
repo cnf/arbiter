@@ -66,6 +66,7 @@ not just the rows. */}}
     <span><span class="dot title"></span>title</span>
     <span><span class="dot subagent"></span>subagent</span>
     <span><span class="shaped-mark"></span>reasoning changed by a rule</span>
+    <span><span class="flag-glyph">⚑</span> flagged phrase in the reply</span>
     <span><span class="hot" style="animation:none"></span>active — within cache TTL</span>
     <span><span class="hot idle"></span>inactive</span>
     <span>¤ virtual cost (list price, not paid)</span>
@@ -112,7 +113,7 @@ normalises it to exactly time.RFC3339 in UTC, so it is. */}}
       {{- if .Title}}{{.Title}}{{else if .Preview}}&quot;{{.Preview}}&quot;{{else}}{{.PreviewNote}}{{end -}}
     </a>
     <span class="lane-sum">
-      <span class="meta"><b>{{.Turns}}</b> req{{if gt .SatelliteCount 0}} · <b>{{.SatelliteCount}}</b> sat{{end}}{{with .Threads}} · <b>{{len .}}</b> thread{{if ne (len .) 1}}s{{end}}{{end}}</span>
+      <span class="meta"><b>{{.Turns}}</b> req{{if gt .SatelliteCount 0}} · <b>{{.SatelliteCount}}</b> sat{{end}}{{with .Threads}} · <b>{{len .}}</b> thread{{if ne (len .) 1}}s{{end}}{{end}}{{if .Flagged}} · <span class="flag-glyph">⚑</span> <b>{{.Flagged}}</b> flagged{{end}}</span>
       <span class="cost">{{cost2 .CostUSD .RealCostUSD}}</span>
     </span>
   </div>
@@ -202,21 +203,21 @@ fetch — the data is already server-rendered, just not visible until clicked. *
 {{define "lane-node"}}
 {{range .Children}}{{template "lane-satellite" .}}{{end}}
 {{if .Run}}
-<div class="node stack{{with .Head.RequestKind}} rk-{{.}}{{end}}{{if .Head.ReasoningShaped}} shaped{{end}}" tabindex="0" role="button"
+<div class="node stack{{with .Head.RequestKind}} rk-{{.}}{{end}}{{if .Head.ReasoningShaped}} shaped{{end}}" tabindex="0" role="button"{{with .FlagText}} data-flags="{{.}}"{{end}}
      data-route="{{.Head.RouteLabel}}" data-provider="{{.Head.Provider}}" data-kind="{{.Head.Kind}}" data-request-kind="{{.Head.RequestKind}}"
      data-status="{{.Head.StatusCode}}" data-status-word="{{statusWord .Head.StatusCode .Head.Error .Head.ErrorOrigin}}" data-count="{{.Count}}" data-streamed="{{.Streamed}}" data-cost="{{costMark .TotalCostUSD .TotalRealUSD}}"
      data-latency="{{dur .Head.LatencyMs}}" data-trace="{{.Head.TraceID}}" data-open-href="{{base}}{{.OpenHref}}" data-reasoning="{{if .Head.ReasoningShaped}}{{.Head.ReasoningNote}}{{end}}"
      data-rationale="{{.Count}} requests serving one user turn, same route, collapsed into one node — click to open its transcript.">
   <span class="tip">{{.Count}} requests · 1 turn ({{.Streamed}} streamed) · {{costMark .TotalCostUSD .TotalRealUSD}} total</span>
-  <span class="stackn">{{.Count}}×</span>
+  <span class="stackn">{{.Count}}×</span>{{if .FlagText}}<span class="flag-glyph">⚑</span>{{end}}
 </div>
 {{else}}
-<div class="node client {{statusClass .Head.StatusCode}}{{with .Head.RequestKind}} rk-{{.}}{{end}}{{if .Head.ReasoningShaped}} shaped{{end}}" tabindex="0" role="button"
+<div class="node client {{statusClass .Head.StatusCode}}{{with .Head.RequestKind}} rk-{{.}}{{end}}{{if .Head.ReasoningShaped}} shaped{{end}}" tabindex="0" role="button"{{with .FlagText}} data-flags="{{.}}"{{end}}
      data-route="{{.Head.RouteLabel}}" data-provider="{{.Head.Provider}}" data-kind="{{.Head.Kind}}" data-request-kind="{{.Head.RequestKind}}"
      data-status="{{.Head.StatusCode}}" data-status-word="{{statusWord .Head.StatusCode .Head.Error .Head.ErrorOrigin}}" data-cost="{{costMark .Head.CostUSD .Head.RealCostUSD}}" data-latency="{{dur .Head.LatencyMs}}"
      data-trace="{{.Head.TraceID}}" data-open-href="{{base}}{{.OpenHref}}" data-reasoning="{{if .Head.ReasoningShaped}}{{.Head.ReasoningNote}}{{end}}"
      data-rationale="{{.Head.RoutingRationale}}">
-  <span class="tip">{{.Head.RouteLabel}} · {{dur .Head.LatencyMs}} · {{.Head.StatusCode}}{{with statusWord .Head.StatusCode .Head.Error .Head.ErrorOrigin}} {{.}}{{end}}{{if .Head.ReasoningShaped}} · reasoning changed{{end}}</span>
+  <span class="tip">{{.Head.RouteLabel}} · {{dur .Head.LatencyMs}} · {{.Head.StatusCode}}{{with statusWord .Head.StatusCode .Head.Error .Head.ErrorOrigin}} {{.}}{{end}}{{if .Head.ReasoningShaped}} · reasoning changed{{end}}</span>{{if .FlagText}}<span class="flag-glyph">⚑</span>{{end}}
 </div>
 {{end}}
 {{end}}

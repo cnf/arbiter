@@ -1,0 +1,47 @@
+# Rewriting replies: match text in the model's reply and strip, replace, block,
+# or strip_paragraph it before the client gets it.
+#
+# `type: "response_rewrite"` goes under guardrails.post. Its config is that of
+# prompt_rewrite (see guardrail-prompt-rewrite.yaml) without `where`. Every
+# match in the reply's text is rewritten; reasoning and tool calls are not
+# searched.
+#
+# While guardrails.post has a response_rewrite, streamed replies are held back until the
+# model is done, then checked and sent.
+#
+# Load this file directly to see it work:
+#   go run ./cmd/arbiter --config docs/examples/guardrail-response-rewrite.yaml
+
+version: "1.0"
+
+providers:
+  claude:
+    type: "anthropic"
+    endpoint: "https://api.anthropic.com"
+    key: "${ANTHROPIC_API_KEY}"
+    models: ["claude-3-opus-20250219"]
+
+routers:
+  - name: "primary"
+    type: "simple"
+    config:
+      default_provider: "claude"
+
+guardrails:
+  pre: []
+  post:
+    - name: "hide-internal-hosts"
+      type: "response_rewrite"
+      config:
+        match: '\b[\w-]+\.internal\.example\b'
+        mode: "regex"
+        action: "replace"
+        replacement: "[internal host]"
+
+    - name: "block-private-keys"
+      type: "response_rewrite"
+      config:
+        match: "-----BEGIN [A-Z ]*PRIVATE KEY-----"
+        mode: "regex"
+        action: "block"
+        block_status: 403

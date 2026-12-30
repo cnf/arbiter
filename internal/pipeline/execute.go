@@ -206,19 +206,26 @@ func (p *Pipeline) Execute(ctx context.Context, payload []byte, format string, t
 	stopReason := resp.StopReason
 	resp.TraceID = traceID
 
-	for _, g := range p.postGuardrails {
-		mutated, err := g.ApplyPost(ctx, resp, served)
-		if err != nil {
-			p.logger.LogGuardrail(ctx, g.Name(), "rejected", false)
-			return nil, err
-		}
-		p.logger.LogGuardrail(ctx, g.Name(), "applied", true)
-		resp = mutated
-	}
+	flags := p.flagReply(ctx, resp.Content)
 
-	out, err := p.denormalizer.FromNormalized(resp, format)
-	if err != nil {
-		return nil, arbitererrors.NewTranslationError("post_routing", "denormalize response", err)
+	// A refused reply was still made and paid for, so it is recorded below
+	// like any other, with the refusal as its outcome (#152). The same goes
+	// for a reply that cannot be put in the client's format.
+	var out interface{}
+	status, errMsg, errOrigin := http.StatusOK, "", ""
+	guarded, replyErr := p.applyPostGuardrails(ctx, resp, served)
+	if replyErr == nil {
+		resp = guarded
+		if len(p.postGuardrails) > 0 {
+			resp.Content = dropEmptyText(resp.Content)
+		}
+		out, err = p.denormalizer.FromNormalized(resp, format)
+		if err != nil {
+			replyErr = arbitererrors.NewTranslationError("post_routing", "denormalize response", err)
+		}
+	}
+	if replyErr != nil {
+		status, errMsg, errOrigin = arbitererrors.StatusFor(replyErr), replyErr.Error(), "arbiter"
 	}
 
 	usage := resp.Usage
@@ -227,7 +234,9 @@ func (p *Pipeline) Execute(ctx context.Context, payload []byte, format string, t
 	// The response is captured here, after post-guardrails and denormalization,
 	// because this is the content that actually goes back to the client — a
 	// post-guardrail that rewrites the response must be reflected in what is
-	// stored, or the UI would show something the client never received.
+	// stored, or the UI would show something the client never received. For a
+	// refused reply it is what the model said, next to the error that says the
+	// client did not get it.
 	if p.captureContent {
 		content.Response = store.CaptureResponse(resp, "assistant")
 	}
@@ -257,11 +266,17 @@ func (p *Pipeline) Execute(ctx context.Context, payload []byte, format string, t
 		ArrivalTs:            start,
 		LatencyMs:            time.Since(start).Milliseconds(),
 		UpstreamMs:           upstreamMs,
-		StatusCode:           http.StatusOK,
+		StatusCode:           status,
+		Error:                errMsg,
+		ErrorOrigin:          errOrigin,
 		ToolCalls:            toolCallNames(resp.Content),
 		StopReason:           stopReason,
+		Flags:                flags,
 		Headers:              headers,
 		ReplyHeaders:         upstream.ReplyHeadersFrom(ctx).Get(),
 	})
+	if replyErr != nil {
+		return nil, replyErr
+	}
 	return out, nil
 }

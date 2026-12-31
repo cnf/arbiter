@@ -251,6 +251,9 @@ type transcriptInspector struct {
 	// ContextUsage is this request's whole input split by category (#51);
 	// nil when nothing was captured or no prompt size was reported.
 	ContextUsage *contextUsageView
+	// PromptTokens is the whole prompt; CacheReadTokens is the part of it
+	// served from cache (#167 follow-up).
+	PromptTokens, CacheReadTokens int64
 
 	// Headers is the inbound request's captured headers, nil when none were
 	// recorded (an internal call never has any).
@@ -883,8 +886,9 @@ func (h *Handler) buildTurn(r *http.Request, row store.RequestRow, seq int, page
 	turn.Inspector.Flags = page.flags[row.ID]
 	turn.Inspector.ReplyHeaders = extra.ReplyHeaders
 	turn.Inspector.Stream = streamSpanFor(row)
-	turn.Inspector.ContextUsage = buildContextUsage(page.usage[row.ID],
-		promptTokens(h.providerType(row.Provider), row.InputTokens, extra.CacheReadTokens, extra.CacheWriteTokens))
+	turn.Inspector.PromptTokens = promptTokens(h.providerType(row.Provider), row.InputTokens, extra.CacheReadTokens, extra.CacheWriteTokens)
+	turn.Inspector.CacheReadTokens = extra.CacheReadTokens
+	turn.Inspector.ContextUsage = buildContextUsage(page.usage[row.ID], turn.Inspector.PromptTokens)
 	// Signals/ShowSignals replace what were three overlapping booleans
 	// (IsClassifier, HasClassification, HasVerdict). The section earns its
 	// place when there is an answer to show — a classifier's own call always

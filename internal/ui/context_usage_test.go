@@ -39,6 +39,8 @@ func TestTranscriptShowsContextUsage(t *testing.T) {
 	}
 	for _, want := range []string{
 		"context usage (1200 tokens, 500 B)",
+		`<span class="v">1200 (1000 cached)</span>`,
+		`<span class="v">500</span>`,
 		"tool definitions", "~720", "60.0%",
 		"~240", "20.0%",
 	} {

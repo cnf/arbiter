@@ -158,7 +158,7 @@ trip (transcript.js moves the full text into the content modal). */}}
   <div class="f-section">
     <div class="label">tokens &amp; cost</div>
     <div class="meta-grid">
-      <div class="kv"><span class="k">input</span><span class="v">{{tokens .InputTokens}}</span></div>
+      <div class="kv"><span class="k" title="the whole prompt, cached part included">input</span><span class="v">{{tokens .Inspector.PromptTokens}}{{if .Inspector.CacheReadTokens}} ({{tokens .Inspector.CacheReadTokens}} cached){{end}}</span></div>
       <div class="kv"><span class="k">output</span><span class="v">{{tokens .OutputTokens}}</span></div>
       <div class="kv"><span class="k">cost</span><span class="v">{{if eq .Billing "subscription"}}<span title="virtual: served under a subscription, list price, not paid">{{vusd .CostUSD}}</span>{{else}}{{usd .CostUSD}}{{end}}</span></div>
       <div class="kv"><span class="k">latency</span><span class="v">{{dur .LatencyMs}}</span></div>

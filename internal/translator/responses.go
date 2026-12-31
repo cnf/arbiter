@@ -245,15 +245,11 @@ func responsesTools(decls []types.ResponsesTool) []types.Tool {
 }
 
 // ResponsesUsage converts usage. Responses `input_tokens` is the whole prompt,
-// cached part included (OpenAI semantics); an Anthropic-wire upstream reports
-// cache reads separately, which shows as more cache reads than input. A
+// cached part included (OpenAI semantics). A
 // client sizing its context from input_tokens (Codex does, to decide when to
 // compact) would otherwise see a nearly empty context on every cached turn.
 func ResponsesUsage(u types.Usage) *types.ResponsesUsage {
-	input := u.InputTokens
-	if u.CacheRead > u.InputTokens {
-		input = u.InputTokens + u.CacheRead + u.CacheWrite
-	}
+	input := u.PromptTokens()
 	return &types.ResponsesUsage{
 		InputTokens:        input,
 		InputTokensDetails: types.ResponsesInputTokensDetails{CachedTokens: u.CacheRead},

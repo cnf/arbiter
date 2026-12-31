@@ -514,6 +514,8 @@ func anthropicResponseToNormalized(resp *types.AnthropicResponse) *types.Normali
 			OutputTokens: resp.Usage.OutputTokens,
 			CacheRead:    resp.Usage.CacheReadInputTokens,
 			CacheWrite:   resp.Usage.CacheCreationInputTokens,
+
+			CacheSeparate: true,
 		},
 	}
 }
@@ -573,7 +575,7 @@ func normalizedToAnthropicResponse(resp *types.NormalizedResponse) *types.Anthro
 		Model:      resp.Model,
 		StopReason: resp.StopReason,
 		Usage: types.AnthropicUsage{
-			InputTokens:              resp.Usage.InputTokens,
+			InputTokens:              resp.Usage.UncachedInputTokens(),
 			OutputTokens:             resp.Usage.OutputTokens,
 			CacheReadInputTokens:     resp.Usage.CacheRead,
 			CacheCreationInputTokens: resp.Usage.CacheWrite,
@@ -617,9 +619,9 @@ func normalizedToOpenAIResponse(resp *types.NormalizedResponse) *types.OpenAIRes
 			FinishReason: normalizedToOpenAIFinishReason(resp.StopReason),
 		}},
 		Usage: types.OpenAIUsage{
-			PromptTokens:     resp.Usage.InputTokens,
+			PromptTokens:     resp.Usage.PromptTokens(),
 			CompletionTokens: resp.Usage.OutputTokens,
-			TotalTokens:      resp.Usage.InputTokens + resp.Usage.OutputTokens,
+			TotalTokens:      resp.Usage.PromptTokens() + resp.Usage.OutputTokens,
 			Cost:             resp.Usage.CostUSD,
 			PromptDetails:    buildOpenAIPromptDetails(resp.Usage.CacheRead),
 		},

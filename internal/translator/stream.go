@@ -150,6 +150,7 @@ func AnthropicStreamEventToNormalized(evt *AnthropicStreamEvent) *types.Normaliz
 			// even when the upstream cached the prompt.
 			normalized.CacheReadTokens = evt.Message.Usage.CacheReadInputTokens
 			normalized.CacheWriteTokens = evt.Message.Usage.CacheCreationInputTokens
+			normalized.CacheSeparate = true
 		}
 
 	case "content_block_start":
@@ -406,6 +407,7 @@ func NormalizedToAnthropicStreamEvent(evt *types.NormalizedStreamEvent) *Anthrop
 
 	anthropic := &AnthropicStreamEvent{Type: evt.Type}
 
+	usage := evt.Usage()
 	switch evt.Type {
 	case "message_start":
 		anthropic.Message = &AnthropicStreamMessage{
@@ -418,7 +420,7 @@ func NormalizedToAnthropicStreamEvent(evt *types.NormalizedStreamEvent) *Anthrop
 			// array hits `undefined` on the first push.
 			Content: []types.AnthropicContent{},
 			Usage: types.AnthropicUsage{
-				InputTokens:              evt.InputTokens,
+				InputTokens:              usage.UncachedInputTokens(),
 				CacheReadInputTokens:     evt.CacheReadTokens,
 				CacheCreationInputTokens: evt.CacheWriteTokens,
 			},
@@ -497,7 +499,7 @@ func NormalizedToAnthropicStreamEvent(evt *types.NormalizedStreamEvent) *Anthrop
 		anthropic.Type = "message_delta"
 		anthropic.Delta = &AnthropicStreamDelta{Type: "message_delta", StopReason: evt.MessageStopReason}
 		anthropic.Usage = &types.AnthropicUsage{
-			InputTokens:              evt.InputTokens,
+			InputTokens:              usage.UncachedInputTokens(),
 			OutputTokens:             evt.OutputTokens,
 			CacheReadInputTokens:     evt.CacheReadTokens,
 			CacheCreationInputTokens: evt.CacheWriteTokens,
@@ -529,6 +531,7 @@ func NormalizedToOpenAIStreamEvent(evt *types.NormalizedStreamEvent, messageID s
 		Choices: []OpenAIStreamChoice{{Index: 0}},
 	}
 
+	usage := evt.Usage()
 	switch evt.Type {
 	case "message_start":
 		openai.Choices[0].Delta.Role = "assistant"
@@ -632,9 +635,9 @@ func NormalizedToOpenAIStreamEvent(evt *types.NormalizedStreamEvent, messageID s
 	case "message_delta":
 		if evt.InputTokens > 0 || evt.OutputTokens > 0 {
 			openai.Usage = &types.OpenAIUsage{
-				PromptTokens:     evt.InputTokens,
+				PromptTokens:     usage.PromptTokens(),
 				CompletionTokens: evt.OutputTokens,
-				TotalTokens:      evt.InputTokens + evt.OutputTokens,
+				TotalTokens:      usage.PromptTokens() + evt.OutputTokens,
 				PromptDetails:    buildOpenAIPromptDetails(evt.CacheReadTokens),
 			}
 		}
@@ -649,9 +652,9 @@ func NormalizedToOpenAIStreamEvent(evt *types.NormalizedStreamEvent, messageID s
 		// so the empty-delta form is reproduced here rather than omitted.
 		openai.Choices = []OpenAIStreamChoice{{Index: 0}}
 		openai.Usage = &types.OpenAIUsage{
-			PromptTokens:     evt.InputTokens,
+			PromptTokens:     usage.PromptTokens(),
 			CompletionTokens: evt.OutputTokens,
-			TotalTokens:      evt.InputTokens + evt.OutputTokens,
+			TotalTokens:      usage.PromptTokens() + evt.OutputTokens,
 			Cost:             evt.CostUSD,
 			PromptDetails:    buildOpenAIPromptDetails(evt.CacheReadTokens),
 		}

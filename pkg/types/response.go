@@ -58,6 +58,8 @@ type NormalizedStreamEvent struct {
 	// cache usage the same way the non-streaming path does.
 	CacheReadTokens  int
 	CacheWriteTokens int
+	// CacheSeparate is Usage.CacheSeparate for InputTokens above.
+	CacheSeparate bool
 	// CostUSD is a provider-reported cost when the upstream sends one
 	// (OpenRouter does, on the usage chunk).
 	CostUSD float64
@@ -70,6 +72,40 @@ type Usage struct {
 	CacheRead    int     // cached input tokens
 	CacheWrite   int     // cache creation tokens
 	CostUSD      float64 // 0 if upstream doesn't report cost (e.g. plain Anthropic API)
+	// CacheSeparate says InputTokens leaves out CacheRead and CacheWrite
+	// (Anthropic wire). Unset, they are part of it (OpenAI wire).
+	CacheSeparate bool
+}
+
+// separate also catches an OpenAI-wire proxy that reports cached tokens apart:
+// they cannot be part of an input smaller than they are.
+func (u Usage) separate() bool {
+	return u.CacheSeparate || u.CacheRead+u.CacheWrite > u.InputTokens
+}
+
+// PromptTokens is the whole prompt, cached part included (OpenAI semantics).
+func (u Usage) PromptTokens() int {
+	if u.separate() {
+		return u.InputTokens + u.CacheRead + u.CacheWrite
+	}
+	return u.InputTokens
+}
+
+// UncachedInputTokens leaves the cached part out (Anthropic semantics).
+func (u Usage) UncachedInputTokens() int {
+	if u.separate() {
+		return u.InputTokens
+	}
+	return u.InputTokens - u.CacheRead - u.CacheWrite
+}
+
+// Usage is the event's token counts.
+func (e *NormalizedStreamEvent) Usage() Usage {
+	return Usage{
+		InputTokens: e.InputTokens, OutputTokens: e.OutputTokens,
+		CacheRead: e.CacheReadTokens, CacheWrite: e.CacheWriteTokens,
+		CacheSeparate: e.CacheSeparate, CostUSD: e.CostUSD,
+	}
 }
 
 // AnthropicResponse represents a raw Anthropic /v1/messages response.

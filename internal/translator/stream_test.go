@@ -454,7 +454,7 @@ func TestAnthropicOutboundMapsUsageEvent(t *testing.T) {
 	if out.Type != "message_delta" {
 		t.Fatalf("Type = %q, want message_delta (Anthropic has no usage event)", out.Type)
 	}
-	if out.Usage == nil || out.Usage.InputTokens != 100 || out.Usage.OutputTokens != 20 {
+	if out.Usage == nil || out.Usage.InputTokens != 15 || out.Usage.OutputTokens != 20 {
 		t.Fatalf("usage not relayed: %+v", out.Usage)
 	}
 	if out.Usage.CacheReadInputTokens != 80 || out.Usage.CacheCreationInputTokens != 5 {

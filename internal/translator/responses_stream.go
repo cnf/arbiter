@@ -142,6 +142,9 @@ func (s *ResponsesStream) Next(evt *types.NormalizedStreamEvent) []types.Respons
 	if evt.CacheWriteTokens > 0 {
 		s.usage.CacheWrite = evt.CacheWriteTokens
 	}
+	if evt.CacheSeparate {
+		s.usage.CacheSeparate = true
+	}
 	if evt.MessageStopReason != "" {
 		s.stop = evt.MessageStopReason
 	}

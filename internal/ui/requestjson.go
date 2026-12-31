@@ -79,13 +79,15 @@ func (h *Handler) RequestJSONHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		alt = counterparts(blocks, other)
 	}
-	view := buildRequestJSON(row, blocks, h.blockOrigins(r.Context(), row, blocks, alt))
+	view := buildRequestJSON(row, blocks, h.blockOrigins(r.Context(), row, blocks, alt),
+		h.providerType(row.Provider) == "anthropic")
 	view.Guardrailed, view.AsSent = guardrailed, asSent || !guardrailed
 	h.exec(w, r, h.fragments, "fragments", "request-json", view)
 }
 
 // buildRequestJSON rebuilds the client's request and the reply it got.
-func buildRequestJSON(row store.RequestDetail, blocks []store.ContentBlock, l *linker) requestJSONView {
+// cacheSeparate is types.Usage.CacheSeparate for the row's provider.
+func buildRequestJSON(row store.RequestDetail, blocks []store.ContentBlock, l *linker, cacheSeparate bool) requestJSONView {
 	view := requestJSONView{ID: row.ID, Format: row.Format, Stream: row.Stream}
 	if len(blocks) == 0 {
 		view.Note = "no content was captured for this request: storage.capture_content was off when it arrived, or its content is past storage.content_ttl"
@@ -112,6 +114,7 @@ func buildRequestJSON(row store.RequestDetail, blocks []store.ContentBlock, l *l
 		Usage: types.Usage{
 			InputTokens: int(row.InputTokens), OutputTokens: int(row.OutputTokens),
 			CacheRead: int(row.CacheReadTokens), CacheWrite: int(row.CacheWriteTokens),
+			CacheSeparate: cacheSeparate,
 		},
 	}
 	created := int64(0)

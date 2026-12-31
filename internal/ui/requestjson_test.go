@@ -50,7 +50,7 @@ func rebuilt(t *testing.T, h *Handler) requestJSONView {
 	if err != nil {
 		t.Fatalf("ContentForRequest: %v", err)
 	}
-	v := buildRequestJSON(row, blocks, h.blockOrigins(ctx, row, blocks, nil))
+	v := buildRequestJSON(row, blocks, h.blockOrigins(ctx, row, blocks, nil), false)
 	if v.Note != "" {
 		t.Fatalf("rebuild failed: %s", v.Note)
 	}

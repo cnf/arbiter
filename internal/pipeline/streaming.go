@@ -384,6 +384,9 @@ func (p *Pipeline) executeStream(ctx context.Context, traceID string, route type
 			if evt.CacheWriteTokens > 0 {
 				usage.CacheWrite = evt.CacheWriteTokens
 			}
+			if evt.CacheSeparate {
+				usage.CacheSeparate = true
+			}
 			if evt.CostUSD > 0 {
 				usage.CostUSD = evt.CostUSD
 			}
@@ -407,6 +410,7 @@ func (p *Pipeline) executeStream(ctx context.Context, traceID string, route type
 				evt.InputTokens = usage.InputTokens
 				evt.CacheReadTokens = usage.CacheRead
 				evt.CacheWriteTokens = usage.CacheWrite
+				evt.CacheSeparate = usage.CacheSeparate
 			}
 			if evt.Reasoning != "" {
 				contentCapture.appendText(evt.BlockIndex, "thinking", evt.Reasoning)

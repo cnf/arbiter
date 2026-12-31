@@ -180,7 +180,7 @@ func TestResponsesStream(t *testing.T) {
 
 	// Both client formats must learn that the turn ended in a tool call.
 	usage, stop := got[len(got)-2], got[len(got)-1]
-	if a := translator.NormalizedToAnthropicStreamEvent(usage); a.Type != "message_delta" || a.Delta.StopReason != "tool_use" || a.Usage.InputTokens != 100 {
+	if a := translator.NormalizedToAnthropicStreamEvent(usage); a.Type != "message_delta" || a.Delta.StopReason != "tool_use" || a.Usage.InputTokens != 30 {
 		t.Errorf("anthropic client: %+v", a)
 	}
 	if o := translator.NormalizedToOpenAIStreamEvent(stop, "id", 1); o.Choices[0].FinishReason == nil || *o.Choices[0].FinishReason != "tool_calls" {
